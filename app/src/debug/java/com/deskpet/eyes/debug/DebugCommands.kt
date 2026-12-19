@@ -12,6 +12,8 @@ import com.deskpet.eyes.engine.GazeIntent
 import com.deskpet.eyes.engine.MicroAction
 import com.deskpet.eyes.engine.RenderMode
 import com.deskpet.eyes.engine.VoiceVisualState
+import com.deskpet.eyes.engine.character.CharacterKind
+import com.deskpet.eyes.engine.character.PetPose
 import org.json.JSONObject
 import java.util.Locale
 
@@ -20,6 +22,9 @@ import java.util.Locale
  *
  * 命令一览（Phase 1.5 扩充）：
  *   style A|B|C|D
+ *   char a|b|c                                        角色方向（A 眼睛 / B 面部 / C 小狗）
+ *   pose <idle|sit|listen|happy|tilt|wag|perk|lie|paw|hop|peek|lean|stretch|yawn|curl|startle|shy|approach|sleep>
+ *   action <同上> [durationMs]                        一次性动作，到期回到基础姿态
  *   color ice_blue|cyan|mint|warm_white|#RRGGBB
  *   render solid|gradient|glow
  *   emotion <name> [intensity 0..1] [durationMs]     共 14 种
@@ -44,6 +49,26 @@ object DebugCommands {
                 "style" -> {
                     val arg = args.getOrNull(1)
                     if (arg != null) engine.setStyle(EyeStyle.from(arg))
+                    ok(engine)
+                }
+
+                "char" -> {
+                    val kind = CharacterKind.from(args.getOrNull(1))
+                        ?: return err("unknown_character")
+                    engine.setCharacter(kind)
+                    ok(engine)
+                }
+
+                "pose" -> {
+                    val pose = PetPose.from(args.getOrNull(1)) ?: return err("unknown_pose")
+                    engine.setPose(pose)
+                    ok(engine)
+                }
+
+                "action" -> {
+                    val pose = PetPose.from(args.getOrNull(1)) ?: return err("unknown_pose")
+                    val dur = args.getOrNull(2)?.toLongOrNull() ?: 900L
+                    engine.playPoseAction(pose, dur)
                     ok(engine)
                 }
 

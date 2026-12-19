@@ -114,3 +114,46 @@ r1 截图发现的问题：
 - `perf_before.json` / `perf_after.json` / `PERF_REPORT.md`
 - `blink_60s.json` 60s 眨眼原始记录
 - `DeskPet-phase1_5-debug.apk`
+
+## Phase 1.5b 补充：三种角色方向探索（2026-12-19）
+
+需求：不再局限于两只眼睛，探索「A 极简眼睛 / B 极简完整面部 / C 极简全身小狗」三条独立视觉方向，
+全部实时程序化生成（无预渲染图片 / GIF / 精灵图 / 序列帧），完成后由用户挑选最终方向。
+
+### 实现结构
+
+- `app/src/main/java/com/deskpet/eyes/engine/character/`
+  - `CharacterKind.kt`：三条方向 + 19 种姿态/动作枚举
+  - `PetParam.kt`：20 通道姿态参数（屏幕比例 / 角度 / 系数，与分辨率无关）
+  - `PetRig.kt`：姿态表 + 情绪表 + 每通道独立刚度/阻尼的弹簧阻尼积分；呼吸、尾巴摆动、
+    待机轻摆叠加在弹簧输出之上；耳朵刚度显著低于头部 → 歪头时天然滞后回弹（惯性）
+  - `FaceRenderer.kt`（B）：眼睛 + 小嘴 + 眉毛 + 必要时出现的耳朵 + 害羞腮线；耳根藏在眼睛后
+  - `PuppyRenderer.kt`（C）：尾巴 → 身体 → 前腿脚掌 → 耳朵 → 头 → 眼睛 → 鼻嘴；
+    头/耳/尾/四肢各自独立变换；眼睛复用眼睛引擎的形变与眨眼，用纯黑负空间表现
+  - `CharacterRenderer.kt`：`CharacterFrame` / `EyePainter` 回调 / 同色系明暗 tint
+- `EyeEngine`：新增 `setCharacter / setPose / playPoseAction`、角色层绘制分支、角色热区命中、
+  语音状态驱动姿态；A 方案渲染路径完全未改动
+- Debug 通道新增 `char a|b|c`、`pose <id>`、`action <id> [ms]`；`tools/eyes.py` 同步支持
+
+### 视觉迭代（三轮，均为改码 → 增量编译 → 装 WSA → 截图/录屏 → 关键帧检查）
+
+1. r1：小狗头身完全分离、耳朵藏在头后看不见、亮色眼睛与身体同色不可见
+   → 眼睛改纯黑负空间、耳根外移加长、头身重叠、尾巴加粗
+2. r2：立耳目标角翻到水平像「机翼」、睡眠姿态糊成一团
+   → 立耳改为向上外翻（≈140°）并略缩短、睡眠改为低头「打瞌睡」轮廓、腿随蜷缩回收
+3. r3：B 低强度耳朵呈灰色涂抹、B 眉毛贴住眼睛、A 睡眠截图全黑
+   → 耳朵加出现阈值与快速淡入、眉毛上移、A 睡眠截图取「困倦闭眼」状态
+
+### 交付物（`artifacts/phase1_5b/`）
+
+- `comparison_styles.png`：三方向 × 自然待机 / 开心 / 聆听 / 睡眠（3 列 × 4 行）
+- `a_*.png` / `b_*.png` / `c_*.png`：12 张单状态截图
+- `char_a.mp4` / `char_b.mp4` / `char_c.mp4`（各 22s：待机→歪头→跳→摇尾→抬爪→竖耳→趴下→打哈欠→睡）
+- `comparison.mp4`：三方向并排同步对比
+- `*_frames.png`：各视频关键帧；`DeskPet-phase1_5b-debug.apk`
+
+### 验证
+
+- WSA（emulator-5558，800×360）实测：12 张截图与 3 段演示视频全部取自设备真实渲染
+- 语音链路回归：`python tools/run_tests.py --smoke --target wsa --no-build` → PASS（9/9）
+- 未验证：vivo 真机（本阶段按要求不安装）；A 方案睡眠 2.6s 后整屏渐黑属于原有省电行为

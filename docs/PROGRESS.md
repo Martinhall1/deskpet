@@ -1,8 +1,26 @@
 # 项目进度
 
-更新时间：2026-12-19（Phase 1.5 视觉与生命感优化完成，等待主观验收；Phase 2 云端语音暂停等 API Key）
+更新时间：2026-12-19（Phase 1.5b 三种角色方向已完成 WSA 验证，等待用户挑选最终方向；Phase 2 云端语音暂停等 API Key）
 
-## 当前阶段：Phase 1.5 视觉表现与生命感专项优化（WSA 已验证，待真机主观验收）
+## 当前阶段：Phase 1.5b 三种角色方向探索（WSA 已验证，待用户选择）
+
+补充需求要求不再局限于两只眼睛，探索三条独立视觉方向，全部由代码实时生成（无预制图片 / GIF / 精灵图 / 序列帧）。
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| 方案A 极简眼睛（沿用 D 主视觉，姿态映射为表情） | 完成 | `artifacts/phase1_5b/a_*.png`、`char_a.mp4` |
+| 方案B 极简完整面部（眼 + 小嘴 + 眉毛 + 必要时耳朵 + 腮线） | 完成 | `b_*.png`、`char_b.mp4` |
+| 方案C 极简全身小狗（大头小身体 / 耳尾分层 / 短四肢 / 黑色负空间五官） | 完成 | `c_*.png`、`char_c.mp4` |
+| 角色骨架：20 通道参数 + 每通道弹簧阻尼 + 耳朵惯性 + 尾巴摆动 + 呼吸 | 完成 | `engine/character/PetRig.kt` |
+| 19 种姿态/动作 + 语音六状态驱动姿态 | 完成 | `char a|b|c`、`pose`、`action` 调试命令；三段演示视频 |
+| 角色待机保持 24FPS、睡眠保留轮廓不整屏熄灭 | 完成（WSA 相对验证） | `state.fps`、`c_sleep.png` |
+| 三角色横向对比图 + 并排对比视频 | 完成 | `comparison_styles.png`、`comparison.mp4` |
+| 语音链路回归 | 完成 | `run_tests.py --smoke --target wsa --no-build` → PASS 9/9 |
+| **vivo 真机验收** | **NOT TESTED**（按要求本阶段不安装） | 等用户选定方向后集中部署 |
+
+详细视觉记录与三轮迭代过程见 `docs/VISUAL_REVIEW.md` 的「Phase 1.5b 补充」章节。
+
+## 上一阶段：Phase 1.5 视觉表现与生命感专项优化（WSA 已验证，待真机主观验收）
 
 详细记录见 `docs/VISUAL_REVIEW.md`，性能对比见 `artifacts/phase1_5/PERF_REPORT.md`。
 

@@ -88,6 +88,16 @@ def main():
     sp = sub.add_parser("render", help="渲染模式")
     sp.add_argument("mode", choices=["solid", "gradient", "glow"])
 
+    sp = sub.add_parser("char", help="角色方向：a 眼睛 / b 面部 / c 小狗")
+    sp.add_argument("kind", choices=["a", "b", "c", "A", "B", "C"])
+
+    sp = sub.add_parser("pose", help="切换角色姿态（长期状态）")
+    sp.add_argument("name")
+
+    sp = sub.add_parser("action", help="播放一次性角色动作")
+    sp.add_argument("name")
+    sp.add_argument("--duration", type=int, default=900)
+
     sp = sub.add_parser("emotion", help="设置表情（14 种）")
     sp.add_argument("emotion")
     sp.add_argument("--intensity", type=float, default=1.0)
@@ -159,6 +169,12 @@ def main():
         command = f"color {args.value}"
     elif args.cmd == "render":
         command = f"render {args.mode}"
+    elif args.cmd == "char":
+        command = f"char {args.kind}"
+    elif args.cmd == "pose":
+        command = f"pose {args.name}"
+    elif args.cmd == "action":
+        command = f"action {args.name} {args.duration}"
     elif args.cmd == "emotion":
         command = f"emotion {args.emotion} {args.intensity:.2f} {args.duration}"
     elif args.cmd == "look":
@@ -269,7 +285,8 @@ def main():
             print(f"FAIL  {result.get('error')}")
         else:
             print(
-                f"style={result.get('style')} emotion={result.get('emotion')} "
+                f"style={result.get('style')} char={result.get('character')} "
+                f"pose={result.get('pose')}/{result.get('action')} emotion={result.get('emotion')} "
                 f"behavior={result.get('behavior')} fps={result.get('fps')} "
                 f"eye={result.get('eye_w')}x{result.get('eye_h')} spacing={result.get('spacing')} "
                 f"lid={result.get('lid_top')}/{result.get('lid_bot')} "

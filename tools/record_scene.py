@@ -106,11 +106,41 @@ def scene_voice(serial, dur):
     time.sleep(max(0.0, dur - 23.0))
 
 
+def make_char_scene(kind):
+    """角色演示：待机 → 歪头 → 跳一下 → 摇尾 → 抬爪 → 竖耳聆听 → 趴下 → 打哈欠 → 睡。"""
+    def fn(serial, dur):
+        eyes.send("wake", serial, wait=0.4)
+        eyes.send(f"char {kind}", serial, wait=0.9)
+        eyes.send("pose sit", serial, wait=0.5)
+        steps = [
+            ("pose sit", 1.6),
+            ("pose tilt", 2.0),
+            ("action hop 1200", 1.8),
+            ("pose wag", 1.8),
+            ("pose paw", 2.0),
+            ("pose listen", 2.0),
+            ("pose lie", 2.0),
+            ("action yawn 1800", 1.9),
+            # A 方案睡眠会整屏渐黑，用「蜷缩」保持画面可看
+            ("pose curl" if kind == "a" else "sleep", 2.4),
+        ]
+        t0 = time.time()
+        for cmd, wait in steps:
+            eyes.send(cmd, serial, wait=0.45)
+            time.sleep(max(0.0, wait - 0.45))
+        time.sleep(max(0.0, dur - (time.time() - t0) - 0.8))
+        eyes.send("wake", serial, wait=0.3)
+    return fn
+
+
 SCENES = {
     "idle": (60, scene_idle),
     "emotions": (30, scene_emotions),
     "touch": (30, scene_touch),
     "voice": (30, scene_voice),
+    "char_a": (22, make_char_scene("a")),
+    "char_b": (22, make_char_scene("b")),
+    "char_c": (22, make_char_scene("c")),
 }
 
 

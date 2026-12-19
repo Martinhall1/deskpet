@@ -43,5 +43,6 @@
 | collect_metrics.py | `python tools/collect_metrics.py [--duration 秒] [--interval 秒] [--json] [-s]` | 电池/温度/CPU/WakeLock 快照 | PASS |
 | run_tests.py | `python tools/run_tests.py --smoke [-s 序列号] [--no-build] [--skip-install] [--skip-record] [--record-seconds N]` | 真机全链路冒烟：环境→编译→安装→启动→截图→点击验证→录屏→日志→性能→停止 | PASS（`--no-build --skip-install`）；含编译/安装路径已分别验证 |
 | doctor.py | `python tools/doctor.py` | 环境总检 23 项（含非 PATH JDK/SDK/Gradle/scrcpy） | PASS |
+| char_compare.py | `python tools/char_compare.py {capture\|build\|all} --target wsa` | 三种角色方向（A/B/C）四状态截图采集 + 横向对比图 + 并排对比视频 | PASS（WSA 800×360） |
 
 约定：退出码 0 成功 / 1 检查失败 / 2 设备或文件不存在 / 3 依赖缺失或阻塞 / 4 执行失败。原始日志在 tools/output/raw/（已 gitignore）。所有设备脚本支持 `-s <序列号>`。

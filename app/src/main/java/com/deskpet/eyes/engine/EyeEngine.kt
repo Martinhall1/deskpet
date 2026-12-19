@@ -3,6 +3,13 @@ package com.deskpet.eyes.engine
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.SystemClock
+import com.deskpet.eyes.engine.character.CharacterFrame
+import com.deskpet.eyes.engine.character.CharacterKind
+import com.deskpet.eyes.engine.character.EyePainter
+import com.deskpet.eyes.engine.character.FaceRenderer
+import com.deskpet.eyes.engine.character.PetPose
+import com.deskpet.eyes.engine.character.PetRig
+import com.deskpet.eyes.engine.character.PuppyRenderer
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -28,6 +35,24 @@ class EyeEngine {
     private val gaze = GazeController()
     private val renderer = EyeRenderer()
     private val poses = arrayOf(EyePose(), EyePose())
+
+    // ---------------- 角色层（Phase 1.5 补充：三种视觉方向） ----------------
+    private val faceRenderer = FaceRenderer()
+    private val puppyRenderer = PuppyRenderer()
+    private val charFrame = CharacterFrame()
+    private val charLayout = EyeLayout()
+
+    /** 角色骨架：姿态目标 + 弹簧阻尼，逐帧推进 */
+    val rig = PetRig()
+
+    /** 当前视觉方向：A 眼睛 / B 面部 / C 小狗 */
+    var character = CharacterKind.EYES
+        private set
+
+    /** 角色层复用眼睛渲染器：角色只决定眼睛画在哪、多大 */
+    private val charEyes = EyePainter { canvas, eyeW, eyeH, spacing, eyeY, alpha ->
+        drawCharacterEyes(canvas, eyeW, eyeH, spacing, eyeY, alpha)
+    }
 
     var behavior = BehaviorState.IDLE
         private set
@@ -133,6 +158,48 @@ class EyeEngine {
         log("COLOR ${preset.id} #${String.format("%06X", preset.rgb)}")
     }
 
+    // ---------------- 角色方向 / 姿态 ----------------
+
+    fun setCharacter(kind: CharacterKind) {
+        if (character == kind) return
+        character = kind
+        rig.reset(nowMs)
+        log("CHARACTER ${kind.id} (${kind.label})")
+    }
+
+    /** 切换长期姿态（基础状态）。 */
+    fun setPose(pose: PetPose) {
+        rig.setPose(pose, nowMs)
+        applyPoseEmotion(pose)
+        log("POSE ${pose.id}")
+    }
+
+    /** 播放一次性动作，到期自动回到基础姿态。 */
+    fun playPoseAction(pose: PetPose, durationMs: Long = 900L) {
+        rig.playAction(pose, nowMs, durationMs)
+        applyPoseEmotion(pose)
+        log("ACTION ${pose.id} ${durationMs}ms")
+    }
+
+    /**
+     * 姿态映射为眼部表情：方案A 用表情表达同样语义，方案B/C 由骨架负责形体，
+     * 眼部只承担情绪基调，两者语义一致。
+     */
+    private fun applyPoseEmotion(pose: PetPose) {
+        when (pose) {
+            PetPose.IDLE, PetPose.SIT, PetPose.LISTEN -> setEmotion(Emotion.NEUTRAL, 1f, 0L)
+            PetPose.HAPPY, PetPose.WAG, PetPose.HOP -> setEmotion(Emotion.HAPPY, 0.9f, 0L)
+            PetPose.TILT, PetPose.PEEK, PetPose.PERK, PetPose.APPROACH, PetPose.LEAN ->
+                setEmotion(Emotion.CURIOUS, 0.85f, 0L)
+            PetPose.LIE, PetPose.STRETCH -> setEmotion(Emotion.RELAXED, 0.8f, 0L)
+            PetPose.YAWN -> setEmotion(Emotion.SLEEPY, 0.9f, 0L)
+            PetPose.CURL, PetPose.SLEEP -> setEmotion(Emotion.SLEEPING, 1f, 0L)
+            PetPose.STARTLE -> setEmotion(Emotion.SURPRISED, 1f, 0L)
+            PetPose.SHY -> setEmotion(Emotion.SHY, 0.95f, 0L)
+            PetPose.PAW -> setEmotion(Emotion.PLAYFUL, 0.85f, 0L)
+        }
+    }
+
     /** 归一化坐标：x/y ∈ [-1, 1]，0 为屏幕中心。 */
     fun lookAt(x: Float, y: Float) {
         lookX = x.coerceIn(-1f, 1f)
@@ -207,6 +274,17 @@ class EyeEngine {
                 lookY = -0.06f
             }
         }
+        if (character != CharacterKind.EYES) {
+            // 角色层：语音状态直接驱动姿态（聆听竖耳 / 思考歪头 / 说话摇尾）
+            when (state) {
+                VoiceVisualState.NONE -> rig.setPose(PetPose.IDLE, nowMs)
+                VoiceVisualState.CONNECTING -> rig.playAction(PetPose.PERK, nowMs, 1000L)
+                VoiceVisualState.LISTENING -> rig.setPose(PetPose.LISTEN, nowMs)
+                VoiceVisualState.THINKING -> rig.setPose(PetPose.TILT, nowMs)
+                VoiceVisualState.SPEAKING -> rig.setPose(PetPose.WAG, nowMs)
+                VoiceVisualState.ERROR -> rig.playAction(PetPose.STARTLE, nowMs, 1000L)
+            }
+        }
         log("VOICE_STATE ${state.name}")
     }
 
@@ -221,6 +299,7 @@ class EyeEngine {
         sleepStartedAt = nowMs
         blackoutTarget = 0f
         expressions.setEmotion(Emotion.SLEEPING, 1f, 0L, nowMs, config.animSpeed)
+        rig.setPose(PetPose.SLEEP, nowMs)
         log("SLEEP")
     }
 
@@ -232,6 +311,7 @@ class EyeEngine {
         behavior = BehaviorState.IDLE
         blackoutTarget = 0f
         expressions.setEmotion(Emotion.NEUTRAL, 1f, 0L, nowMs, config.animSpeed)
+        rig.setPose(PetPose.IDLE, nowMs)
         idle.reset(nowMs)
         director.reset(nowMs)
         lastInteractionAt = nowMs
@@ -257,6 +337,7 @@ class EyeEngine {
         gaze.snap(0f, 0f)
         idle.reset(nowMs)
         director.reset(nowMs)
+        rig.reset(nowMs)
         lastInteractionAt = nowMs
         nextBoredAt = nowMs + 55_000L
         compose()
@@ -266,6 +347,13 @@ class EyeEngine {
     // ---------------- 触摸交互 ----------------
 
     fun hitTest(x: Float, y: Float): Int {
+        if (character != CharacterKind.EYES) {
+            // B/C 的眼睛很小，整块头部作为触摸热区更符合「摸到宠物」的直觉
+            val r = charFrame.headR.coerceAtLeast(1f)
+            val dx = (x - charFrame.headCx) / r
+            val dy = (y - charFrame.headCy) / r
+            return if (dx * dx + dy * dy <= 1f) 0 else -1
+        }
         for (side in 0..1) {
             val cx = if (side == 0) layout.cxLeft else layout.cxRight
             val rx = layout.eyeW * 0.62f
@@ -306,6 +394,16 @@ class EyeEngine {
                 else setEmotion(Emotion.CONFUSED, 0.8f, 1200L)
                 tapCount = 0
             }
+        }
+        // 角色层：被摸到时给出形体反馈（跳一下 → 摇尾 → 害羞躲开）
+        when (character) {
+            CharacterKind.PUPPY -> when (tapCount) {
+                1 -> rig.playAction(PetPose.HOP, nowMs, 620L)
+                2 -> rig.playAction(PetPose.WAG, nowMs, 1700L)
+                else -> rig.playAction(PetPose.SHY, nowMs, 1500L)
+            }
+            CharacterKind.FACE -> if (tapCount >= 2) rig.playAction(PetPose.PERK, nowMs, 900L)
+            CharacterKind.EYES -> Unit
         }
         log("TOUCH_EYE $side count=$tapCount")
         return tapCount
@@ -495,9 +593,20 @@ class EyeEngine {
             behavior = BehaviorState.IDLE
         }
 
+        // 角色骨架：姿态 / 情绪 → 参数目标 → 弹簧阻尼（B/C 才需要，A 走纯眼睛表现）
+        if (character != CharacterKind.EYES) {
+            rig.update(
+                nowMs, realDtSec,
+                expressions.current, expressions.intensity, sleeping,
+            )
+        }
+
         compose()
 
-        if (sleeping && nowMs - sleepStartedAt >= 2600L) blackoutTarget = 1f
+        // A 方案睡眠后整屏熄灭省电；B/C 保留角色轮廓（陪伴感），只降低亮度
+        if (sleeping && nowMs - sleepStartedAt >= 2600L && character == CharacterKind.EYES) {
+            blackoutTarget = 1f
+        }
         blackout = moveToward(blackout, blackoutTarget, realDtSec / 1.1f)
 
         if (blackout >= 0.999f) return 0
@@ -507,6 +616,8 @@ class EyeEngine {
             touchPulse > 0.01f || abs(blackout - blackoutTarget) > 0.001f ||
             gaze.isFast || director.isActive
         if (busy) return 2
+        // 角色层需要持续呼吸 / 尾巴摆动，静止时也保持约 24FPS 的低频推进
+        if (character != CharacterKind.EYES) return 1
         if (attention || !gaze.isSettled || microActive()) return 1
         return 0
     }
@@ -528,13 +639,36 @@ class EyeEngine {
     fun draw(canvas: Canvas) {
         canvas.drawColor(Color.BLACK)
         if (blackout >= 0.999f) return
-        val alphaMul = 1f - blackout
+        var alphaMul = 1f - blackout
         var driftX = 0f
         var driftY = 0f
         if (config.oledDrift && screenW > 0) {
             // 极缓慢的小范围漂移，降低 OLED 烧屏风险
             driftX = sin(driftT * 0.021f) * screenW * 0.006f
             driftY = sin(driftT * 0.0147f + 1.7f) * screenH * 0.004f
+        }
+        if (character != CharacterKind.EYES) {
+            // 睡眠时保留轮廓，只整体压暗
+            if (behavior == BehaviorState.SLEEPING) alphaMul *= 0.72f
+            charFrame.screenW = screenW.toFloat()
+            charFrame.screenH = screenH.toFloat()
+            charFrame.alphaMul = alphaMul
+            charFrame.gazeX = gaze.x
+            charFrame.gazeY = gaze.y
+            charFrame.blink = maxOf(idle.blink[0], idle.blink[1])
+            charFrame.emotion = expressions.current
+            charFrame.intensity = expressions.intensity
+            charFrame.pose = rig.pose
+            charFrame.nowMs = nowMs
+            canvas.save()
+            canvas.translate(driftX, driftY)
+            if (character == CharacterKind.FACE) {
+                faceRenderer.draw(canvas, config, charFrame, rig, charEyes)
+            } else {
+                puppyRenderer.draw(canvas, config, charFrame, rig, charEyes)
+            }
+            canvas.restore()
+            return
         }
         for (side in 0..1) {
             val p = poses[side]
@@ -545,6 +679,46 @@ class EyeEngine {
                 layout.cy + driftY + p.dy * layout.eyeH,
                 alphaMul,
             )
+        }
+    }
+
+    /**
+     * 角色层眼睛：画布已由角色渲染器平移到头部局部坐标，
+     * 这里只需按角色给定的尺寸 / 间距 / 高度绘制双眼。
+     */
+    private fun drawCharacterEyes(
+        canvas: Canvas,
+        eyeW: Float,
+        eyeH: Float,
+        spacing: Float,
+        eyeY: Float,
+        alpha: Float,
+    ) {
+        charLayout.update(config, screenW, screenH)
+        charLayout.eyeW = eyeW
+        charLayout.eyeH = eyeH
+        charLayout.spacing = spacing
+        charLayout.cy = eyeY
+        charLayout.cxLeft = -spacing * 0.5f
+        charLayout.cxRight = spacing * 0.5f
+        // 方案C 的眼睛用纯黑负空间：亮色身体上的黑眼睛对比最强，也最符合极简图形感
+        val inkEyes = character == CharacterKind.PUPPY
+        val savedColor = config.color
+        val savedMode = config.renderMode
+        if (inkEyes) {
+            config.color = 0x000000
+            config.renderMode = RenderMode.SOLID
+        }
+        for (side in 0..1) {
+            renderer.draw(
+                canvas, charLayout, poses[side], config,
+                if (side == 0) charLayout.cxLeft else charLayout.cxRight,
+                eyeY, alpha,
+            )
+        }
+        if (inkEyes) {
+            config.color = savedColor
+            config.renderMode = savedMode
         }
     }
 
@@ -599,6 +773,12 @@ class EyeEngine {
             p.tilt += d.poseTilt
             p.bright *= voiceBright
 
+            // 角色层（B/C）：骨架的睁大 / 眯眼直接反哺眼部，保证形体与眼神一致
+            if (character != CharacterKind.EYES) {
+                p.lidTop -= rig.out.eyeOpen * 0.5f
+                p.hMul *= 1f + rig.out.eyeOpen * 0.16f
+            }
+
             // 眼睑收拢会让形状整体下移，这里补偿回来，保持视觉中心稳定
             p.dy -= (p.lidTop - p.lidBot) * 0.5f
 
@@ -635,6 +815,9 @@ class EyeEngine {
         val sb = StringBuilder(512)
         sb.append('{')
         sb.append("\"style\":\"").append(config.style.id).append('"')
+        sb.append(",\"character\":\"").append(character.id).append('"')
+        sb.append(",\"pose\":\"").append(rig.pose.id).append('"')
+        sb.append(",\"action\":\"").append(rig.action.id).append('"')
         sb.append(",\"emotion\":\"").append(expressions.current.id).append('"')
         sb.append(",\"behavior\":\"").append(behavior.name).append('"')
         sb.append(",\"fps\":").append(String.format(java.util.Locale.US, "%.1f", fps))

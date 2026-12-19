@@ -171,10 +171,14 @@ class VoiceSession(
             "UNKNOWN",          // 官方未在本阶段文档给出音频单价，费用不可可靠计算
             reason,
         )
+        Log.i(TAG, "SESSION_STOP reason=$reason connectMs=$connectMs turns=$turns up=${uplinkBytes / 32}ms down=${downlinkBytes / 48}ms")
+        // 会话结束后把计数清零，避免调试查询读到上一次会话的残留数据
         sessionId = -1L
         connectedAt = 0L
+        uplinkBytes = 0
+        downlinkBytes = 0
+        turns = 0
         setState(State.IDLE)
-        Log.i(TAG, "SESSION_STOP reason=$reason connectMs=$connectMs turns=$turns up=${uplinkBytes / 32}ms down=${downlinkBytes / 48}ms")
     }
 
     /** 调试 / 自动化读取当前会话指标。 */

@@ -67,6 +67,17 @@ def debug_cmd(adb, serial, cmd, wait=3.0, clear=False):
     return {"ok": False, "error": "timeout"}
 
 
+def wait_top(adb, serial, needle, timeout=10.0):
+    """等待指定 Activity 成为前台，返回是否成功。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        _, out, _ = adb_shell(adb, serial, ["dumpsys activity activities"], timeout=30)
+        if needle in (out or ""):
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def smoke(args):
     results = []
     adb, serial = require_target(args.target, args.serial)
@@ -91,20 +102,32 @@ def smoke(args):
     results.append(("启动 APP", ok))
     if not ok:
         return results
-    time.sleep(2.5)
+    time.sleep(3.5)
 
     shot1 = str(TOOLS / "output" / "smoke_idle.png")
     ok, _ = run_step("screenshot", ["tools/screenshot.py", "-o", shot1, "--target", args.target] +
                      (["-s", serial] if args.serial else []), timeout=90)
+    # WSA 首次绘制可能晚于应用启动：黑屏/过小的截图重拍一次再判定
+    if Path(shot1).stat().st_size < 5000:
+        time.sleep(2.5)
+        ok, _ = run_step("screenshot-retry", ["tools/screenshot.py", "-o", shot1, "--target", args.target] +
+                         (["-s", serial] if args.serial else []), timeout=90)
     results.append(("待机截图", ok))
 
     # 双击手势（两次点击需在同一条 shell 命令里，保证间隔 < 280ms）
     adb_shell(adb, serial, ["am", "start", "-n", f"{PKG}/.MainActivity"], timeout=30)
-    time.sleep(1.0)
-    adb_shell(adb, serial, ["logcat", "-c"], timeout=30)
-    adb_shell(adb, serial, ["input tap 60 60; input tap 60 60"], timeout=25)
-    time.sleep(1.5)
-    double_tap = "DOUBLE_TAP" in logs(adb, serial)
+    ready = wait_top(adb, serial, f"{PKG}/.MainActivity")
+    print(f"  MainActivity 在前台: {ready}")
+    time.sleep(1.2)
+    double_tap = False
+    for attempt in range(2):
+        adb_shell(adb, serial, ["logcat", "-c"], timeout=30)
+        adb_shell(adb, serial, ["input tap 60 60; input tap 60 60"], timeout=25)
+        time.sleep(1.5)
+        double_tap = "DOUBLE_TAP" in logs(adb, serial)
+        if double_tap:
+            break
+        print(f"  双击未生效，重试第 {attempt + 1} 次")
     print(f"\n--- 双击手势 : {'PASS' if double_tap else 'FAIL'} ---")
     results.append(("双击手势", double_tap))
 

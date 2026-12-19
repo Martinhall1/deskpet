@@ -1,0 +1,47 @@
+# 工具注册表：Skills / MCP / 脚本索引
+
+## Skills（.trae/skills/，TRAE Skill 工具实测可加载）
+
+| 技能 | 用途 | Phase 0.5 触发验证 |
+|---|---|---|
+| task-planner | 任务拆解/进度管理 | 已通过 Skill 工具加载（本阶段任务规划使用） |
+| cost-aware-development | 降低成本决策（已更新子代理/模型/增量编译/日志/代理规则） | 已加载，本阶段按规则执行 |
+| find-skills | 技能发现与安全评估 | 已发现（未触发安装） |
+| systematic-debugging | 证据驱动调试（已更新：同一方案连续失败 3 次切换方案，不等于整个任务停止） | 已加载，录屏/设备排障使用 |
+| android-development | Android 开发要点（已补充非 PATH 环境探测纪律） | 已加载，工程创建/构建使用 |
+| adb-device-control | ADB 日常操作 | 已加载，部署/截图/点击/日志/指标使用 |
+| test-driven-development | 验证与回归策略 | 已发现（嫌疑：本次未单独加载，冒烟测试入口体现） |
+| android-ui-review | UI/动画检查 | 已发现（本次用截图+录屏关键帧人工核对） |
+| android-power-optimization | 功耗性能分析 | 已加载，collect_metrics 使用 |
+| realtime-ai-integration | 实时语音方案 | 已发现（本阶段未涉及） |
+
+## MCP
+
+| MCP | server 版本 | 实际调用验证 | TRAE 内调用状态 |
+|---|---|---|---|
+| context7 | npm `@upstash/context7-mcp` 4.9.15 | 握手 PASS；`resolve-library-id` 返回 `Monthly quota exceeded`（需免费 API Key，见 https://context7.com/dashboard）| BLOCKED（需打开项目级 MCP 开关 + 免费 key） |
+| mobile-mcp | npm `@mobilenext/mobile-mcp` 1.0.23 | 全部实测 PASS：列设备、屏幕尺寸/方向、启动/关闭 APP、UI 元素、截图、点击、滑动 | BLOCKED（需打开项目级 MCP 开关） |
+
+- 配置文件：`.trae/mcp.json`（context7 带本机代理 `127.0.0.1:7897` 环境变量；换机时按实际代理修改）。
+- TRAE 启用路径：IDE 窗口 → 设置 → MCP → 打开「项目级 MCP」开关 → 重启/重载后自动加载 `mcp.json`。
+- Context7 备用方案：官方文档 WebFetch（本次 CameraX/Choreographer/AudioRecord 结论已写入 docs/refs/android/）。
+- 按需候选（未启用）：github-mcp（`@modelcontextprotocol/server-github`，需 token 不入库）、playwright-mcp（与内置 browser 重叠）。
+
+## 本地脚本（tools/）
+
+| 脚本 | 命令 | 用途 | Phase 0.5 状态 |
+|---|---|---|---|
+| common.py | （模块） | adb 调用/超时/退出码/android_env（读用户级 env 回退默认） | PASS |
+| check_environment.py | `python tools/check_environment.py [--json] [--roots 目录]` | 深度探测：PATH、JDK 多位置、SDK、Gradle 缓存、旧工程配置 | PASS |
+| probe_device.py | `python tools/probe_device.py [-s 序列号] [--json]` | 设备全量信息采集 | PASS |
+| build.py | `python tools/build.py [--offline] [--release] [--project 路径]` | 默认增量 assembleDebug，原始日志存 raw | PASS（离线，中文路径需 overridePathCheck） |
+| deploy.py | `python tools/deploy.py [apk路径] [-s 序列号]` | 安装 APK（自动找 android-smoke 输出） | PASS（vivo 首次重装需手机点授权） |
+| launch.py | `python tools/launch.py --package <pkg> [--activity .MainActivity] [--stop] [-s]` | 启动/停止应用 | PASS（vivo） |
+| screenshot.py | `python tools/screenshot.py [-o 路径] [-s]` | 截图 | PASS（vivo 57-60KB） |
+| record_screen.py | `python tools/record_screen.py [-d 秒] [-o 路径] [--method auto\|scrcpy\|adb] [-s]` | scrcpy 优先（含解码校验），回退 adb screenrecord；熄屏报错提示 | PASS（vivo scrcpy 10s/5s） |
+| collect_logs.py | `python tools/collect_logs.py [--filter 词] [--tail N] [--duration 秒] [--clear] [-s]` | 日志摘要（≤tail 条，默认 40，最近优先） | PASS |
+| collect_metrics.py | `python tools/collect_metrics.py [--duration 秒] [--interval 秒] [--json] [-s]` | 电池/温度/CPU/WakeLock 快照 | PASS |
+| run_tests.py | `python tools/run_tests.py --smoke [-s 序列号] [--no-build] [--skip-install] [--skip-record] [--record-seconds N]` | 真机全链路冒烟：环境→编译→安装→启动→截图→点击验证→录屏→日志→性能→停止 | PASS（`--no-build --skip-install`）；含编译/安装路径已分别验证 |
+| doctor.py | `python tools/doctor.py` | 环境总检 23 项（含非 PATH JDK/SDK/Gradle/scrcpy） | PASS |
+
+约定：退出码 0 成功 / 1 检查失败 / 2 设备或文件不存在 / 3 依赖缺失或阻塞 / 4 执行失败。原始日志在 tools/output/raw/（已 gitignore）。所有设备脚本支持 `-s <序列号>`。

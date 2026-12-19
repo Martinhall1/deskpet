@@ -1,0 +1,25 @@
+# 设备采集产物含序列号与屏幕截图，禁止入库
+tools/output/
+*.log
+*.mp4
+
+# Android 构建产物
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+.gradle/
+
+# 密钥与本地配置
+*.keystore
+*.jks
+secrets.json
+.env
+.env.*
+
+# 依赖与缓存
+node_modules/
+__pycache__/
+.idea/
+.DS_Store

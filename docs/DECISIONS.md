@@ -1,0 +1,22 @@
+# 关键决策记录
+
+格式：日期 | 决策 | 理由 | 状态
+
+## 2026-12-19（Phase 0）
+
+1. **技能自建精简版，不全量安装开源技能** | 调研 anthropics/skills（Apache 2.0）、obra/superpowers、vercel-labs/skills（MIT）、trae-community/trae-skills 后，无现成技能覆盖 ADB 控制/功耗分析/实时语音接入；复用其 SKILL.md 标准（agentskills.io 格式）自建 10 个精简技能 | 已执行
+2. **MCP 只启用 Context7 + Mobile MCP** | GitHub MCP 需要额外 token 且本项目 git 本地操作即可；Playwright MCP 与 browser 插件能力重叠。两者配置片段存于 TOOL_REGISTRY.md 按需启用 | 已执行
+3. **工具脚本 Python 标准库实现，零第三方依赖** | 本机 Python 3.13 可用，避免 pip 网络依赖；截图缩放用 System.Drawing | 已执行
+4. **目标设备确定为 iQOO Neo7 竞速版（Android 16 / OriginOS 6）** | ADB 实测确认 | 已确认
+
+## 2026-12-19（Phase 0.5）
+
+5. **复用本机已有 Android 工具链，不新下载安装** | 深度探测发现历史病历夹工程（Capacitor）与历史原生工程 19-llm-apk 使用的工具链在 `%LOCALAPPDATA%\Temp\android-build`：Temurin JDK 17.0.21.1+2、SDK 34、Build Tools 34.0.0、cmdline-tools、Gradle 8.2.1（wrapper dist + 缓存 AGP 8.2.1 / Kotlin 1.9.22）。为避免 Temp 被清理且不改动旧工程，原样复制到用户级稳定目录（`%USERPROFILE%\.jdks\temurin-17`、`%LOCALAPPDATA%\Android\Sdk`）并设置用户级 JAVA_HOME / ANDROID_HOME / ANDROID_SDK_ROOT。未安装 Android Studio / NDK / 独立 Gradle。 | 已执行
+6. **最小测试工程采用 AGP 8.2.1 + Kotlin 1.9.22 + compileSdk 34，零第三方依赖，`--offline` 构建** | 与 Gradle 缓存完全匹配，离线可编译；仅 framework Activity + 自定义 View + Choreographer | 已执行（构建 PASS）
+7. **中文路径通过 `android.overridePathCheck=true` 解决** | 项目根目录含中文，AGP 8.2.1 默认拒绝；开启后离线构建成功。无需移动工程或建 junction | 已验证
+8. **录屏方案改为官方 scrcpy 5.1** | vivo OriginOS 6 的 `adb shell screenrecord` 受限于 INVALID_LAYER_STACK；scrcpy 通过 MediaCodec 采集可用。安装官方 win64 zip 到 `%USERPROFILE%\.scrcpy`，通过 `ADB` 环境变量复用现有 adb 避免版本冲突。`tools/record_screen.py` 默认 scrcpy，失败回退 adb。要求手机亮屏解锁（熄屏时无视频帧）。 | 已执行（10s 录制 + 解码 + 关键帧 PASS）
+9. **图片解码/关键帧依赖 imageio-ffmpeg（自带 ffmpeg）** | 本机无 ffmpeg/PIL；`pip install imageio-ffmpeg` 提供 ffmpeg 9.0.2，用于 `record_screen.py` 自动解码校验和关键帧提取 | 已执行
+10. **MCP 结论：两个 server 真实可用，但 TRAE 内调用受配置开关与额度限制** | 独立 MCP stdio 客户端实测：mobile-mcp 1.0.23 全部设备/UI 操作 PASS；context7 4.9.15 握手 PASS 但公共额度耗尽（Monthly quota exceeded），且本机 Node 需显式代理（127.0.0.1:7897）。TRAE 项目级 MCP 需在 设置→MCP 打开「项目级 MCP」开关；已在 mcp.json 补充 env 超时/代理配置。 | 进行中（ISS-005/006）
+11. **Mobile MCP 与 ADB 脚本分工** | 脚本负责确定性、可重复、低开销的构建/安装/启动/截图/录屏/日志/指标/点击，适合自动化流水线与 CI；Mobile MCP 适合需要语义化 UI 元素树（按文本/引用定位控件）、跨设备探索、快速交互验证的场景。两者互补：冒烟测试用脚本做稳定链路，UI 结构异常/元素定位用 Mobile MCP。 | 已确认
+12. **低成本策略落地** | 更新 Rules 与 cost-aware-development：不默认子代理、不自动切换模型（TRAE 不支持，需用户手动选）、默认增量编译不 clean、日志摘要 ≤100 行且原始日志留存、截图/录屏按需、文档增量更新、优先复用已有资产。 | 已执行
+13. **记录策略** | Token/费用无接口可得，标 UNKNOWN，不编造；记录工具调用次数、编译次数、MCP 调用次数、子代理次数、重复失败次数、耗时。 | 已执行

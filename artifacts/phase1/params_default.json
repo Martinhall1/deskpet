@@ -1,0 +1,17 @@
+{
+  "style": "A",
+  "eye_width": 0,
+  "eye_height": 0,
+  "eye_spacing": 0,
+  "center_y": 0.5,
+  "squareness": 0,
+  "curvature": 1,
+  "color": "#8FE9EA",
+  "brightness": 1,
+  "blink_min": 2.5,
+  "blink_max": 7,
+  "anim_speed": 1,
+  "gaze_scale": 1,
+  "idle": true,
+  "oled_drift": true
+}

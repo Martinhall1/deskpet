@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 仅 Debug 变体：调试用广播接收器。release 构建不包含此文件，不暴露任何调试入口。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name=".debug.DebugReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.deskpet.eyes.CMD" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

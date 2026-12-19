@@ -1,25 +1,47 @@
 # 项目进度
 
-更新时间：2026-12-19（Phase 0.5 完成）
+更新时间：2026-12-19（Phase 1 完成，等待主观验收）
 
-## 当前阶段：Phase 0.5 环境完善与真实能力验收
+## 当前阶段：Phase 1 动态眼睛与生命感引擎（已交付，待用户体验验收）
+
+工程：仓库根目录 Gradle 工程（`:app`，包名 `com.deskpet.eyes`，debug APK 820KB）
 
 | 任务 | 状态 | 证据 |
 |---|---|---|
-| 本地深度环境探测（非 PATH） | done | tools/check_environment.py PASS；docs/ENVIRONMENT.md |
-| 复用本地 JDK 17 / SDK 34 / Gradle 8.2.1 / AGP 8.2.1 / Kotlin 1.9.22 | done | 副本 `%USERPROFILE%\.jdks\temurin-17`、`%LOCALAPPDATA%\Android\Sdk`；用户级 env 已设 |
-| 10 个 Skills 验证 + systematic-debugging 修改 + cost-aware-development 扩充 + Rules 扩充 | done | 6 个核心技能用 Skill 工具实际加载并执行；TEST_REPORT 第一节 |
-| context7 / mobile-mcp 真实调用 | 部分完成 | 独立 MCP 客户端实测（mobile-mcp 全 PASS；context7 握手 PASS 但额度耗尽）；TRAE 内加载 BLOCKED（项目级 MCP 开关） |
-| scrcpy 安装 + record_screen.py 封装 + 10s 录屏/解码/关键帧 | done | scrcpy 5.1 + imageio-ffmpeg；TEST_REPORT |
-| 最小 Android 测试工程 + 编译/安装/启动/截图/点击/录屏/日志/指标/改码/增量/重装验证 | done | android-smoke/；TEST_REPORT 第一节 |
-| `python tools/run_tests.py --smoke` 自动化入口 | done | 47.1s 全 9 项 PASS（--skip-install）；安装步骤单独 PASS |
-| Git 初始化 + 敏感检查 + 基线提交 | done | 本地提交，未推远端 |
-| 低成本策略写入 Rules 与 Skill | done | .trae/rules/project_rules.md、cost-aware-development/SKILL.md |
-| TRAE 项目级 MCP 开关 | BLOCKED | 需用户在 设置→MCP 打开开关 |
-| Context7 免费 API Key | BLOCKED | 需用户注册免费 key（ISS-005） |
+| 正式工程骨架（复用 android-smoke 的 Gradle 8.2.1 / AGP 8.2.1 / Kotlin 1.9.22 / JDK 17 / SDK 34，离线构建） | done | `tools/build.py --offline` PASS |
+| 参数化眼睛渲染（EyeConfig/EyeLayout/EyeGeometry/EyeRenderer，超椭圆 + 杏仁形两套几何，96 点解析采样，零逐帧对象分配） | done | `app/src/main/java/com/deskpet/eyes/engine/` |
+| 三套造型 A/B/C 运行时切换（同一 APK） | done | `artifacts/phase1/styles_compare.png` |
+| 八种表情（进入/保持/退出 + 强度 + 时长 + 平滑过渡） | done | `artifacts/phase1/emotions_compare_{A,B,C}.png` |
+| 生命感：自然眨眼 / 自然观察 / 微动作 / 触摸反馈 | done | `artifacts/phase1/idle_30s.mp4`、`touch_interaction.mp4` |
+| 行为与情绪分离（EyeEngine 对外 7 个接口：setEmotion/lookAt/blink/wink/setBehavior/sleep/wakeUp） | done | `EyeEngine.kt` |
+| Debug-only 实时调参通道（adb 广播 + logcat 回传，release 不含） | done | `app/src/debug/`、`tools/eyes.py` |
+| 电脑端调参：命令行 + JSON 导入导出 + Tkinter 面板 | done | `tools/eyes.py`、`tools/eyes_gui.py` |
+| 低功耗调度（Choreographer，60/24FPS + 静止停帧 + OLED 漂移） | done | `AnimationEngine.kt`、`artifacts/phase1/PERF_REPORT.md` |
+| 真机验证：截图、8 表情、触摸、眨眼、视线、睡眠唤醒、运行时调参 | done | `docs/TEST_REPORT.md` Phase 1 章节 |
+| 性能基线四场景（静态黑屏/静态眼睛/自然待机/连续表情） | done | `artifacts/phase1/perf.json`、`PERF_REPORT.md` |
+| 视觉产物（3 造型对比 + 单造型截图 + 8 表情对比 + 3 段视频） | done | `artifacts/phase1/`（视频不入 git） |
 
-## 下一步（Phase 1 启动条件）
+### 本阶段修复的真机问题
 
-1. 用户：设置 → MCP → 打开「项目级 MCP」开关（可选：配置 Context7 免费 API key）。
-2. 用户确认后可进入 Phase 1：DeskPet 正式工程骨架（复用 android-smoke 配置）+ 动态眼睛原型。
-3. 实机重装 APK 时预期需在 vivo 弹窗点授权；USB 偶发掉线时重跑脚本即可。
+1. 启动 NPE（decorView 未创建就取 insetsController）。
+2. 横屏挖孔安全区导致画面右移 87px。
+3. 三套造型差异过小 → 引入杏仁形几何。
+4. 造型高度未归一化（超出 14%）。
+5. 表情过激（happy/sleepy 几乎闭成线）。
+6. 睡眠渐黑不彻底（停帧后计时不推进）。
+
+## 下一步（等待用户）
+
+1. 用户主观验收三套造型与动画（选定主视觉、提出观感意见）。
+2. 若需调整：优先用 `python tools/eyes.py` / `tools/eyes_gui.py` 实时调参，确认后再落回代码。
+3. 验收通过后方进入 Phase 2（实时语音），当前不启动。
+
+## 环境备注
+
+- 构建：`python tools/build.py --offline`；安装：`python tools/deploy.py`（vivo 超级守护会拦 adb 安装，需手机端点「继续安装/授权本次安装」）。
+- 调试：`python tools/eyes.py style C`、`emotion happy --intensity 0.8`、`look --x 0.5 --y -0.2`、`sleep/wake`、`config eye_width 320`、`export/import`。
+- 性能：`python tools/perf_phase1.py --seconds 25`。
+
+## Phase 0.5 记录（已完成）
+
+环境探测（非 PATH 判定）、本地工具链复用、scrcpy 录屏封装、最小冒烟工程与全链路自动化、Git 基线提交等均已完成，详见 `docs/TEST_REPORT.md` 前半部分与 `docs/ENVIRONMENT.md`。

@@ -52,3 +52,46 @@
 4. 并发运行两个冒烟测试导致录屏文件被占用（PermissionError）与设备掉线 → 修复 `record_screen.py` 输出文件占用时改用时间戳新文件名；测试改为串行。
 5. Context7 公共额度耗尽 + Node 不走系统代理 → 加代理 env 后握手与请求可发出但被额度拒绝；改用官方文档 WebFetch 并沉淀 docs/refs/android/。
 6. vivo 安装确认（超级守护）阻塞 adb install → 用户手动授权后成功；冒烟增加 `--skip-install`。
+
+---
+
+# 测试报告（Phase 1 动态眼睛与生命感引擎）
+
+更新时间：2026-12-19　工程：仓库根目录 Gradle 工程（`:app`，`com.deskpet.eyes`）
+
+## 一、验收表
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| 离线编译（AGP 8.2.1 / Kotlin 1.9.22 / JDK 17 / SDK 34） | PASS | `tools/build.py --offline` 增量 225~284s，APK 820KB |
+| 真机安装与启动 | PASS | `tools/deploy.py`、`tools/launch.py`；logcat `APP_START` |
+| 全屏横屏、纯黑、无系统栏/挖孔黑边 | PASS | `VIEWPORT 2400x1080`（修复前 2313x1080） |
+| 三套造型运行时切换（同一 APK） | PASS | `artifacts/phase1/styles_compare.png` + `shots/style_{A,B,C}.png` |
+| 八种表情 + 进入/保持/退出过渡 | PASS | `artifacts/phase1/emotions_compare_{A,B,C}.png`；`emotion happy 1.0 2000` 3.8s 后自动回 neutral |
+| 自然眨眼（2.5~7s 随机、连眨、左右眼时差） | PASS | 30s 待机视频抽帧统计闭合帧 → 约 3 次眨眼；logcat `BLINK #n` |
+| 自然观察（随机方向 + 1~5s 停留 + 弹簧过冲） | PASS | 待机视频关键帧视线/形态变化；`look` 指令位移可测 |
+| 微动作（尺寸/眼睑/视线/亮度，非持续抖动） | PASS | 待机视频；`microActive()` 控制停帧 |
+| 触摸：左眼/右眼独立反馈、空白区看过去、长按开心 | PASS | `touch_interaction.mp4`；logcat `TOUCH_EYE 0/1`、`LONG_PRESS` |
+| 睡眠（闭眼→渐黑→纯黑→停帧）与唤醒 | PASS | 亮度采样：0.24s 闭眼、约 2s 全黑；唤醒后恢复 |
+| 运行时调参（不改 APK） | PASS | `cfg eye_width 320` → `eye_w=320`；`cfg eye_spacing 620`；`cfg color #FFB86B` |
+| 参数 JSON 导出/导入 | PASS | `tools/eyes.py export/import`，导入后 style=B、spacing=700 |
+| 电脑端调参面板（Tkinter） | PASS（冒烟） | `python tools/eyes_gui.py` 启动 6s 无异常；滑块/按钮逻辑未逐项人工点验 → 细项 NOT TESTED |
+| 低功耗调度（60FPS 活跃 / 24FPS 待机 / 静止停帧） | PASS | 见 `artifacts/phase1/PERF_REPORT.md`；连续表情掉帧 5.6% |
+| 视觉产物（3 造型对比、单造型截图、8 表情对比、3 段视频） | PASS | `artifacts/phase1/` |
+| Release 包不含调试入口 | PASS（设计保证） | 接收器与命令解析仅存在于 `app/src/debug/`，release 不合并 |
+
+## 二、真机验证发现并修复的问题
+
+1. **启动崩溃**：`onCreate` 中 `window.insetsController` 在 decorView 创建前调用 → NPE。改为 `setContentView` 之后调用，并加 `onWindowFocusChanged` 兜底。
+2. **画面整体右移 87px**：横屏挖孔安全区导致窗口 2313×1080。设置 `layoutInDisplayCutoutMode=ALWAYS` 后 `VIEWPORT 2400x1080`。
+3. **三套造型差异过小**：初版三套都是椭圆。改为「超椭圆（oval）+ 杏仁形（almond）」两套几何：A 竖向圆润、B 圆角矩形（squareness 3.9）、C 横向杏仁（tips 收尖、上缘强弧线）。
+4. **造型高度超出设定值 14%**：眼睑拱起未归一化，已按 `1/(1+dome)` 归一化。
+5. **表情过激**：初版 happy/sleepy 几乎闭成一条线。按“剩余高度”重新标定（happy≈45%、sad≈70%、sleepy≈48%），并加入眼睑收拢导致的视觉中心下移补偿。
+6. **睡眠渐黑不彻底**：停帧后 `nowMs` 不再推进，导致 `sleepStartedAt + 2600ms` 永不满足。改为睡眠期间持续推进帧（闭眼 24FPS、渐黑 60FPS、全黑后停帧）。
+
+## 三、未验证 / 待用户主观验收
+
+- 三套造型的主视觉选择：**NOT TESTED（需用户主观验收）**。
+- 动画“自然度/可爱度”的主观评价：**NOT TESTED**。
+- Tkinter 面板逐控件交互：**NOT TESTED**（仅冒烟启动）。
+- 120Hz 高刷、长时间温升：见性能报告“未测量”。

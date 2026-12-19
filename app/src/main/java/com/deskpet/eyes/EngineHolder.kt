@@ -1,0 +1,15 @@
+package com.deskpet.eyes
+
+import com.deskpet.eyes.engine.EyeEngine
+
+/**
+ * 引擎实例持有者，供 Debug 版本的广播控制通道使用。
+ * 正式版（release）不包含任何调试入口：接收器只声明在 debug 源集中。
+ */
+object EngineHolder {
+    @Volatile
+    var engine: EyeEngine? = null
+
+    @Volatile
+    var view: EyeView? = null
+}

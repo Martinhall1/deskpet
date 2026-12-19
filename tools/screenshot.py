@@ -5,16 +5,17 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from common import OUTPUT_DIR, require_device
+from common import OUTPUT_DIR, add_target_arg, require_target
 
 
 def main():
     p = argparse.ArgumentParser(description="设备截图")
     p.add_argument("-o", "--output", default=str(OUTPUT_DIR / "screenshot.png"), help="输出 PNG 路径")
     p.add_argument("-s", "--serial", help="ADB 设备序列号")
+    add_target_arg(p)
     args = p.parse_args()
 
-    adb, serial = require_device(args.serial)
+    adb, serial = require_target(args.target, args.serial)
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "wb") as f:

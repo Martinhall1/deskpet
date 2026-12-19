@@ -1,6 +1,9 @@
 package com.deskpet.eyes
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -9,14 +12,23 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Toast
+import com.deskpet.eyes.voice.VoiceSession
 
 /**
  * DeskPet 眼睛界面：全屏横屏、纯黑背景，默认只显示两只眼睛。
  * 不显示标题 / 文字 / FPS / 按钮 / 状态栏 / 导航栏。
+ *
+ * 交互：
+ * - 双击屏幕：开始 / 结束语音对话
+ * - 长按左下角：打开隐藏设置页
+ * - 单击 / 长按眼睛：Phase 1 的触摸反馈保持不变
  */
 class MainActivity : Activity() {
 
     private lateinit var eyeView: EyeView
+    private var voice: VoiceSession? = null
+    private var pendingStart = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,7 +59,60 @@ class MainActivity : Activity() {
 
         EngineHolder.engine = eyeView.engine
         EngineHolder.view = eyeView
-        Log.i(EyeView.TAG, "APP_START version=1.0 style=${eyeView.engine.config.style.id}")
+
+        val session = VoiceSession(this, eyeView.engine)
+        session.onNotice = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+        voice = session
+        EngineHolder.voice = session
+
+        eyeView.onDoubleTap = { toggleVoice() }
+        eyeView.onCornerLongPress = {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            Toast.makeText(this, "设置", Toast.LENGTH_SHORT).show()
+        }
+
+        Log.i(EyeView.TAG, "APP_START version=2.0 style=${eyeView.engine.config.style.id}")
+    }
+
+    // ---------------- 语音会话控制 ----------------
+
+    private fun toggleVoice() {
+        val v = voice ?: return
+        if (v.isActive) {
+            v.stop("user")
+            return
+        }
+        if (!hasMicPermission()) {
+            pendingStart = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            return
+        }
+        if (!v.start()) {
+            // 未配置 API Key 等前置条件不满足：直接进设置，让用户就地填
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+    }
+
+    private fun hasMicPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_MIC) return
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted && pendingStart) {
+            pendingStart = false
+            if (voice?.start() != true) {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+        } else if (!granted) {
+            pendingStart = false
+            Toast.makeText(this, "没有麦克风权限就没法聊天啦", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun hideSystemBars() {
@@ -81,12 +146,21 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // 离开前台立即结束会话：释放麦克风 / 扬声器 / 网络，避免后台偷偷上传音频
+        voice?.stop("app_background")
         eyeView.onPause()
     }
 
     override fun onDestroy() {
+        voice?.stop("destroy")
+        voice = null
+        EngineHolder.voice = null
         EngineHolder.engine = null
         EngineHolder.view = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val REQ_MIC = 1001
     }
 }

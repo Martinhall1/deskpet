@@ -5,7 +5,7 @@ import sys
 from collections import Counter
 from datetime import datetime
 
-from common import adb_shell, require_device, save_raw
+from common import add_target_arg, adb_shell, require_target, save_raw
 
 
 def filter_summary(lines, pattern=None, tail=40):
@@ -34,9 +34,10 @@ def main():
     p.add_argument("--tail", type=int, default=40, help="摘要最多输出条数（最近 N 条，默认 40）")
     p.add_argument("--clear", action="store_true", help="先清空日志缓冲区")
     p.add_argument("-s", "--serial", help="ADB 设备序列号")
+    add_target_arg(p)
     args = p.parse_args()
 
-    adb, serial = require_device(args.serial)
+    adb, serial = require_target(args.target, args.serial)
     if args.clear:
         adb_shell(adb, serial, ["logcat", "-c"])
 

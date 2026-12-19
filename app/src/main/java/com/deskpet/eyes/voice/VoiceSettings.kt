@@ -1,0 +1,175 @@
+package com.deskpet.eyes.voice
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.util.Log
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** 小七的默认人格提示词（用户指定，勿随意改动）。 */
+const val DEFAULT_SYSTEM_PROMPT = """你叫小七，是一个住在桌面上的小机器人。
+
+你正在通过语音和用户交流。
+
+你的性格温和、好奇、有一点幽默感，偶尔会开玩笑，也会认真倾听。
+
+尽量像一个熟悉的朋友一样聊天。
+
+日常回答通常控制在1到3句话，遇到复杂问题时可以适当展开。
+
+不要使用Markdown、表格、编号和书面化表达。
+
+不要每次回答都主动追问。
+
+不要过度热情，不要刻意讨好。
+
+不要假装自己看到了摄像头画面。
+
+不确定的事情直接说明。"""
+
+const val DEFAULT_MODEL = "qwen3.5-omni-flash-realtime"
+const val DEFAULT_VOICE = "Tina"
+
+/** 实时语音会话配置。API Key 不入本对象持久化，单独由 [SecureStore] 加密保存。 */
+data class VoiceSettings(
+    var apiKey: String = "",
+    var model: String = DEFAULT_MODEL,
+    /** beijing | singapore */
+    var region: String = "beijing",
+    /** 业务空间 ID（新模型必需；留空则走通用 dashscope 域名，仅旧模型可用） */
+    var workspaceId: String = "",
+    var voice: String = DEFAULT_VOICE,
+    var systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
+    /** 无有效交互自动断开秒数 */
+    var idleTimeoutSec: Int = 60,
+    /** 半双工后备：扬声器播放时暂停上传麦克风，彻底避免自问自答（会失去打断能力） */
+    var halfDuplex: Boolean = false,
+    /** 音频调试日志 */
+    var audioDebug: Boolean = false,
+) {
+    fun isConfigured(): Boolean = cleanKey.isNotEmpty()
+
+    /** 去掉 BOM / 空白 / 不可见字符：从文件粘贴 Key 时最常见的坑。 */
+    val cleanKey: String
+        get() = apiKey.replace("\uFEFF", "").filter { it.code in 33..126 }.trim()
+
+    /** 拼接 WebSocket 地址。新模型必须用业务空间域名，旧模型可用通用域名。 */
+    fun webSocketUrl(): String {
+        val ws = workspaceId.trim()
+        val host = when {
+            ws.isNotEmpty() -> {
+                val suffix = if (region == "singapore") "ap-southeast-1.maas.aliyuncs.com"
+                else "cn-beijing.maas.aliyuncs.com"
+                "$ws.$suffix"
+            }
+            region == "singapore" -> "dashscope-intl.aliyuncs.com"
+            else -> "dashscope.aliyuncs.com"
+        }
+        return "wss://$host/api-ws/v1/realtime?model=${model.trim()}"
+    }
+}
+
+/**
+ * 用 Android Keystore（AES/GCM）加密保存 API Key。
+ * 密钥不出安全硬件，磁盘上只有密文，满足「不硬编码、不入 Git、不写日志」。
+ */
+object SecureStore {
+    private const val TAG = "DeskPetVoice"
+    private const val ALIAS = "deskpet_api_key_v1"
+    private const val PREF = "deskpet_voice"
+    private const val KEY_CIPHER = "api_key_cipher"
+    private const val TRANSFORM = "AES/GCM/NoPadding"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+
+    private fun secretKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    fun put(ctx: Context, value: String) {
+        if (value.isBlank()) {
+            clear(ctx)
+            return
+        }
+        try {
+            val cipher = Cipher.getInstance(TRANSFORM)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            val iv = cipher.iv
+            val body = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val packed = ByteArray(1 + iv.size + body.size)
+            packed[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, packed, 1, iv.size)
+            System.arraycopy(body, 0, packed, 1 + iv.size, body.size)
+            prefs(ctx).edit().putString(KEY_CIPHER, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+            Log.i(TAG, "API_KEY_SAVED len=${value.length}")
+        } catch (e: Exception) {
+            Log.e(TAG, "API_KEY_SAVE_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    fun get(ctx: Context): String {
+        val raw = prefs(ctx).getString(KEY_CIPHER, null) ?: return ""
+        return try {
+            val packed = Base64.decode(raw, Base64.NO_WRAP)
+            val ivLen = packed[0].toInt()
+            val iv = packed.copyOfRange(1, 1 + ivLen)
+            val body = packed.copyOfRange(1 + ivLen, packed.size)
+            val cipher = Cipher.getInstance(TRANSFORM)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(body), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Log.e(TAG, "API_KEY_READ_FAIL ${e.javaClass.simpleName}")
+            ""
+        }
+    }
+
+    fun clear(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_CIPHER).apply()
+    }
+}
+
+/** 配置读写：普通字段进 SharedPreferences，API Key 进 Keystore 加密存储。 */
+class VoiceStore(private val ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("deskpet_voice", Context.MODE_PRIVATE)
+
+    fun load(): VoiceSettings = VoiceSettings(
+        apiKey = SecureStore.get(ctx),
+        model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL,
+        region = prefs.getString("region", "beijing") ?: "beijing",
+        workspaceId = prefs.getString("workspace", "") ?: "",
+        voice = prefs.getString("voice", DEFAULT_VOICE) ?: DEFAULT_VOICE,
+        systemPrompt = prefs.getString("prompt", DEFAULT_SYSTEM_PROMPT) ?: DEFAULT_SYSTEM_PROMPT,
+        idleTimeoutSec = prefs.getInt("idle_timeout", 60),
+        halfDuplex = prefs.getBoolean("half_duplex", false),
+        audioDebug = prefs.getBoolean("audio_debug", false),
+    )
+
+    fun save(s: VoiceSettings) {
+        prefs.edit()
+            .putString("model", s.model.trim())
+            .putString("region", s.region)
+            .putString("workspace", s.workspaceId.trim())
+            .putString("voice", s.voice.trim())
+            .putString("prompt", s.systemPrompt)
+            .putInt("idle_timeout", s.idleTimeoutSec.coerceIn(10, 600))
+            .putBoolean("half_duplex", s.halfDuplex)
+            .putBoolean("audio_debug", s.audioDebug)
+            .apply()
+        SecureStore.put(ctx, s.apiKey.trim())
+    }
+}

@@ -7,6 +7,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -106,6 +107,83 @@ def require_device(serial=None):
     return adb, online[0]
 
 
+# ---------------- 双设备（WSA / vivo）目标解析 ----------------
+
+# WSA 通过 emulator 传输注册到本机 adb；也兼容经典的 127.0.0.1:58526 连接方式
+WSA_PREFIXES = ("emulator-", "127.0.0.1:", "localhost:")
+WSA_ADB_ADDR = "127.0.0.1:58526"
+
+
+def is_wsa_serial(serial):
+    return serial.startswith(WSA_PREFIXES)
+
+
+def _poll_device(adb, predicate, timeout):
+    """轮询等待满足 predicate 的设备上线，返回 (devices, 命中的序列号列表)。"""
+    deadline = time.time() + timeout
+    devices = []
+    while time.time() < deadline:
+        devices, _ = list_devices(adb)
+        hits = [s for s, st in devices if st == "device" and predicate(s)]
+        if hits:
+            return devices, hits
+        time.sleep(0.5)
+    devices, _ = list_devices(adb)
+    return devices, [s for s, st in devices if st == "device" and predicate(s)]
+
+
+def require_target(target=None, serial=None):
+    """按 target 解析设备，返回 (adb, serial)。
+
+    target: wsa（默认）| vivo；显式 -s 序列号优先。
+    规则：默认只在 WSA 上开发测试；WSA 不可用时直接报错，
+    绝不自动把 APK 装到 vivo 真机。
+    """
+    adb = find_adb()
+    # adb server 可能因环境重启而退出，这里统一拉起并等待设备重新注册
+    run([adb, "start-server"], timeout=30)
+    devices = _poll_device(adb, lambda s: True, 8.0)[0]
+
+    if serial:
+        for s, st in devices:
+            if s == serial and st == "device":
+                return adb, s
+        # 指定的可能是 WSA 默认地址，尝试主动连接一次
+        if serial == WSA_ADB_ADDR:
+            run([adb, "connect", WSA_ADB_ADDR], timeout=10)
+            devices, hits = _poll_device(adb, lambda x: x == serial, 5.0)
+            if hits:
+                return adb, hits[0]
+        eprint(f"错误：设备 {serial} 不在线（当前: {[(s, st) for s, st in devices]}）")
+        sys.exit(2)
+
+    name = (target or "wsa").lower()
+    if name == "wsa":
+        _, hits = _poll_device(adb, is_wsa_serial, 6.0)
+        if not hits:
+            # 兜底：WSA 开发人员模式常见的固定端口
+            run([adb, "connect", WSA_ADB_ADDR], timeout=10)
+            _, hits = _poll_device(adb, is_wsa_serial, 5.0)
+        if not hits:
+            eprint("错误：WSA 不可用（未发现 emulator-/127.0.0.1 设备）。")
+            eprint("  请在 Windows「WSA 设置 → 开发人员」中开启开发人员模式并保持 WSA 运行。")
+            eprint("  如确需真机测试，请显式指定 --target vivo。")
+            sys.exit(2)
+        if len(hits) > 1:
+            eprint(f"提示：检测到多个 WSA 设备 {hits}，使用 {hits[0]}")
+        return adb, hits[0]
+
+    if name == "vivo":
+        _, hits = _poll_device(adb, lambda s: not is_wsa_serial(s), 3.0)
+        if not hits:
+            eprint("错误：未找到 vivo 真机（无可用 USB 设备）。")
+            sys.exit(2)
+        return adb, hits[0]
+
+    eprint(f"错误：未知 target {name}（可选：wsa / vivo）")
+    sys.exit(1)
+
+
 def adb_shell(adb, serial, args, timeout=30):
     return run([adb, "-s", serial, "shell"] + args, timeout=timeout)
 
@@ -118,7 +196,14 @@ def save_raw(name, content):
 
 
 def add_device_arg(parser):
-    parser.add_argument("-s", "--serial", help="ADB 设备序列号（多设备时必填）")
+    parser.add_argument("-s", "--serial", help="ADB 设备序列号（多设备时必填，优先级高于 --target）")
+
+
+def add_target_arg(parser, default="wsa"):
+    parser.add_argument(
+        "--target", choices=["wsa", "vivo"], default=default,
+        help="目标设备：wsa（默认，开发测试）/ vivo（真机验收）",
+    )
 
 
 def add_json_arg(parser):

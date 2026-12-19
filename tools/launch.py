@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from common import adb_shell, require_device
+from common import add_target_arg, adb_shell, require_target
 
 
 def main():
@@ -11,9 +11,10 @@ def main():
     p.add_argument("--activity", help="入口 Activity（默认用 monkey 启动）")
     p.add_argument("--stop", action="store_true", help="停止应用")
     p.add_argument("-s", "--serial", help="ADB 设备序列号")
+    add_target_arg(p)
     args = p.parse_args()
 
-    adb, serial = require_device(args.serial)
+    adb, serial = require_target(args.target, args.serial)
     if args.stop:
         code, out, err = adb_shell(adb, serial, ["am", "force-stop", args.package])
         print("已停止" if code == 0 else f"FAIL: {err}")

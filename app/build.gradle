@@ -32,3 +32,8 @@ android {
         jvmTarget = '17'
     }
 }
+
+dependencies {
+    // WebSocket 客户端：实时语音需要双向长连接。4.12.0 已在本地 Gradle 缓存中，可离线构建。
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}

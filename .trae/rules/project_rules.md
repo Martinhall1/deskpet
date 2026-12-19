@@ -42,3 +42,12 @@
 - 项目目标与状态：docs/PROJECT_CONTEXT.md
 - 进度：docs/PROGRESS.md（每次会话开始先读此文件）
 - 技能与脚本索引：docs/TOOL_REGISTRY.md
+
+## WSA 优先测试规则（2026-12 起）
+
+25. 默认在 WSA 上开发、调试、自动化测试；`python tools/run_tests.py --smoke --target wsa` 是标准回归入口。
+26. 所有 adb 操作必须显式指定目标设备（`--target wsa|vivo` 或 `-s 序列号`），禁止依赖「只有一台设备」的隐式行为。
+27. WSA 不可用时直接报错并继续其他可做的工作，**禁止自动把 APK 装到 vivo**。
+28. 阶段版本在 WSA 验证通过后，再集中部署 vivo 做真机验收；WSA 结果不能当作真机结果。
+29. 日常回归默认走 Mock 供应商（`voice mock`），不消耗付费 API；真实云端调用由用户主动发起。
+30. 真机专属能力（回声消除、真实拾音、功耗、温度、OriginOS 兼容）必须在 docs 中标注为真机项，WSA 通过不算 PASS。

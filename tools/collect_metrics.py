@@ -5,7 +5,7 @@ import sys
 import time
 from datetime import datetime
 
-from common import adb_shell, require_device, add_device_arg, add_json_arg, out_json, save_raw
+from common import add_target_arg, adb_shell, add_device_arg, add_json_arg, out_json, require_target, save_raw
 
 
 def snapshot(adb, serial):
@@ -29,12 +29,13 @@ def snapshot(adb, serial):
 def main():
     p = argparse.ArgumentParser(description="采集设备性能指标（只读）")
     add_device_arg(p)
+    add_target_arg(p)
     add_json_arg(p)
     p.add_argument("--duration", type=int, help="采样总秒数（默认单次快照）")
     p.add_argument("--interval", type=int, default=10, help="采样间隔秒数")
     args = p.parse_args()
 
-    adb, serial = require_device(args.serial)
+    adb, serial = require_target(args.target, args.serial)
     samples = []
     end = time.time() + args.duration if args.duration else 0
     while True:

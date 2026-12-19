@@ -35,3 +35,10 @@ description: Android 原生开发（Kotlin）。涉及 Activity/Service/生命�
   - 历史工程：扫描常见开发目录中的 `gradlew` / `local.properties`
 - 优先复用已有且互相兼容的 JDK + SDK + Gradle + AGP + Kotlin 组合（当前项目基线：JDK 17 / SDK 34 / Gradle 8.2.1 / AGP 8.2.1 / Kotlin 1.9.22，详见 docs/ENVIRONMENT.md），缺失依赖优先利用 Gradle 缓存离线构建，不盲目升级或重复安装。
 - 注意区分 Windows 宿主机与 WSL/隔离环境，路径和工具可能不同。
+
+## WSA 优先验证（本项目）
+
+- 修改后先在 WSA 跑通：`python tools/build.py --offline` → `python tools/deploy.py --target wsa` → `python tools/run_tests.py --smoke --target wsa --skip-install`。
+- WSA 是 x86_64 / API 34：编译产物必须同时兼容 arm64（真机）与 x86_64（WSA）；新增依赖优先选纯 Java/Kotlin（如 OkHttp）而不是含 native so 的库，否则 WSA 会缺 ABI。
+- 音频/麦克风相关代码在 WSA 只能验证流程，不能验证回声与音质；AEC/NS 能力用 `AUDIO_IN ... aec=` 日志判断。
+- 中文路径工程：Kotlin 增量缓存偶发编码错乱，`tools/build.py` 已内置自愈重试。

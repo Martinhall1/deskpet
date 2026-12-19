@@ -1,6 +1,7 @@
 package com.deskpet.eyes
 
 import com.deskpet.eyes.engine.EyeEngine
+import com.deskpet.eyes.voice.VoiceSession
 
 /**
  * 引擎实例持有者，供 Debug 版本的广播控制通道使用。
@@ -12,4 +13,7 @@ object EngineHolder {
 
     @Volatile
     var view: EyeView? = null
+
+    @Volatile
+    var voice: VoiceSession? = null
 }

@@ -33,3 +33,12 @@ description: 通过 ADB 控制安卓设备的日常操作。需要安装 APK、�
 - 长命令（logcat、screenrecord）必须带超时和结束条件，不无限挂起。
 - 每次连接设备后先跑 `tools/probe_device.py` 确认设备在线和状态。
 - 设备序列号等敏感信息不写入 git 提交和文档。
+
+## 双设备：WSA 优先（本项目默认）
+
+- 默认目标设备是 WSA（adb 里表现为 `emulator-5558` 这类），不是手机。
+- 统一入口：`python tools/deploy.py|launch.py|screenshot.py|collect_logs.py|collect_metrics.py|eyes.py|run_tests.py --target wsa|vivo`。
+- 脚本内部会 `adb start-server` 并轮询等待 WSA 设备注册（adb server 重启后 WSA 需要几秒重新出现）。
+- WSA 无法连接时：检查 WSA 是否运行、设置→开发人员→开发人员模式是否开启；报错退出，禁止改投 vivo。
+- WSA 特点：Android 14 / API 34 / x86_64；无 AcousticEchoCanceler；偶发 System UI ANR，点 Wait 即可。
+- 应用私有目录读写：`adb shell run-as com.deskpet.eyes`（/sdcard 受分区存储限制）。

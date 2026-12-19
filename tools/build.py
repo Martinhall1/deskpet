@@ -3,8 +3,12 @@
 用法: python tools/build.py [--release] [--offline] [--project 路径]
 退出码: 0 成功 / 3 无工程 / 4 构建失败 / 124 超时
 原始 Gradle 输出保存到 tools/output/raw/build_*.log，终端只打印摘要。
+
+已内置一次自愈：中文路径下 Kotlin 增量缓存偶发把路径写成 u624B 这类转义，
+表现为 "source file or directory not found"，此时清理增量缓存后自动重试一次。
 """
 import argparse
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +18,16 @@ from pathlib import Path
 from common import android_env, save_raw
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+RETRY_MARK = "source file or directory not found"
+
+
+def _gradle(root, cmd, timeout):
+    try:
+        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
+                           timeout=timeout, errors="replace", env=android_env())
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        return 124, (e.stdout or "") + (e.stderr or "")
 
 
 def main():
@@ -40,14 +54,15 @@ def main():
         cmd.append("--offline")
     t0 = time.time()
     print(f"增量编译: {task}{' --offline' if args.offline else ''}")
-    try:
-        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
-                           timeout=args.timeout, errors="replace", env=android_env())
-        out = (r.stdout or "") + (r.stderr or "")
-        code = r.returncode
-    except subprocess.TimeoutExpired as e:
-        out = (e.stdout or "") + (e.stderr or "")
-        code = 124
+    code, out = _gradle(root, cmd, args.timeout)
+
+    if code != 0 and RETRY_MARK in out:
+        print("检测到 Kotlin 增量缓存路径编码异常，清理守护进程与增量缓存后重试一次...")
+        _gradle(root, [str(gradlew), "--stop"], 120)
+        shutil.rmtree(root / "app" / "build" / "kotlin", ignore_errors=True)
+        shutil.rmtree(root / ".gradle" / "kotlin", ignore_errors=True)
+        t0 = time.time()
+        code, out = _gradle(root, cmd, args.timeout)
 
     raw = save_raw(f"build_{datetime.now():%Y%m%d_%H%M%S}.log", out)
     dur = time.time() - t0

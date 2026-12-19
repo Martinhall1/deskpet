@@ -21,3 +21,12 @@ description: 测试策略与回归验证。每次代码修改后必须确定验�
 - 编译成功 ≠ 功能正常。任何"已完成"声明必须附带运行证据（测试输出、截图、日志片段）。
 - 未经过测试的功能必须在交付说明中标记 NOT TESTED，禁止虚报完成度。
 - 不重复执行已通过且相关代码未变动的测试。
+
+## 分层验证（本项目强制）
+
+1. 本地：Gradle 编译通过 + 静态检查。
+2. WSA 自动化：`python tools/run_tests.py --smoke --target wsa`（编译→安装→启动→双击→Mock 会话→日志断言→SQLite→资源释放）。
+3. vivo 真机验收：同一 `--smoke --target vivo`，人工点安装授权。
+- 断言优先用 logcat 关键字（`STATE LISTENING`/`STREAM`/`DB_MSG`/`AUDIO_RELEASED`）和 Debug 广播返回的 JSON，其次才看截图。
+- 编译成功不等于功能正常；未在目标设备实测的条目必须写 NOT TESTED。
+- 失败先看 `tools/output/raw/` 原始日志，再决定修改，禁止盲改。

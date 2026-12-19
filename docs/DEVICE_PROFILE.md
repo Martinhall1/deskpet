@@ -47,3 +47,10 @@
 - 屏幕实际最大刷新率（wm 未暴露，需设置界面或 /sys 节点确认）→ 不可测量（当前方式）
 - 精确电池电流 mA（dumpsys battery 未提供 current_now）→ 不可测量
 - 摄像头具体传感器型号与能力集 → 待 CameraX 探测（工程建立后）
+
+## WSA（Windows Subsystem for Android）— 开发测试主设备
+
+- 版本：WSA 2407.40000.4.0；Android 14（API 34）；x86_64；显示 360x800 @160dpi（应用强制横屏后 800x360）。
+- 连接：进程 `WsaClient`/`vmmemWSA` 运行时，adb 中自动出现 `emulator-5558`（若未出现可试 `adb connect 127.0.0.1:58526`）。
+- 能力：网络正常（可校验证书与 401）；麦克风可用（AudioRecord 正常初始化）；音频播放可用；无 AcousticEchoCanceler / NoiseSuppressor。
+- 用途：功能开发、自动化回归、截图验证；**不能代替 vivo 验证回声消除、真实拾音、功耗与温度**。

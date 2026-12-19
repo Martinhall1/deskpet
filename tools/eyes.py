@@ -27,11 +27,14 @@ import sys
 import time
 from pathlib import Path
 
-from common import require_device
+from common import require_target
 
 ACTION = "com.deskpet.eyes.CMD"
 PKG = "com.deskpet.eyes"
 TAG = "DeskPetDebug"
+
+# 当前命令的目标设备，由命令行 --target 设置（默认 WSA）
+_TARGET = {"value": "wsa"}
 
 
 def _adb(adb, serial, *args, timeout=25):
@@ -46,7 +49,7 @@ def _log_lines(adb, serial, tag):
 
 def send(cmd, serial=None, wait=2.5):
     """发送一条调试命令，返回解析后的 JSON 结果（dict）。"""
-    adb, serial = require_device(serial)
+    adb, serial = require_target(_TARGET["value"], serial)
     before = len(_log_lines(adb, serial, TAG))
     # adb shell 只接受整串命令，这里手动加单引号，避免 # / 空格被远端 shell 拆掉
     remote = f"am broadcast -a {ACTION} -p {PKG} --es cmd '{cmd}'"
@@ -71,6 +74,8 @@ def main():
     p = argparse.ArgumentParser(description="DeskPet 眼睛实时调试（Debug 版）")
     p.add_argument("-s", "--serial", help="ADB 设备序列号")
     p.add_argument("--json", action="store_true", help="输出原始 JSON")
+    p.add_argument("--target", choices=["wsa", "vivo"], default="wsa",
+                   help="目标设备：wsa（默认）/ vivo")
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -110,7 +115,19 @@ def main():
     sp.add_argument("--x", type=float, required=True)
     sp.add_argument("--y", type=float, required=True)
 
+    sp = sub.add_parser("voice", help="语音会话：start/stop/mock/state（mock 为本地零付费回归）")
+    sp.add_argument("action", nargs="?", choices=["start", "stop", "mock", "state"], default="state")
+
+    sp = sub.add_parser("inject", help="把本地 WAV/PCM 当作麦克风输入注入当前会话（Debug）")
+    sp.add_argument("file", help="本地 WAV（16bit）或 16k 单声道裸 PCM")
+
+    sub.add_parser("db", help="读取最近一次会话记录（SQLite）")
+
+    sp = sub.add_parser("setkey", help="从本地文件读取 API Key 并加密保存到设备（不经过命令行明文）")
+    sp.add_argument("file")
+
     args = p.parse_args()
+    _TARGET["value"] = args.target
 
     if args.cmd == "style":
         command = f"style {args.style}" if args.style else "style"
@@ -143,11 +160,64 @@ def main():
         command = f"import {payload}"
     elif args.cmd == "tap":
         command = f"tap {args.x:.0f} {args.y:.0f}"
+    elif args.cmd == "voice":
+        command = f"voice {args.action}"
+    elif args.cmd == "inject":
+        command = "voice inject deskpet_inject.wav"
+    elif args.cmd == "db":
+        command = "db"
+    elif args.cmd == "setkey":
+        command = "voice keyfile deskpet_key.txt"
     else:
         print("未知命令")
         sys.exit(1)
 
+    if args.cmd == "inject":
+        src = Path(args.file)
+        if not src.exists():
+            print(f"错误：文件不存在 {src}")
+            sys.exit(2)
+        adb, serial = require_target(_TARGET["value"], args.serial)
+        # 分区存储限制：先放 /data/local/tmp，再复制进应用私有目录
+        subprocess.run([adb, "-s", serial, "push", str(src), "/data/local/tmp/deskpet_inject.wav"],
+                       capture_output=True, text=True, timeout=180)
+        subprocess.run([adb, "-s", serial, "shell", "run-as", PKG, "mkdir", "-p", "files"],
+                       capture_output=True, text=True, timeout=30)
+        r = subprocess.run(
+            [adb, "-s", serial, "shell", "run-as", PKG, "cp",
+             "/data/local/tmp/deskpet_inject.wav", "files/deskpet_inject.wav"],
+            capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            print(f"FAIL：复制音频到应用目录失败 {((r.stderr or r.stdout) or '')[:200]}")
+            sys.exit(4)
+        subprocess.run([adb, "-s", serial, "shell", "rm", "-f", "/data/local/tmp/deskpet_inject.wav"],
+                       capture_output=True, text=True, timeout=30)
+
+    if args.cmd == "setkey":
+        src = Path(args.file)
+        if not src.exists():
+            print(f"错误：文件不存在 {src}")
+            sys.exit(2)
+        adb, serial = require_target(_TARGET["value"], args.serial)
+        subprocess.run([adb, "-s", serial, "push", str(src), "/data/local/tmp/deskpet_key.txt"],
+                       capture_output=True, text=True, timeout=120)
+        subprocess.run([adb, "-s", serial, "shell", "run-as", PKG, "mkdir", "-p", "files"],
+                       capture_output=True, text=True, timeout=30)
+        r = subprocess.run(
+            [adb, "-s", serial, "shell", "run-as", PKG, "cp",
+             "/data/local/tmp/deskpet_key.txt", "files/deskpet_key.txt"],
+            capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            print(f"FAIL：复制 Key 到应用目录失败 {((r.stderr or r.stdout) or '')[:200]}")
+            sys.exit(4)
+        subprocess.run([adb, "-s", serial, "shell", "rm", "-f", "/data/local/tmp/deskpet_key.txt"],
+                       capture_output=True, text=True, timeout=30)
+
     result = send(command, args.serial)
+
+    if args.cmd in ("voice", "db", "inject", "setkey"):
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        sys.exit(0 if result.get("ok") else 4)
 
     if args.cmd == "export" and result.get("ok"):
         path = Path(args.file)

@@ -54,3 +54,24 @@
 - 现象：vivo OriginOS 6 对未知来源 APK 安装弹出 `PackageInterceptActivity`（超级守护），adb install 会阻塞等待用户点击“授权本次安装/继续安装”，最长 300s 超时。
 - 处置：冒烟脚本提供 `--skip-install`；实机重装时由用户在手机点授权。不自动修改安全策略。
 - 状态：open（系统策略，属预期手动步骤）
+
+## ISS-002 | Kotlin 增量编译偶发「source file or directory not found」
+
+- 现象：编译报 `error: source file or directory not found: D:\Codex\22-u624Bu673Au5BA0u7269\...`，中文路径被写成 uXXXX 转义。
+- 已验证排除：源码文件确实存在；不是磁盘权限问题；`gradle.properties` 已设 `-Dfile.encoding=UTF-8`。
+- 假设：Kotlin 增量缓存/守护进程编码错乱（切换终端或守护进程重启后出现）。
+- 处置：`tools/build.py` 已内置自愈——检测到该错误时停守护进程、清理 `app/build/kotlin` 与 `.gradle/kotlin` 后自动重试一次；并补 `kotlin.daemon.jvmargs=-Dfile.encoding=UTF-8`。
+- 状态：已缓解（重试后稳定 PASS）
+
+## ISS-003 | WSA 不支持系统 AcousticEchoCanceler
+
+- 现象：WSA 上 `AUDIO_IN ... aec=false ns=false`，扬声器播放的声音会被麦克风重采。
+- 已验证排除：不是代码未申请（`AcousticEchoCanceler.isAvailable()` 在 WSA 返回 false）。
+- 处置：无 AEC 时自动退化为半双工（机器人说话时暂停上传麦克风），保证不自问自答；真实回声消除效果必须在 vivo 真机验证。
+- 状态：open（平台限制，WSA 结果不代表真机结果）
+
+## ISS-004 | WSA 偶发「System UI isn't responding」
+
+- 现象：WSA 系统界面弹 ANR 对话框，截图被遮挡。
+- 处置：`adb shell input tap` 点「Wait」即可继续；与 DeskPet 自身无关。
+- 状态：open（WSA 环境噪声）

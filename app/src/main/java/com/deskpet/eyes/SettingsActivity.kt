@@ -1,0 +1,176 @@
+package com.deskpet.eyes
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.TextView
+import android.widget.Toast
+import com.deskpet.eyes.voice.DEFAULT_MODEL
+import com.deskpet.eyes.voice.DEFAULT_SYSTEM_PROMPT
+import com.deskpet.eyes.voice.DEFAULT_VOICE
+import com.deskpet.eyes.voice.SecureStore
+import com.deskpet.eyes.voice.VoiceSettings
+import com.deskpet.eyes.voice.VoiceStore
+
+/**
+ * 隐藏设置页：眼睛界面左下角长按进入。
+ * API Key 用 Android Keystore 加密后存本地，不回显明文，也不写日志。
+ */
+class SettingsActivity : Activity() {
+
+    private lateinit var store: VoiceStore
+    private lateinit var keyField: EditText
+    private lateinit var modelField: EditText
+    private lateinit var workspaceField: EditText
+    private lateinit var voiceField: EditText
+    private lateinit var promptField: EditText
+    private lateinit var idleField: EditText
+    private lateinit var regionSpinner: Spinner
+    private lateinit var halfDuplexCheck: CheckBox
+    private lateinit var debugCheck: CheckBox
+
+    private val bg = Color.parseColor("#0B0F14")
+    private val fg = Color.parseColor("#DDF1F6")
+    private val accent = Color.parseColor("#63D3E8")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = VoiceStore(this)
+        val s = store.load()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(28))
+            setBackgroundColor(bg)
+        }
+        root.addView(title("小七 · 语音设置"))
+        root.addView(hint("API Key 只加密保存在本机，不会上传到任何服务器。"))
+
+        keyField = field("API Key（留空表示不修改已保存的 Key）", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        if (s.apiKey.isNotBlank()) keyField.hint = "已保存 ${mask(s.apiKey)}，留空不修改"
+        root.addView(keyField)
+
+        modelField = field("模型名称", s.model, InputType.TYPE_CLASS_TEXT)
+        root.addView(modelField)
+
+        root.addView(hint("服务地域"))
+        regionSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, listOf("华北2（北京）", "新加坡"))
+            setSelection(if (s.region == "singapore") 1 else 0)
+        }
+        root.addView(regionSpinner)
+
+        workspaceField = field("业务空间 ID（新模型必填，如 ws-xxxx；留空走通用域名）", s.workspaceId, InputType.TYPE_CLASS_TEXT)
+        root.addView(workspaceField)
+
+        voiceField = field("音色（如 Tina / Cherry / Serena）", s.voice, InputType.TYPE_CLASS_TEXT)
+        root.addView(voiceField)
+
+        idleField = field("无交互自动断开秒数", s.idleTimeoutSec.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(idleField)
+
+        halfDuplexCheck = CheckBox(this).apply {
+            text = "半双工后备（机器人说话时暂停上传麦克风，可彻底避免自问自答，但无法打断）"
+            isChecked = s.halfDuplex
+            setTextColor(fg)
+        }
+        root.addView(halfDuplexCheck)
+
+        debugCheck = CheckBox(this).apply {
+            text = "音频调试日志（logcat 输出事件与音频统计）"
+            isChecked = s.audioDebug
+            setTextColor(fg)
+        }
+        root.addView(debugCheck)
+
+        root.addView(hint("系统提示词"))
+        promptField = field("系统提示词", s.systemPrompt, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        promptField.minLines = 6
+        promptField.gravity = Gravity.TOP
+        root.addView(promptField)
+
+        root.addView(button("保存") { save() })
+        root.addView(button("恢复默认提示词") { promptField.setText(DEFAULT_SYSTEM_PROMPT) })
+        root.addView(button("清除已保存的 API Key") {
+            SecureStore.clear(this)
+            Toast.makeText(this, "已清除本机 API Key", Toast.LENGTH_SHORT).show()
+            keyField.hint = "API Key"
+        })
+        root.addView(button("关闭") { finish() })
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(bg)
+            addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        })
+    }
+
+    private fun save() {
+        val current = store.load()
+        val newKey = keyField.text.toString().trim()
+        val settings = VoiceSettings(
+            apiKey = if (newKey.isBlank()) current.apiKey else newKey,
+            model = modelField.text.toString().ifBlank { DEFAULT_MODEL },
+            region = if (regionSpinner.selectedItemPosition == 1) "singapore" else "beijing",
+            workspaceId = workspaceField.text.toString().trim(),
+            voice = voiceField.text.toString().ifBlank { DEFAULT_VOICE },
+            systemPrompt = promptField.text.toString().ifBlank { DEFAULT_SYSTEM_PROMPT },
+            idleTimeoutSec = idleField.text.toString().toIntOrNull() ?: 60,
+            halfDuplex = halfDuplexCheck.isChecked,
+            audioDebug = debugCheck.isChecked,
+        )
+        store.save(settings)
+        val msg = if (settings.apiKey.isBlank()) "已保存（还没填 API Key）" else "已保存"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    private fun title(text: String) = TextView(this).apply {
+        this.text = text
+        setTextColor(accent)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        setPadding(0, 0, 0, dp(10))
+    }
+
+    private fun hint(text: String) = TextView(this).apply {
+        this.text = text
+        setTextColor(Color.parseColor("#7E96A0"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setPadding(0, dp(12), 0, dp(4))
+    }
+
+    private fun field(hintText: String, value: String, inputType: Int) = EditText(this).apply {
+        hint = hintText
+        setText(value)
+        this.inputType = inputType
+        setTextColor(fg)
+        setHintTextColor(Color.parseColor("#5B7280"))
+        setBackgroundColor(Color.parseColor("#141C23"))
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
+
+    private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
+        this.text = text
+        setTextColor(fg)
+        setBackgroundColor(Color.parseColor("#1B262F"))
+        setOnClickListener { onClick() }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(10)
+        layoutParams = lp
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun mask(key: String): String =
+        if (key.length <= 8) "***" else key.take(4) + "***" + key.takeLast(4)
+}

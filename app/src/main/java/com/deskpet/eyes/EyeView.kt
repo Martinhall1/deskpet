@@ -22,6 +22,12 @@ class EyeView(context: Context) : View(context) {
 
     val engine = EyeEngine()
 
+    /** 双击屏幕：开始 / 结束语音对话（由 MainActivity 注入）。 */
+    var onDoubleTap: (() -> Unit)? = null
+
+    /** 长按屏幕左下角：打开隐藏设置页（由 MainActivity 注入）。 */
+    var onCornerLongPress: (() -> Unit)? = null
+
     private val anim = AnimationEngine(
         this,
         { dt -> engine.tick(dt) },
@@ -30,16 +36,30 @@ class EyeView(context: Context) : View(context) {
 
     private val handler = Handler(Looper.getMainLooper())
     private val longPressMs = 620L
+    private val cornerPressMs = 900L
+    private val doubleTapMs = 280L
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val cornerSize = 150f * resources.displayMetrics.density
 
     private var downX = 0f
     private var downY = 0f
     private var downSide = -1
     private var longPressed = false
+    private var cornerPressed = false
+    private var lastTapAt = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
 
     private val longPressRunnable = Runnable {
         longPressed = true
         engine.onLongPress(downSide)
+    }
+
+    private val cornerRunnable = Runnable {
+        cornerPressed = true
+        longPressed = true
+        Log.i(TAG, "CORNER_LONG_PRESS open_settings")
+        onCornerLongPress?.invoke()
     }
 
     init {
@@ -89,9 +109,14 @@ class EyeView(context: Context) : View(context) {
                 downX = event.x
                 downY = event.y
                 longPressed = false
+                cornerPressed = false
                 downSide = engine.hitTest(event.x, event.y)
                 if (engine.isSleeping) {
                     engine.wakeUp()
+                    return true
+                }
+                if (inCorner(event.x, event.y)) {
+                    handler.postDelayed(cornerRunnable, cornerPressMs)
                     return true
                 }
                 handler.postDelayed(longPressRunnable, longPressMs)
@@ -101,6 +126,7 @@ class EyeView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 if (!longPressed && hypot(event.x - downX, event.y - downY) > touchSlop) {
                     handler.removeCallbacks(longPressRunnable)
+                    handler.removeCallbacks(cornerRunnable)
                     if (downSide < 0) engine.lookAtScreen(event.x, event.y)
                 }
                 return true
@@ -108,9 +134,32 @@ class EyeView(context: Context) : View(context) {
 
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(cornerRunnable)
+                if (cornerPressed) {
+                    cornerPressed = false
+                    return true
+                }
                 if (engine.isSleeping) {
                     engine.wakeUp()
                     return true
+                }
+                val now = SystemClock.uptimeMillis()
+                val isDoubleTap = !longPressed && downSide < 0 &&
+                    now - lastTapAt <= doubleTapMs &&
+                    hypot(event.x - lastTapX, event.y - lastTapY) <= touchSlop * 3
+                if (isDoubleTap) {
+                    lastTapAt = 0L
+                    engine.onTouchReleased()
+                    Log.i(TAG, "DOUBLE_TAP")
+                    onDoubleTap?.invoke()
+                    return true
+                }
+                if (!longPressed && downSide < 0) {
+                    lastTapAt = now
+                    lastTapX = event.x
+                    lastTapY = event.y
+                } else {
+                    lastTapAt = 0L
                 }
                 when {
                     longPressed -> engine.onTouchReleased()
@@ -122,12 +171,18 @@ class EyeView(context: Context) : View(context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(cornerRunnable)
+                cornerPressed = false
                 engine.onTouchReleased()
                 return true
             }
         }
         return super.onTouchEvent(event)
     }
+
+    /** 左下角隐藏热区：长按打开设置。 */
+    private fun inCorner(x: Float, y: Float): Boolean =
+        x <= cornerSize && y >= height - cornerSize
 
     companion object {
         const val TAG = "DeskPetEyes"

@@ -1,9 +1,9 @@
-"""安装 APK 到设备：指定 APK 路径或自动查找默认输出目录。"""
+"""安装 APK 到目标设备（默认 WSA）：指定 APK 路径或自动查找默认输出目录。"""
 import argparse
 import sys
 from pathlib import Path
 
-from common import adb_shell, require_device
+from common import add_target_arg, require_target
 
 DEFAULT_DIRS = ["app/build/outputs/apk/debug", "app/build/outputs/apk/release"]
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -31,11 +31,12 @@ def main():
     p = argparse.ArgumentParser(description="安装 APK")
     p.add_argument("apk", nargs="?", help="APK 路径（默认自动查找构建输出）")
     p.add_argument("-s", "--serial", help="ADB 设备序列号")
+    add_target_arg(p)
     p.add_argument("--no-reinstall", action="store_true", help="不使用 -r 覆盖安装")
     args = p.parse_args()
 
     apk = find_apk(args.apk)
-    adb, serial = require_device(args.serial)
+    adb, serial = require_target(args.target, args.serial)
     cmd = ["adb", "-s", serial, "install"] + ([] if args.no_reinstall else ["-r"]) + [str(apk)]
     import subprocess
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, errors="replace")

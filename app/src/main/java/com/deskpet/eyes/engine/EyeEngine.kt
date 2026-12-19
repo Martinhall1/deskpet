@@ -48,6 +48,11 @@ class EyeEngine {
     private var sleepStartedAt = 0L
     private var lastLoggedBlink = 0
 
+    /** 语音对话期间的「专注」状态：抑制待机东张西望，保持轻微注视。 */
+    private var attention = false
+    /** 机器人说话时的实时播放音量 0..1，用于让眼睛产生自然亮度变化。 */
+    private var voiceLevel = 0f
+
     var logger: ((String) -> Unit)? = null
 
     init {
@@ -121,6 +126,16 @@ class EyeEngine {
     fun setBehavior(state: BehaviorState) {
         behavior = state
         if (state != BehaviorState.SLEEPING) blackoutTarget = 0f
+    }
+
+    /** 语音对话联动：专注时不再随机东张西望，视线停在当前注视点。 */
+    fun setAttention(on: Boolean) {
+        attention = on
+    }
+
+    /** 语音播放音量 0..1，用于 SPEAKING 时的轻微自然变化。 */
+    fun setVoiceLevel(v: Float) {
+        voiceLevel = v.coerceIn(0f, 1f)
     }
 
     fun sleep() {
@@ -213,7 +228,7 @@ class EyeEngine {
         nowMs += dtMs.toLong()
 
         val sleeping = behavior == BehaviorState.SLEEPING
-        val suppressed = sleeping || nowMs < lookHoldUntil || touchPulse > 0.06f
+        val suppressed = sleeping || attention || nowMs < lookHoldUntil || touchPulse > 0.06f
         idle.blinkMinSec = config.blinkMinSec * expressions.speedMul
         idle.blinkMaxSec = config.blinkMaxSec * expressions.speedMul
         idle.update(nowMs, dt, suppressed || !config.idleEnabled)
@@ -227,6 +242,10 @@ class EyeEngine {
         val gy: Float
         when {
             nowMs < lookHoldUntil -> {
+                gx = lookX
+                gy = lookY
+            }
+            attention -> {
                 gx = lookX
                 gy = lookY
             }
@@ -260,7 +279,7 @@ class EyeEngine {
         val busy = idle.isBlinkActive || expressions.isTransitioning ||
             touchPulse > 0.01f || abs(blackout - blackoutTarget) > 0.001f || gaze.isFast
         if (busy) return 2
-        if (!gaze.isSettled || microActive()) return 1
+        if (attention || !gaze.isSettled || microActive()) return 1
         return 0
     }
 
@@ -334,6 +353,12 @@ class EyeEngine {
                 p.hMul *= 1f - 0.16f * touchPulse
                 p.wMul *= 1f + 0.05f * touchPulse
                 p.lidTop = (p.lidTop + 0.08f * touchPulse).coerceIn(0f, 1f)
+            }
+
+            // 语音播放音量联动（SPEAKING）：只做轻微明暗与高度变化，保持自然
+            if (voiceLevel > 0.001f) {
+                p.bright *= 1f + 0.07f * voiceLevel
+                p.hMul *= 1f + 0.025f * voiceLevel
             }
 
             p.bright *= config.brightness

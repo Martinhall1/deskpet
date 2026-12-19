@@ -28,3 +28,12 @@ description: 云端实时语音 AI 接入的技术方案与决策。设计语音
 ## 工作方式
 
 调研产出写入 docs/refs/realtime-ai/，决策写入 docs/DECISIONS.md。不重复调研已沉淀的结论。
+
+## Qwen-Omni-Realtime 结论（2026-12 抓取，详见 docs/refs/realtime-ai/qwen-omni-realtime.md）
+
+- 模型：`qwen3.5-omni-flash-realtime`（默认）/ `qwen3.8-omni-flash-realtime`（需业务空间域名 `wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime`）。
+- 旧模型可用 `wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=...`；鉴权 `Authorization: Bearer <KEY>`。
+- 音频：输入 PCM16/16k 单声道（`input_audio_buffer.append` + Base64）；输出 PCM16/24k（`response.audio.delta`）。
+- `session.update` 配置 `audio.input/output.format`、`input_audio_transcription`、`turn_detection=server_vad`。
+- 打断：客户端本地清空播放队列 + `response.cancel`（无活动 response 时会回 error，要容错）。
+- 实现：`app/src/main/java/com/deskpet/eyes/voice/`；供应商抽象 `RealtimeProvider` 便于后续接 Gemini Live / OpenAI Realtime。

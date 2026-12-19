@@ -17,6 +17,14 @@ import kotlin.math.hypot
 /**
  * 全屏眼睛画布。只负责：帧调度、触摸手势、绘制。
  * 视觉与行为逻辑全部在 engine 包内，便于后续接入摄像头 / 云端模型。
+ *
+ * 手势（Phase 1.5）：
+ * - 轻点眼睛：该眼快速闭合再睁开；连续轻点升级好奇 → 疑惑 / 调皮
+ * - 轻点空白：眼睛看过去
+ * - 长按：先开心，继续按住转为放松（左下角热区长按仍是隐藏设置入口）
+ * - 拖动：眼睛自然跟手，抬手后短暂停留再回中心
+ * - 快速划过：眼睛迅速看向运动方向
+ * - 双击空白：开始 / 结束语音对话（Phase 2 功能，保持不变）
  */
 class EyeView(context: Context) : View(context) {
 
@@ -36,6 +44,7 @@ class EyeView(context: Context) : View(context) {
 
     private val handler = Handler(Looper.getMainLooper())
     private val longPressMs = 620L
+    private val longPressHoldMs = 1300L
     private val cornerPressMs = 900L
     private val doubleTapMs = 280L
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
@@ -43,9 +52,11 @@ class EyeView(context: Context) : View(context) {
 
     private var downX = 0f
     private var downY = 0f
+    private var downAt = 0L
     private var downSide = -1
     private var longPressed = false
     private var cornerPressed = false
+    private var moved = false
     private var lastTapAt = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
@@ -53,6 +64,10 @@ class EyeView(context: Context) : View(context) {
     private val longPressRunnable = Runnable {
         longPressed = true
         engine.onLongPress(downSide)
+    }
+
+    private val longPressHoldRunnable = Runnable {
+        if (longPressed) engine.onLongPressHold()
     }
 
     private val cornerRunnable = Runnable {
@@ -65,6 +80,8 @@ class EyeView(context: Context) : View(context) {
     init {
         setBackgroundColor(Color.BLACK)
         engine.logger = { msg -> Log.i(TAG, msg) }
+        engine.frameStatsProvider = { anim.statsJson() }
+        engine.frameReset = { anim.clearStats() }
         isClickable = true
     }
 
@@ -108,8 +125,10 @@ class EyeView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                downAt = SystemClock.uptimeMillis()
                 longPressed = false
                 cornerPressed = false
+                moved = false
                 downSide = engine.hitTest(event.x, event.y)
                 if (engine.isSleeping) {
                     engine.wakeUp()
@@ -119,21 +138,27 @@ class EyeView(context: Context) : View(context) {
                     handler.postDelayed(cornerRunnable, cornerPressMs)
                     return true
                 }
+                engine.onTouchDown(event.x, event.y)
                 handler.postDelayed(longPressRunnable, longPressMs)
+                handler.postDelayed(longPressHoldRunnable, longPressHoldMs)
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (!longPressed && hypot(event.x - downX, event.y - downY) > touchSlop) {
                     handler.removeCallbacks(longPressRunnable)
+                    handler.removeCallbacks(longPressHoldRunnable)
                     handler.removeCallbacks(cornerRunnable)
-                    if (downSide < 0) engine.lookAtScreen(event.x, event.y)
+                    moved = true
+                    // 拖动：眼睛自然跟手（点在眼睛上拖动同样跟手）
+                    engine.dragTo(event.x, event.y)
                 }
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(longPressHoldRunnable)
                 handler.removeCallbacks(cornerRunnable)
                 if (cornerPressed) {
                     cornerPressed = false
@@ -144,6 +169,17 @@ class EyeView(context: Context) : View(context) {
                     return true
                 }
                 val now = SystemClock.uptimeMillis()
+                if (moved) {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    val dist = hypot(dx, dy)
+                    // 快速划过：短时间 + 明显位移 → 快速注视运动方向
+                    if (now - downAt <= 280L && dist > width * 0.10f) {
+                        engine.onSwipe(dx / dist, dy / dist)
+                    }
+                    engine.onTouchReleased()
+                    return true
+                }
                 val isDoubleTap = !longPressed && downSide < 0 &&
                     now - lastTapAt <= doubleTapMs &&
                     hypot(event.x - lastTapX, event.y - lastTapY) <= touchSlop * 3
@@ -171,6 +207,7 @@ class EyeView(context: Context) : View(context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(longPressHoldRunnable)
                 handler.removeCallbacks(cornerRunnable)
                 cornerPressed = false
                 engine.onTouchReleased()

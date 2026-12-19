@@ -35,7 +35,7 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "db" -> """{"ok":true,"last":${ChatStore(context).lastSessionJson()}}"""
 
-            cmd.startsWith("voice") -> voiceResult(context, cmd, voice)
+            cmd.startsWith("voice ") || cmd == "voice" -> voiceResult(context, cmd, voice)
 
             engine == null -> """{"ok":false,"error":"engine_not_ready"}"""
 

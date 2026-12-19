@@ -1,0 +1,149 @@
+{
+  "summary": {
+    "label": "baseline_fixed",
+    "device_seconds": 60,
+    "count": 19,
+    "per_minute": 19.0,
+    "types": {
+      "normal": 18,
+      "half": 1
+    },
+    "avg_duration_ms": 266.1,
+    "duration_ms_min_max": [
+      247,
+      317
+    ],
+    "interval_ms_avg": 3188.1,
+    "interval_ms_stdev": 1735.5,
+    "interval_ms_min_max": [
+      295,
+      5662
+    ],
+    "burst_lt_250ms": 0
+  },
+  "raw": {
+    "count": 19,
+    "window_ms": 62000,
+    "avg_duration_ms": 266.1,
+    "types": {
+      "normal": 18,
+      "half": 1
+    },
+    "events": [
+      {
+        "t_ms": 251540484,
+        "type": "normal",
+        "dur_ms": 254,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251544181,
+        "type": "normal",
+        "dur_ms": 261,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251545757,
+        "type": "normal",
+        "dur_ms": 268,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251546874,
+        "type": "normal",
+        "dur_ms": 274,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251550728,
+        "type": "normal",
+        "dur_ms": 271,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251556067,
+        "type": "normal",
+        "dur_ms": 271,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251560958,
+        "type": "normal",
+        "dur_ms": 254,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251561631,
+        "type": "half",
+        "dur_ms": 317,
+        "peak": 0.56
+      },
+      {
+        "t_ms": 251567000,
+        "type": "normal",
+        "dur_ms": 255,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251569650,
+        "type": "normal",
+        "dur_ms": 262,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251571799,
+        "type": "normal",
+        "dur_ms": 247,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251572642,
+        "type": "normal",
+        "dur_ms": 253,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251575785,
+        "type": "normal",
+        "dur_ms": 265,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251578874,
+        "type": "normal",
+        "dur_ms": 251,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251584536,
+        "type": "normal",
+        "dur_ms": 292,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251588865,
+        "type": "normal",
+        "dur_ms": 254,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251589160,
+        "type": "normal",
+        "dur_ms": 290,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251594660,
+        "type": "normal",
+        "dur_ms": 259,
+        "peak": 1.0
+      },
+      {
+        "t_ms": 251597870,
+        "type": "normal",
+        "dur_ms": 257,
+        "peak": 1.0
+      }
+    ]
+  }
+}

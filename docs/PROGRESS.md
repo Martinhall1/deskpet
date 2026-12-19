@@ -1,8 +1,34 @@
 # 项目进度
 
-更新时间：2026-12-19（Phase 2 云端实时语音 MVP 开发中；测试策略改为 WSA 优先）
+更新时间：2026-12-19（Phase 1.5 视觉与生命感优化完成，等待主观验收；Phase 2 云端语音暂停等 API Key）
 
-## 当前阶段：Phase 2 云端实时语音聊天 MVP
+## 当前阶段：Phase 1.5 视觉表现与生命感专项优化（WSA 已验证，待真机主观验收）
+
+详细记录见 `docs/VISUAL_REVIEW.md`，性能对比见 `artifacts/phase1_5/PERF_REPORT.md`。
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| 现状评估（三套造型/八表情/待机与触摸视频/性能基线） | 完成 | `artifacts/phase1_5/r2/geometry.json`、`docs/VISUAL_REVIEW.md` §1 |
+| 新增主视觉 D（贝塞尔参数化眼睑 + 非对称曲率 + 局部形变） | 完成，WSA 双分辨率验证 | 800×360：眼宽 14.75%屏宽 / 眼高 38.06%屏高 / 中心距 31.5% / 垂直 48.89%；2400×1080：14.79 / 38.06 / 31.5 / 49.35 |
+| 四套颜色预设 + 三种渲染模式（纯色/渐变/柔光） | 完成 | `r2/colors_compare.png`、`r2/modes_compare.png` |
+| 眨眼系统重做（5 类 + 眼睑形变 + 60s 记录） | 完成并修复漏眨 | 60s 实测 19 次、平均间隔 3.19s、无密集连眨（`blink_60s.json`） |
+| 视线意图序列 + 9 种带冷却小动作 | 完成 | `idle.mp4`、`r2` 截图与 `state.intent/micro` |
+| 表情扩到 14 种并提高辨识度 | 完成 | `r2/emotions_compare.png` |
+| 触摸增强（连点/长按递进/拖动跟手/快划/久无互动） | 完成，双击语音与设置入口不受影响 | logcat `TOUCH_EYE count=1/2`、`LONG_PRESS`、`LONG_PRESS_HOLD`、`SWIPE` |
+| 语音六状态视觉联动（Mock 验证） | 完成（并修复 `voice_state` 调试命令被误路由的 bug） | `r2/voice_states_compare.png`、`voice.mp4` |
+| `eyes_gui.py` 调参面板升级 | 完成（语法/导入检查通过，未做人工点击验证） | 造型/颜色/模式/眼睑曲率/渐变/柔光/眨眼/小动作/14 情绪/语音模拟/JSON |
+| 性能优化（停帧、唤醒、Path/Shader 复用） | 完成（WSA 相对验证） | 连续表情 CPU 48.0%→24.3%、帧数 509→800；静态停帧 46→7 |
+| 交付物（对比图/4 段视频/visual_review.mp4/APK/参数 JSON） | 完成 | `artifacts/phase1_5/` |
+| **vivo 真机视觉与性能验收** | **NOT TESTED**（按要求本阶段不安装） | 需用户主观验收后再集中部署 |
+
+### Phase 1.5 关键修复（真实 bug，非调参）
+
+1. **眨眼只有 3 次/30s**：`tick(dt)` 把 dt 钳到 60ms 后累加，停帧唤醒间隔数秒时引擎时钟几乎不前进；
+   同时注视/语音专注期间眨眼被整段抑制；意图序列还会逐帧重复请求眨眼。三处均已修复。
+2. **`voice_state` 调试命令无效**：`DebugReceiver` 用 `startsWith("voice")` 路由，把 `voice_state` 当成语音命令。
+3. **停帧失效/唤醒风暴**：行为导演在无事件时返回 16ms，导致每 16ms 唤醒一次；停帧唤醒后还要空转 2~3 帧。
+
+## Phase 2 云端实时语音聊天 MVP（暂停，等用户 API Key）
 
 工程：仓库根目录 Gradle 工程（`:app`，包名 `com.deskpet.eyes`，debug APK 约 2.0MB）
 云端：阿里云百炼 Qwen-Omni-Realtime（WebSocket），协议要点见 `docs/refs/realtime-ai/qwen-omni-realtime.md`
@@ -21,7 +47,8 @@
 
 - `app/src/main/java/com/deskpet/eyes/voice/`：`RealtimeProvider`（供应商抽象）、`QwenOmniProvider`（百炼 WS 实现）、`AudioEngine`（采集/播放/AEC/焦点/打断）、`VoiceSession`（状态机/编排/统计）、`VoiceSettings`+`SecureStore`（Keystore 加密配置）、`ChatStore`（SQLite）、`MockRealtimeProvider`（零付费回归）、`PcmLoader`（WAV→16k 单声道）
 - `SettingsActivity.kt`：隐藏设置页（长按屏幕左下角进入）
-- `EyeEngine`：新增 `setAttention()` / `setVoiceLevel()`，仅用于对话联动，Phase 1 视觉未改动
+- `EyeEngine`：`setAttention()` / `setVoiceLevel()` / `setVoiceState()`，仅用于对话联动
+- Phase 1.5 后 `VoiceSession.setState()` 改为调用 `EyeEngine.setVoiceState()`，语音联动逻辑集中在引擎内，语音链路本身未改动
 
 ### WSA 优先测试策略（本次新增）
 

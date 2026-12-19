@@ -4,17 +4,19 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.os.SystemClock
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 眼睛引擎：合成表情、视线、待机生物节律与触摸反馈，输出最终画面。
+ * 眼睛引擎：合成表情、意图视线、待机生物节律、自主小动作与触摸反馈，输出最终画面。
  *
- * 对外接口（后续可由摄像头 / 云端模型调用）：
- *   setEmotion(emotion, intensity, duration)
- *   lookAt(x, y)
- *   blink() / wink(side)
- *   setBehavior(behavior)
- *   sleep() / wakeUp()
+ * 合成顺序（Phase 1.5）：表情基础形态 → 眨眼眼睑形变 → 行为修饰（眯眼/睁大/单眼/靠拢）
+ * → 视线位移与收窄 → 语音状态微调。所有输入都是「相对量」，可自然叠加而不互相覆盖。
+ *
+ * 对外接口：
+ *   setEmotion / lookAt / blink / wink / setBehavior / sleep / wakeUp
+ *   setAttention / setVoiceState / setVoiceLevel
+ *   tapEye / dragTo / onSwipe / onLongPress / onTouchReleased
  */
 class EyeEngine {
     val config = EyeConfig()
@@ -22,6 +24,7 @@ class EyeEngine {
     val expressions = ExpressionController()
 
     private val idle = IdleBehavior()
+    private val director = BehaviorDirector()
     private val gaze = GazeController()
     private val renderer = EyeRenderer()
     private val poses = arrayOf(EyePose(), EyePose())
@@ -36,6 +39,10 @@ class EyeEngine {
     var nowMs = SystemClock.uptimeMillis()
         private set
     var fps = 0f
+
+    /** 语音对话视觉状态（Phase 2 六态联动） */
+    var voiceState = VoiceVisualState.NONE
+        private set
 
     private var blackoutTarget = 0f
     private var blackout = 0f
@@ -52,11 +59,33 @@ class EyeEngine {
     private var attention = false
     /** 机器人说话时的实时播放音量 0..1，用于让眼睛产生自然亮度变化。 */
     private var voiceLevel = 0f
+    /** 拖动跟随：手指按下期间视线直接跟手，不触发自主行为。 */
+    private var dragging = false
+    private var dragX = 0f
+    private var dragY = 0f
+
+    /** 最近一次交互时间（用于久无互动时的无聊/困倦升级） */
+    private var lastInteractionAt = 0L
+    private var nextBoredAt = 0L
+    private var tapCount = 0
+    private var lastTapAt = 0L
+    private var lastTapSide = -1
+    /** 触摸情绪回落的时刻（0 表示无待处理） */
+    private var neutralAt = 0L
 
     var logger: ((String) -> Unit)? = null
 
+    /** 帧耗时分位统计提供者（由 View 注入，只在查询状态时调用）。 */
+    var frameStatsProvider: (() -> String)? = null
+
+    /** 清空帧耗时缓冲（由 View 注入）。 */
+    var frameReset: (() -> Unit)? = null
+
     init {
         idle.reset(nowMs)
+        director.reset(nowMs)
+        lastInteractionAt = nowMs
+        nextBoredAt = nowMs + 55_000L
     }
 
     val isSleeping: Boolean
@@ -76,6 +105,7 @@ class EyeEngine {
     // ---------------- 对外控制接口 ----------------
 
     fun setEmotion(emotion: Emotion, intensity: Float = 1f, durationMs: Long = 0L) {
+        neutralAt = 0L
         expressions.setEmotion(emotion, intensity, durationMs, nowMs, config.animSpeed)
         if (behavior == BehaviorState.SLEEPING && emotion != Emotion.SLEEPING) {
             behavior = BehaviorState.IDLE
@@ -98,6 +128,11 @@ class EyeEngine {
         log("STYLE ${style.id} (${style.label}) eye=${layout.eyeW.toInt()}x${layout.eyeH.toInt()} spacing=${layout.spacing.toInt()}")
     }
 
+    fun setColorPreset(preset: ColorPreset) {
+        config.applyColorPreset(preset)
+        log("COLOR ${preset.id} #${String.format("%06X", preset.rgb)}")
+    }
+
     /** 归一化坐标：x/y ∈ [-1, 1]，0 为屏幕中心。 */
     fun lookAt(x: Float, y: Float) {
         lookX = x.coerceIn(-1f, 1f)
@@ -105,6 +140,7 @@ class EyeEngine {
         lookHoldUntil = nowMs + 2600L
         if (behavior == BehaviorState.SLEEPING) wakeUp()
         behavior = BehaviorState.ENGAGED
+        lastInteractionAt = nowMs
     }
 
     fun lookAtScreen(px: Float, py: Float) {
@@ -116,7 +152,11 @@ class EyeEngine {
     }
 
     fun blink() {
-        idle.triggerBlink(nowMs, false)
+        idle.triggerBlink(nowMs, BlinkType.NORMAL)
+    }
+
+    fun blink(type: BlinkType) {
+        idle.triggerBlink(nowMs, type)
     }
 
     fun wink(side: Int) {
@@ -131,6 +171,43 @@ class EyeEngine {
     /** 语音对话联动：专注时不再随机东张西望，视线停在当前注视点。 */
     fun setAttention(on: Boolean) {
         attention = on
+        if (!on) voiceState = VoiceVisualState.NONE
+    }
+
+    /** 语音状态：CONNECTING / LISTENING / THINKING / SPEAKING / ERROR / NONE */
+    fun setVoiceState(state: VoiceVisualState) {
+        voiceState = state
+        attention = state != VoiceVisualState.NONE
+        lastInteractionAt = nowMs
+        when (state) {
+            VoiceVisualState.NONE -> setEmotion(Emotion.NEUTRAL, 1f, 0L)
+            VoiceVisualState.CONNECTING -> {
+                setEmotion(Emotion.CURIOUS, 0.80f, 0L)
+                lookX = 0f
+                lookY = -0.10f
+            }
+            VoiceVisualState.LISTENING -> {
+                setEmotion(Emotion.NEUTRAL, 1f, 0L)
+                lookX = 0f
+                lookY = -0.02f
+            }
+            VoiceVisualState.THINKING -> {
+                setEmotion(Emotion.RELAXED, 0.45f, 0L)
+                lookX = 0.30f
+                lookY = -0.34f
+            }
+            VoiceVisualState.SPEAKING -> {
+                setEmotion(Emotion.NEUTRAL, 1f, 0L)
+                lookX = 0f
+                lookY = 0.06f
+            }
+            VoiceVisualState.ERROR -> {
+                setEmotion(Emotion.CONFUSED, 0.9f, 1600L)
+                lookX = 0.08f
+                lookY = -0.06f
+            }
+        }
+        log("VOICE_STATE ${state.name}")
     }
 
     /** 语音播放音量 0..1，用于 SPEAKING 时的轻微自然变化。 */
@@ -156,6 +233,8 @@ class EyeEngine {
         blackoutTarget = 0f
         expressions.setEmotion(Emotion.NEUTRAL, 1f, 0L, nowMs, config.animSpeed)
         idle.reset(nowMs)
+        director.reset(nowMs)
+        lastInteractionAt = nowMs
         log("WAKE")
     }
 
@@ -165,14 +244,21 @@ class EyeEngine {
         refreshLayout()
         expressions.snapToNeutral()
         behavior = BehaviorState.IDLE
+        voiceState = VoiceVisualState.NONE
+        attention = false
         blackoutTarget = 0f
         lookHoldUntil = 0L
         lookX = 0f
         lookY = 0f
         touchPulse = 0f
         touchSide = -1
+        dragging = false
+        tapCount = 0
         gaze.snap(0f, 0f)
         idle.reset(nowMs)
+        director.reset(nowMs)
+        lastInteractionAt = nowMs
+        nextBoredAt = nowMs + 55_000L
         compose()
         log("RESET")
     }
@@ -191,93 +277,235 @@ class EyeEngine {
         return -1
     }
 
-    /** 单眼被点击：该眼独立挤压反馈。 */
-    fun tapEye(side: Int) {
+    /**
+     * 轻点眼睛：该眼快速闭合再睁开；连续轻点升级为好奇 → 疑惑 / 调皮。
+     * @return 当前连点次数
+     */
+    fun tapEye(side: Int): Int {
+        lastInteractionAt = nowMs
+        nextBoredAt = nowMs + 55_000L
         if (behavior == BehaviorState.SLEEPING) {
             wakeUp()
-            return
+            return 0
         }
+        if (nowMs - lastTapAt <= 900L && lastTapSide == side) tapCount++ else tapCount = 1
+        lastTapAt = nowMs
+        lastTapSide = side
+
         touchSide = side
         touchPulse = 1f
         behavior = BehaviorState.ENGAGED
-        lookHoldUntil = 0L
-        log("TOUCH_EYE $side")
+        lookHoldUntil = nowMs + 900L
+
+        when {
+            tapCount == 1 -> idle.triggerWink(nowMs, side)
+            tapCount == 2 -> setEmotion(Emotion.CURIOUS, 0.85f, 1500L)
+            tapCount == 3 -> setEmotion(Emotion.CONFUSED, 0.9f, 1600L)
+            else -> {
+                if (tapCount % 2 == 0) setEmotion(Emotion.PLAYFUL, 0.9f, 1400L)
+                else setEmotion(Emotion.CONFUSED, 0.8f, 1200L)
+                tapCount = 0
+            }
+        }
+        log("TOUCH_EYE $side count=$tapCount")
+        return tapCount
     }
 
+    /** 长按眼睛：先开心，继续按住会逐渐放松下来。 */
     fun onLongPress(side: Int) {
+        lastInteractionAt = nowMs
         if (behavior == BehaviorState.SLEEPING) {
             wakeUp()
             return
         }
         touchSide = side
         touchPulse = 0.8f
-        setEmotion(Emotion.HAPPY, 0.9f, 1800L)
-        gaze.lookTo(0f, 0.25f)
+        behavior = BehaviorState.ENGAGED
+        setEmotion(Emotion.HAPPY, 0.85f, 0L)
+        gaze.lookTo(0f, 0.20f)
+        lookHoldUntil = nowMs + 1800L
         log("LONG_PRESS $side")
     }
 
+    /** 长按继续（按住超过约 1.6s）：从开心过渡到放松。 */
+    fun onLongPressHold() {
+        if (behavior == BehaviorState.SLEEPING) return
+        setEmotion(Emotion.RELAXED, 0.9f, 0L)
+        log("LONG_PRESS_HOLD relaxed")
+    }
+
+    /** 手指按下：进入拖动跟随模式。 */
+    fun onTouchDown(px: Float, py: Float) {
+        lastInteractionAt = nowMs
+        nextBoredAt = nowMs + 55_000L
+        dragging = true
+        behavior = BehaviorState.ENGAGED
+        dragTo(px, py)
+    }
+
+    /** 拖动跟随：眼睛自然跟手。 */
+    fun dragTo(px: Float, py: Float) {
+        if (screenW <= 0 || screenH <= 0) return
+        dragX = (((px / screenW) - 0.5f) * 2f).coerceIn(-1f, 1f)
+        dragY = (((py / screenH) - 0.5f) * 2f).coerceIn(-1f, 1f)
+        lookHoldUntil = nowMs + 500L
+    }
+
+    /** 快速划过：眼睛迅速注视运动方向。 */
+    fun onSwipe(dirX: Float, dirY: Float) {
+        lastInteractionAt = nowMs
+        val m = abs(dirX) + abs(dirY)
+        if (m < 0.001f) return
+        lookX = (dirX / m * 0.95f).coerceIn(-1f, 1f)
+        lookY = (dirY / m * 0.55f).coerceIn(-1f, 1f)
+        lookHoldUntil = nowMs + 1200L
+        behavior = BehaviorState.ENGAGED
+        if (abs(dirX) > abs(dirY)) setEmotion(Emotion.CURIOUS, 0.6f, 700L)
+        log("SWIPE ${fmt(lookX)},${fmt(lookY)}")
+    }
+
+    /** 手指离开：短暂停留后自然回到中心。 */
     fun onTouchReleased() {
+        dragging = false
+        lastInteractionAt = nowMs
+        nextBoredAt = nowMs + 55_000L
+        lookHoldUntil = nowMs + 420L
         behavior = BehaviorState.IDLE
+        // 触摸带来的情绪（开心/放松/好奇/疑惑/调皮）在松手后自然回落，不要一直挂着
+        val e = expressions.current
+        if (e == Emotion.HAPPY || e == Emotion.RELAXED || e == Emotion.CURIOUS ||
+            e == Emotion.CONFUSED || e == Emotion.PLAYFUL
+        ) {
+            neutralAt = nowMs + 800L
+        }
+    }
+
+    /** 调试：立刻播放一个自主小动作。 */
+    fun playMicroForDebug(action: MicroAction) {
+        director.playMicro(action, nowMs)
+        log("MICRO ${action.id}")
+    }
+
+    /** 调试：立刻播放一段视线意图序列。 */
+    fun playIntentForDebug(intent: GazeIntent) {
+        director.playIntent(intent, nowMs)
+        log("INTENT ${intent.id}")
     }
 
     // ---------------- 每帧推进 ----------------
 
     /** @return 0=可停帧 1=低帧率待机 2=全速活跃 */
     fun tick(dt: Float): Int {
-        val dtMs = (dt * 1000f).coerceIn(0f, 60f)
-        nowMs += dtMs.toLong()
+        // 关键修复（Phase 1.5）：引擎时钟必须用真实时间，而不是逐帧累加 dt。
+        // 之前停帧后唤醒的 dt 被钳制在 60ms，导致 30 秒真实时间只推进了几十毫秒引擎时间，
+        // 眨眼/微动作/意图全部「变慢」，30 秒只能看到约 3 次眨眼。
+        val realNow = SystemClock.uptimeMillis()
+        var realDtMs = realNow - nowMs
+        if (realDtMs < 0L) realDtMs = 0L
+        if (realDtMs > 1500L) realDtMs = 1500L
+        nowMs = realNow
+        val realDtSec = realDtMs / 1000f
 
         val sleeping = behavior == BehaviorState.SLEEPING
-        val suppressed = sleeping || attention || nowMs < lookHoldUntil || touchPulse > 0.06f
+        val interactHold = nowMs < lookHoldUntil || touchPulse > 0.06f
+        val engaged = interactHold || dragging
+
+        // 眨眼：只有睡眠才停；其余时刻严格按真实时间调度（修复 Phase 1 漏眨）
         idle.blinkMinSec = config.blinkMinSec * expressions.speedMul
         idle.blinkMaxSec = config.blinkMaxSec * expressions.speedMul
-        idle.update(nowMs, dt, suppressed || !config.idleEnabled)
+        val activity = if (attention || engaged) 1f else 0.25f
+        idle.update(nowMs, realDtSec.coerceAtMost(0.25f), allowIdle = !sleeping && config.idleEnabled, activity = activity)
+
+        // 行为导演：自主意图与小动作（睡眠 / 语音专注 / 触摸保持时不新建）
+        director.rate = config.behaviorRate
+        director.update(
+            nowMs, realDtSec,
+            allowed = !sleeping && !attention && config.idleEnabled,
+            engaged = engaged,
+        )
+        director.consumeBlink()?.let { idle.triggerBlink(nowMs, it) }
 
         if (idle.blinkCount != lastLoggedBlink) {
             lastLoggedBlink = idle.blinkCount
-            log("BLINK #${idle.blinkCount}")
+            log("BLINK #${idle.blinkCount} type=${idle.lastBlinkType}")
         }
 
+        // 久无互动：逐渐出现无聊 / 困倦的小动作（带冷却，不是循环播放）
+        if (!sleeping && !attention && !engaged && config.idleEnabled && nowMs >= nextBoredAt) {
+            val idleFor = nowMs - lastInteractionAt
+            if (idleFor >= 180_000L) director.playMicro(MicroAction.STRUGGLE_OPEN, nowMs)
+            else if (idleFor >= 60_000L) director.playMicro(MicroAction.BORED_SQUINT, nowMs)
+            nextBoredAt = nowMs + 38_000L
+        }
+
+        // 视线目标合成
         val gx: Float
         val gy: Float
         when {
-            nowMs < lookHoldUntil -> {
-                gx = lookX
-                gy = lookY
-            }
-            attention -> {
-                gx = lookX
-                gy = lookY
-            }
             sleeping -> {
                 gx = 0f
                 gy = 0.2f
             }
+            dragging -> {
+                gx = dragX
+                gy = dragY
+            }
+            interactHold -> {
+                gx = lookX
+                gy = lookY
+            }
+            attention -> {
+                // 思考时视线缓慢游移，表现「在想事情」而不是死盯
+                var ax = lookX
+                var ay = lookY
+                if (voiceState == VoiceVisualState.THINKING) {
+                    val tt = nowMs / 1000f
+                    ax = (lookX + sin(tt * 0.85f) * 0.10f).coerceIn(-1f, 1f)
+                    ay = (lookY + cos(tt * 0.95f) * 0.06f).coerceIn(-1f, 1f)
+                }
+                gx = ax
+                gy = ay
+            }
             else -> {
-                gx = idle.gazeTargetX + expressions.gazeBiasX
-                gy = idle.gazeTargetY + expressions.gazeBiasY
+                gx = (director.targetX + director.microGazeX + expressions.gazeBiasX).coerceIn(-1f, 1f)
+                gy = (director.targetY + director.microGazeY + expressions.gazeBiasY).coerceIn(-1f, 1f)
             }
         }
         gaze.lookTo(gx, gy)
-        gaze.update(dt)
 
-        expressions.update(nowMs, dtMs * config.animSpeed)
+        // 物理与衰减按真实时间推进，但拆成 <=33ms 的子步保证弹簧稳定
+        var remaining = realDtSec.coerceAtMost(0.8f)
+        var guard = 0
+        while (remaining > 0f && guard < 32) {
+            val step = remaining.coerceAtMost(0.033f)
+            gaze.update(step)
+            touchPulse = (touchPulse - step * 1.8f).coerceAtLeast(0f)
+            remaining -= step
+            guard++
+        }
+        driftT += realDtSec
+
+        expressions.update(nowMs, (realDtMs.coerceAtMost(200L)) * config.animSpeed)
+        // 触摸情绪到点自动回落
+        if (neutralAt > 0L && nowMs >= neutralAt) {
+            neutralAt = 0L
+            setEmotion(Emotion.NEUTRAL, 1f, 0L)
+        }
         if (nowMs >= lookHoldUntil && behavior == BehaviorState.ENGAGED && touchPulse <= 0.06f) {
             behavior = BehaviorState.IDLE
         }
 
-        touchPulse = (touchPulse - dt * 1.8f).coerceAtLeast(0f)
         compose()
 
         if (sleeping && nowMs - sleepStartedAt >= 2600L) blackoutTarget = 1f
-        blackout = moveToward(blackout, blackoutTarget, dt / 1.1f)
-        driftT += dt
+        blackout = moveToward(blackout, blackoutTarget, realDtSec / 1.1f)
 
         if (blackout >= 0.999f) return 0
         // 睡眠期间必须持续推进：闭眼静置 24FPS，渐黑阶段 60FPS，全黑后才停帧
         if (sleeping) return if (blackoutTarget > blackout) 2 else 1
         val busy = idle.isBlinkActive || expressions.isTransitioning ||
-            touchPulse > 0.01f || abs(blackout - blackoutTarget) > 0.001f || gaze.isFast
+            touchPulse > 0.01f || abs(blackout - blackoutTarget) > 0.001f ||
+            gaze.isFast || director.isActive
         if (busy) return 2
         if (attention || !gaze.isSettled || microActive()) return 1
         return 0
@@ -292,6 +520,7 @@ class EyeEngine {
         }
         var delay = idle.nextEventDelayMs(nowMs)
         delay = minOf(delay, expressions.nextEventDelayMs(nowMs))
+        delay = minOf(delay, director.nextEventDelayMs(nowMs))
         if (nowMs < lookHoldUntil) delay = minOf(delay, lookHoldUntil - nowMs)
         return delay.coerceIn(8L, 5000L)
     }
@@ -311,22 +540,64 @@ class EyeEngine {
             val p = poses[side]
             val baseX = if (side == 0) layout.cxLeft else layout.cxRight
             renderer.draw(
-                canvas, layout, p,
+                canvas, layout, p, config,
                 baseX + driftX + p.dx * layout.eyeW,
                 layout.cy + driftY + p.dy * layout.eyeH,
                 alphaMul,
-                config.color,
             )
         }
     }
 
+    /**
+     * 合成单帧形态。顺序固定，保证表情 / 眨眼 / 行为 / 语音可以叠加而不互相覆盖。
+     */
     private fun compose() {
         val gx = gaze.x
         val gy = gaze.y
         val gs = config.gazeScale
+        val d = director
+        // 语音状态带来的轻微睁大 / 眯眼
+        var voiceOpen = 0f
+        var voiceSquint = 0f
+        when (voiceState) {
+            VoiceVisualState.CONNECTING -> voiceOpen = 0.06f
+            VoiceVisualState.LISTENING -> voiceOpen = 0.12f
+            VoiceVisualState.THINKING -> voiceSquint = 0.15f
+            VoiceVisualState.SPEAKING -> voiceOpen = 0.03f
+            else -> Unit
+        }
+        // 说话/思考时极轻微的持续起伏（思考时视线缓慢游移，语速感由音量驱动）
+        val t = nowMs / 1000f
+        if (voiceState == VoiceVisualState.THINKING) {
+            voiceSquint += sin(t * 1.1f) * 0.02f
+        }
+        // 说话音量只做极轻微变化，禁止随振幅大幅抽动
+        val voiceBright = 1f + voiceLevel * 0.045f +
+            if (voiceState == VoiceVisualState.SPEAKING) sin(t * 2.6f) * 0.012f else 0f
+        val tremblePhase = sin(nowMs / 1000f * 2f * Math.PI.toFloat() * 7.5f)
+
         for (side in 0..1) {
             val p = poses[side]
             p.set(expressions.pose(side))
+
+            // 眨眼：真实眼睑形变（上睑下压远多于下睑上抬，闭合并拢时拱度增加）
+            val b = idle.blink[side]
+            if (b > 0f) {
+                p.lidTop += b * 0.86f
+                p.lidBot += b * 0.14f
+                p.domeAdd += b * 0.55f
+                p.dy += b * 0.012f
+            }
+
+            // 行为修饰：眯眼 / 睁大 / 单眼变大 / 双眼靠拢 / 颤动
+            p.lidTop += d.squint + voiceSquint
+            p.lidTop -= (d.openWide + voiceOpen) * 0.55f
+            p.hMul *= 1f + (d.openWide + voiceOpen) * 0.35f
+            if (side == d.oneEyeSide) p.hMul *= 1f + d.oneEyeBig
+            p.dx += if (side == 0) d.crossEyes else -d.crossEyes
+            if (d.tremble > 0f) p.lidTop += tremblePhase * 0.004f * d.tremble
+            p.tilt += d.poseTilt
+            p.bright *= voiceBright
 
             // 眼睑收拢会让形状整体下移，这里补偿回来，保持视觉中心稳定
             p.dy -= (p.lidTop - p.lidBot) * 0.5f
@@ -335,67 +606,71 @@ class EyeEngine {
             p.dx += gx * 0.105f * gs
             p.dy += gy * 0.125f * gs
             p.wMul *= 1f - abs(gx).coerceAtMost(1f) * 0.10f * gs
-            p.tilt += gx * 1.2f * gs
-
-            // 微动作
-            p.dx += idle.microDx[side]
-            p.lidTop = (p.lidTop + idle.microLid[side]).coerceAtLeast(0f)
-            p.hMul *= idle.microHMul[side]
-            p.bright *= idle.microBright[side]
-
-            // 眨眼
-            val b = idle.blink[side]
-            p.lidTop = (p.lidTop + b).coerceIn(0f, 1f)
-            p.lidBot = (p.lidBot + b * 0.92f).coerceIn(0f, 1f)
-
-            // 触摸反馈（仅被点的那只眼）
-            if (touchPulse > 0.001f && side == touchSide) {
-                p.hMul *= 1f - 0.16f * touchPulse
-                p.wMul *= 1f + 0.05f * touchPulse
-                p.lidTop = (p.lidTop + 0.08f * touchPulse).coerceIn(0f, 1f)
+            p.tilt += gx * 1.6f * gs
+            // 触摸挤压
+            if (touchPulse > 0f && side == touchSide) {
+                p.hMul *= 1f + touchPulse * 0.06f
+                p.wMul *= 1f - touchPulse * 0.03f
+                p.bright *= 1f + touchPulse * 0.06f
             }
-
-            // 语音播放音量联动（SPEAKING）：只做轻微明暗与高度变化，保持自然
-            if (voiceLevel > 0.001f) {
-                p.bright *= 1f + 0.07f * voiceLevel
-                p.hMul *= 1f + 0.025f * voiceLevel
-            }
-
-            p.bright *= config.brightness
         }
     }
 
     private fun microActive(): Boolean {
-        for (i in 0..1) {
-            if (idle.microHMul[i] != 1f || idle.microDx[i] != 0f ||
-                idle.microLid[i] != 0f || idle.microBright[i] != 1f
-            ) return true
+        val busyPose = director.squint > 0.001f || director.openWide > 0.001f ||
+            director.tremble > 0.001f || director.oneEyeBig > 0.001f || director.crossEyes > 0.001f
+        for (side in 0..1) {
+            if (abs(gaze.x - (director.targetX + director.microGazeX)) > 0.05f) return true
+            if (abs(poses[side].lidTop) > 0.001f) return true
         }
-        return false
+        return busyPose || director.micro != MicroAction.NONE
     }
 
-    private fun moveToward(value: Float, target: Float, step: Float): Float =
-        if (value < target) (value + step).coerceAtMost(target)
-        else (value - step).coerceAtLeast(target)
+    private fun moveToward(cur: Float, target: Float, step: Float): Float =
+        if (cur < target) (cur + step).coerceAtMost(target) else (cur - step).coerceAtLeast(target)
 
-    private fun fmt(v: Float): String = String.format(java.util.Locale.US, "%.2f", v)
+    // ---------------- 状态输出 ----------------
+
+    fun stateJson(): String {
+        val sb = StringBuilder(512)
+        sb.append('{')
+        sb.append("\"style\":\"").append(config.style.id).append('"')
+        sb.append(",\"emotion\":\"").append(expressions.current.id).append('"')
+        sb.append(",\"behavior\":\"").append(behavior.name).append('"')
+        sb.append(",\"fps\":").append(String.format(java.util.Locale.US, "%.1f", fps))
+        sb.append(",\"eye_w\":").append(layout.eyeW.toInt())
+        sb.append(",\"eye_h\":").append(layout.eyeH.toInt())
+        sb.append(",\"spacing\":").append(layout.spacing.toInt())
+        sb.append(",\"lid_top\":").append(fmt(poses[0].lidTop))
+        sb.append(",\"lid_bot\":").append(fmt(poses[0].lidBot))
+        sb.append(",\"gaze_x\":").append(fmt(gaze.x))
+        sb.append(",\"gaze_y\":").append(fmt(gaze.y))
+        sb.append(",\"blink_count\":").append(idle.blinkCount)
+        sb.append(",\"blink_last\":\"").append(idle.lastBlinkType).append('"')
+        sb.append(",\"render_mode\":\"").append(config.renderMode.id).append('"')
+        sb.append(",\"color\":\"#").append(String.format("%06X", config.color and 0xFFFFFF)).append('"')
+        sb.append(",\"color_preset\":\"").append(config.colorPreset).append('"')
+        sb.append(",\"intent\":\"").append(director.intent.id).append('"')
+        sb.append(",\"micro\":\"").append(director.micro.id).append('"')
+        sb.append(",\"voice\":\"").append(voiceState.name).append('"')
+        sb.append(",\"screen\":\"").append(screenW).append('x').append(screenH).append('"')
+        sb.append(",\"settled\":").append(gaze.isSettled)
+        sb.append(",\"gaze_target\":\"").append(fmt(director.targetX + director.microGazeX))
+            .append(',').append(fmt(director.targetY + director.microGazeY)).append('"')
+        sb.append(",\"gaze_v\":\"").append(fmt(gaze.vx)).append(',').append(fmt(gaze.vy)).append('"')
+        sb.append(",\"micro_active\":").append(microActive())
+        sb.append(",\"frames\":").append(frameStatsProvider?.invoke() ?: "{\"n\":0}")
+        sb.append('}')
+        return sb.toString()
+    }
+
+    fun blinkLogJson(windowMs: Long = 60_000L, limit: Int = 20): String = idle.logJson(nowMs, windowMs, limit)
+
+    fun configJson(): String = config.toJson().toString()
+
+    private fun fmt(v: Float): String = String.format(java.util.Locale.US, "%.3f", v)
 
     private fun log(msg: String) {
         logger?.invoke(msg)
-    }
-
-    /** 供调试通道读取的实时状态。 */
-    fun stateJson(): String {
-        val p = poses[0]
-        return String.format(
-            java.util.Locale.US,
-            "{\"style\":\"%s\",\"emotion\":\"%s\",\"intensity\":%.2f,\"behavior\":\"%s\"," +
-                "\"fps\":%.1f,\"eye_w\":%.0f,\"eye_h\":%.0f,\"spacing\":%.0f," +
-                "\"lid_top\":%.2f,\"lid_bot\":%.2f,\"gaze_x\":%.2f,\"gaze_y\":%.2f," +
-                "\"blink_count\":%d,\"screen\":\"%dx%d\"}",
-            config.style.id, expressions.current.id, expressions.intensity,
-            behavior.name, fps, layout.eyeW, layout.eyeH, layout.spacing,
-            p.lidTop, p.lidBot, gaze.x, gaze.y, idle.blinkCount, screenW, screenH,
-        )
     }
 }

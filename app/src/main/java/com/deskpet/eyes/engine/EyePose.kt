@@ -13,6 +13,9 @@ class EyePose {
     var bright = 1f
     var alpha = 1f
 
+    /** 上眼睑左右非对称倾斜：正值右高左低（用于难过 / 生气 / 疑惑的内侧压眉感） */
+    var lidSkew = 0f
+
     fun set(other: EyePose) {
         lidTop = other.lidTop
         lidBot = other.lidBot
@@ -24,6 +27,7 @@ class EyePose {
         dy = other.dy
         bright = other.bright
         alpha = other.alpha
+        lidSkew = other.lidSkew
     }
 
     fun reset() {
@@ -37,6 +41,7 @@ class EyePose {
         dy = 0f
         bright = 1f
         alpha = 1f
+        lidSkew = 0f
     }
 
     fun lerp(a: EyePose, b: EyePose, t: Float) {
@@ -50,12 +55,15 @@ class EyePose {
         dy = a.dy + (b.dy - a.dy) * t
         bright = a.bright + (b.bright - a.bright) * t
         alpha = a.alpha + (b.alpha - a.alpha) * t
+        lidSkew = a.lidSkew + (b.lidSkew - a.lidSkew) * t
     }
 }
 
 /** 缓动函数集合。 */
 object Easing {
     fun easeInQuad(t: Float): Float = t * t
+
+    fun easeOutQuad(t: Float): Float = 1f - (1f - t) * (1f - t)
 
     fun easeOutCubic(t: Float): Float {
         val p = 1f - t
@@ -65,6 +73,13 @@ object Easing {
     fun easeInOutCubic(t: Float): Float =
         if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).let { it * it * it } / 2f
 
+    fun easeOutBack(t: Float): Float {
+        val c1 = 1.70158f
+        val c3 = c1 + 1f
+        val p = t - 1f
+        return 1f + c3 * p * p * p + c1 * p * p
+    }
+
     fun smoothStep(t: Float): Float {
         val x = t.coerceIn(0f, 1f)
         return x * x * (3f - 2f * x)
@@ -73,3 +88,15 @@ object Easing {
 
 /** 行为状态：区分待机、交互、睡眠三种运行模式。 */
 enum class BehaviorState { IDLE, ENGAGED, SLEEPING }
+
+/** 语音对话的视觉状态（Phase 2 六态，用于眼部联动）。 */
+enum class VoiceVisualState {
+    NONE, CONNECTING, LISTENING, THINKING, SPEAKING, ERROR;
+
+    companion object {
+        fun from(value: String?): VoiceVisualState {
+            val v = value?.trim() ?: return NONE
+            return entries.firstOrNull { it.name.equals(v, true) } ?: NONE
+        }
+    }
+}

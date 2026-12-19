@@ -2,21 +2,33 @@ package com.deskpet.eyes.debug
 
 import android.util.Base64
 import com.deskpet.eyes.engine.BehaviorState
+import com.deskpet.eyes.engine.BlinkType
+import com.deskpet.eyes.engine.ColorPreset
 import com.deskpet.eyes.engine.Emotion
 import com.deskpet.eyes.engine.EyeConfig
 import com.deskpet.eyes.engine.EyeEngine
 import com.deskpet.eyes.engine.EyeStyle
+import com.deskpet.eyes.engine.GazeIntent
+import com.deskpet.eyes.engine.MicroAction
+import com.deskpet.eyes.engine.RenderMode
+import com.deskpet.eyes.engine.VoiceVisualState
 import org.json.JSONObject
 import java.util.Locale
 
 /**
  * 调试命令解析。命令通过 adb 广播 "cmd" 字符串传入，返回单行 JSON 结果（写入 logcat）。
  *
- * 命令一览：
- *   style A|B|C
- *   emotion <name> [intensity 0..1] [durationMs]
+ * 命令一览（Phase 1.5 扩充）：
+ *   style A|B|C|D
+ *   color ice_blue|cyan|mint|warm_white|#RRGGBB
+ *   render solid|gradient|glow
+ *   emotion <name> [intensity 0..1] [durationMs]     共 14 种
  *   look <x> <y>            x/y 归一化 -1..1
- *   blink | wink <left|right>
+ *   blink [normal|slow|double|half] | wink <left|right>
+ *   micro <idea|bored|glance|cross|one_big|struggle|doze_wake|focus_user|relax_blink>
+ *   intent <observe_left|observe_right|observe_around|notice|think|daze|none>
+ *   voice_state <CONNECTING|LISTENING|THINKING|SPEAKING|ERROR|NONE>
+ *   blinklog [windowMs]                最近眨眼记录（默认 60s）
  *   sleep | wake
  *   tap <screenX> <screenY>
  *   cfg <key> <value>
@@ -35,6 +47,22 @@ object DebugCommands {
                     ok(engine)
                 }
 
+                "color" -> {
+                    val arg = args.getOrNull(1) ?: return err("missing_color")
+                    val preset = ColorPreset.from(arg)
+                    if (preset != null) {
+                        engine.setColorPreset(preset)
+                    } else {
+                        EyeConfig.parseColor(arg)?.let { engine.config.color = it }
+                    }
+                    ok(engine)
+                }
+
+                "render" -> {
+                    engine.config.renderMode = RenderMode.from(args.getOrNull(1))
+                    ok(engine)
+                }
+
                 "emotion" -> {
                     val name = args.getOrNull(1) ?: return err("missing_emotion")
                     val intensity = args.getOrNull(2)?.toFloatOrNull() ?: 1f
@@ -49,13 +77,43 @@ object DebugCommands {
                 }
 
                 "blink" -> {
-                    engine.blink()
+                    engine.blink(parseBlinkType(args.getOrNull(1)))
                     ok(engine)
                 }
 
                 "wink" -> {
                     engine.wink(parseSide(args.getOrNull(1)))
                     ok(engine)
+                }
+
+                "micro" -> {
+                    val a = MicroAction.from(args.getOrNull(1)) ?: return err("unknown_micro")
+                    engine.playMicroForDebug(a)
+                    ok(engine)
+                }
+
+                "intent" -> {
+                    val name = args.getOrNull(1)?.lowercase(Locale.US) ?: "none"
+                    val it = GazeIntent.entries.firstOrNull { g -> g.id == name || g.name.equals(name, true) }
+                        ?: GazeIntent.NONE
+                    engine.playIntentForDebug(it)
+                    ok(engine)
+                }
+
+                "voice_state" -> {
+                    engine.setVoiceState(VoiceVisualState.from(args.getOrNull(1)))
+                    ok(engine)
+                }
+
+                "blinklog" -> {
+                    val window = args.getOrNull(1)?.toLongOrNull() ?: 60_000L
+                    val limit = args.getOrNull(2)?.toIntOrNull() ?: 20
+                    "{\"ok\":true,\"blink\":" + engine.blinkLogJson(window, limit) + "}"
+                }
+
+                "frames" -> {
+                    engine.frameReset?.invoke()
+                    "{\"ok\":true,\"frames\":${engine.frameStatsProvider?.invoke() ?: "{\"n\":0}"}}"
                 }
 
                 "sleep" -> {
@@ -125,17 +183,36 @@ object DebugCommands {
             "eye_y" -> c.centerYRatio = value.toFloat()
             "squareness" -> c.squareness = value.toFloat()
             "curvature" -> c.curvature = value.toFloat()
+            "lid_curve" -> c.lidCurve = value.toFloat()
+            "lid_asym" -> c.lidAsym = value.toFloat()
             "color" -> EyeConfig.parseColor(value)?.let { c.color = it }
+            "color_preset" -> {
+                ColorPreset.from(value)?.let { c.applyColorPreset(it) } ?: run {
+                    throw IllegalArgumentException("unknown_preset:$value")
+                }
+            }
+            "render_mode" -> c.renderMode = RenderMode.from(value)
+            "gradient" -> c.gradientStrength = value.toFloat()
+            "glow" -> c.glowStrength = value.toFloat()
             "brightness" -> c.brightness = value.toFloat()
             "blink_min" -> c.blinkMinSec = value.toFloat()
             "blink_max" -> c.blinkMaxSec = value.toFloat()
             "anim_speed" -> c.animSpeed = value.toFloat()
             "gaze_scale" -> c.gazeScale = value.toFloat()
+            "behavior_rate" -> c.behaviorRate = value.toFloat()
             "idle" -> c.idleEnabled = asBool(value)
             "oled_drift" -> c.oledDrift = asBool(value)
             else -> throw IllegalArgumentException("unknown_key:$key")
         }
         engine.refreshLayout()
+    }
+
+    private fun parseBlinkType(v: String?): BlinkType = when (v?.lowercase(Locale.US)) {
+        "slow" -> BlinkType.SLOW
+        "double" -> BlinkType.DOUBLE
+        "half" -> BlinkType.HALF
+        "wink" -> BlinkType.WINK
+        else -> BlinkType.NORMAL
     }
 
     private fun asBool(v: String): Boolean =

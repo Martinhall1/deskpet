@@ -79,10 +79,16 @@ def main():
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sp = sub.add_parser("style", help="切换基础造型 A/B/C")
-    sp.add_argument("style", nargs="?", choices=["A", "B", "C", "a", "b", "c"])
+    sp = sub.add_parser("style", help="切换基础造型 A/B/C/D")
+    sp.add_argument("style", nargs="?", choices=["A", "B", "C", "D", "a", "b", "c", "d"])
 
-    sp = sub.add_parser("emotion", help="设置表情")
+    sp = sub.add_parser("color", help="颜色预设或自定义色值")
+    sp.add_argument("value", help="ice_blue / cyan / mint / warm_white / #RRGGBB")
+
+    sp = sub.add_parser("render", help="渲染模式")
+    sp.add_argument("mode", choices=["solid", "gradient", "glow"])
+
+    sp = sub.add_parser("emotion", help="设置表情（14 种）")
     sp.add_argument("emotion")
     sp.add_argument("--intensity", type=float, default=1.0)
     sp.add_argument("--duration", type=int, default=0, help="保持毫秒数，0 表示一直保持")
@@ -91,10 +97,28 @@ def main():
     sp.add_argument("--x", type=float, required=True)
     sp.add_argument("--y", type=float, required=True)
 
-    sub.add_parser("blink", help="触发眨眼")
+    sp = sub.add_parser("blink", help="触发眨眼")
+    sp.add_argument("--type", choices=["normal", "slow", "double", "half"], default="normal")
 
     sp = sub.add_parser("wink", help="单眼眨眼")
     sp.add_argument("--side", choices=["left", "right"], default="left")
+
+    sp = sub.add_parser("micro", help="预览自主小动作")
+    sp.add_argument("action", choices=["idea", "bored", "glance", "cross", "one_big",
+                                       "struggle", "doze_wake", "focus_user", "relax_blink"])
+
+    sp = sub.add_parser("intent", help="预览视线意图序列")
+    sp.add_argument("action", choices=["observe_left", "observe_right", "observe_around",
+                                       "notice", "think", "daze", "none"])
+
+    sp = sub.add_parser("voice_state", help="模拟语音视觉状态")
+    sp.add_argument("state", choices=["NONE", "CONNECTING", "LISTENING", "THINKING",
+                                      "SPEAKING", "ERROR", "none", "connecting", "listening",
+                                      "thinking", "speaking", "error"])
+
+    sp = sub.add_parser("blinklog", help="读取最近眨眼记录（时间戳/时长/类型）")
+    sp.add_argument("--window", type=int, default=60000, help="统计窗口毫秒数，默认 60000")
+    sp.add_argument("--limit", type=int, default=20, help="返回的事件条数，默认 20")
 
     sub.add_parser("sleep", help="进入睡眠")
     sub.add_parser("wake", help="唤醒")
@@ -131,14 +155,26 @@ def main():
 
     if args.cmd == "style":
         command = f"style {args.style}" if args.style else "style"
+    elif args.cmd == "color":
+        command = f"color {args.value}"
+    elif args.cmd == "render":
+        command = f"render {args.mode}"
     elif args.cmd == "emotion":
         command = f"emotion {args.emotion} {args.intensity:.2f} {args.duration}"
     elif args.cmd == "look":
         command = f"look {args.x:.4f} {args.y:.4f}"
     elif args.cmd == "blink":
-        command = "blink"
+        command = f"blink {args.type}"
     elif args.cmd == "wink":
         command = f"wink {args.side}"
+    elif args.cmd == "micro":
+        command = f"micro {args.action}"
+    elif args.cmd == "intent":
+        command = f"intent {args.action}"
+    elif args.cmd == "voice_state":
+        command = f"voice_state {args.state}"
+    elif args.cmd == "blinklog":
+        command = f"blinklog {args.window} {args.limit}"
     elif args.cmd == "sleep":
         command = "sleep"
     elif args.cmd == "wake":
@@ -215,7 +251,7 @@ def main():
 
     result = send(command, args.serial)
 
-    if args.cmd in ("voice", "db", "inject", "setkey"):
+    if args.cmd in ("voice", "db", "inject", "setkey", "blinklog"):
         print(json.dumps(result, ensure_ascii=False, indent=2))
         sys.exit(0 if result.get("ok") else 4)
 
@@ -237,7 +273,9 @@ def main():
                 f"behavior={result.get('behavior')} fps={result.get('fps')} "
                 f"eye={result.get('eye_w')}x{result.get('eye_h')} spacing={result.get('spacing')} "
                 f"lid={result.get('lid_top')}/{result.get('lid_bot')} "
-                f"gaze={result.get('gaze_x')},{result.get('gaze_y')} blink_count={result.get('blink_count')}"
+                f"gaze={result.get('gaze_x')},{result.get('gaze_y')} blink_count={result.get('blink_count')} "
+                f"render={result.get('render_mode')} color={result.get('color')} "
+                f"intent={result.get('intent')} micro={result.get('micro')} voice={result.get('voice')}"
             )
         sys.exit(0 if "error" not in result else 4)
 

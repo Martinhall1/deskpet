@@ -1,0 +1,92 @@
+{
+  "name": "deskpet_d_default",
+  "note": "Phase 1.5 推荐参数（WSA 800x360 与 2400x1080 双分辨率验证）",
+  "style": "D",
+  "render_mode": "glow",
+  "color_preset": "ice_blue",
+  "color": "#83E8FF",
+  "gradient": 0.42,
+  "glow": 0.4,
+  "brightness": 1.0,
+  "lid_curve": 1.0,
+  "lid_asym": 1.0,
+  "curvature": 1.0,
+  "gaze_scale": 1.0,
+  "anim_speed": 1.0,
+  "behavior_rate": 1.0,
+  "blink_min": 2.6,
+  "blink_max": 6.4,
+  "idle": true,
+  "oled_drift": true,
+  "geometry": {
+    "eye_w_pct_screen_w": "13~16（默认 14.5）",
+    "eye_h_pct_screen_h": "32~43（默认 37.5）",
+    "center_dist_pct_screen_w": "29~35（默认 31.5）",
+    "center_y_pct_screen_h": "48~50（默认 49）",
+    "measured_800x360": {
+      "eye_w_pct_w": 14.75,
+      "eye_h_pct_h": 38.06,
+      "center_dist_pct_w": 31.5,
+      "center_y_pct_h": 48.89
+    },
+    "measured_2400x1080": {
+      "eye_w_pct_w": 14.79,
+      "eye_h_pct_h": 38.06,
+      "center_dist_pct_w": 31.5,
+      "center_y_pct_h": 49.35
+    }
+  },
+  "color_presets": {
+    "ice_blue": "#83E8FF",
+    "cyan": "#63E6F4",
+    "mint": "#8EF5D2",
+    "warm_white": "#FFF1D6"
+  },
+  "night_low_brightness": {
+    "brightness": 0.35,
+    "render_mode": "gradient",
+    "glow": 0.0
+  },
+  "blink_types": [
+    "normal",
+    "slow",
+    "double",
+    "half",
+    "wink"
+  ],
+  "emotions": [
+    "neutral",
+    "happy",
+    "curious",
+    "confused",
+    "surprised",
+    "sad",
+    "sleepy",
+    "sleeping",
+    "excited",
+    "shy",
+    "concerned",
+    "angry",
+    "playful",
+    "relaxed"
+  ],
+  "micro_actions": [
+    "idea",
+    "bored",
+    "glance",
+    "cross",
+    "one_big",
+    "struggle",
+    "doze_wake",
+    "focus_user",
+    "relax_blink"
+  ],
+  "intents": [
+    "observe_left",
+    "observe_right",
+    "observe_around",
+    "notice",
+    "think",
+    "daze"
+  ]
+}

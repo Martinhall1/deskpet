@@ -5,8 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import com.deskpet.eyes.engine.Emotion
 import com.deskpet.eyes.engine.EyeEngine
+import com.deskpet.eyes.engine.VoiceVisualState
 
 /**
  * 一次语音对话会话的编排层：状态机 + 云连接 + 音频 + 眼睛联动 + 本地记录。
@@ -371,46 +371,43 @@ class VoiceSession(
         if (state == s) return
         state = s
         main.removeCallbacks(levelTick)
+        // 视觉联动统一交给引擎的语音状态机（Phase 1.5），这里只切换状态
         when (s) {
             State.IDLE -> {
                 engine.setAttention(false)
                 engine.setVoiceLevel(0f)
-                engine.setEmotion(Emotion.NEUTRAL, 1f, 0L)
+                engine.setVoiceState(VoiceVisualState.NONE)
                 Log.i(TAG, "STATE IDLE")
             }
 
             State.CONNECTING -> {
                 engine.setAttention(true)
-                engine.lookAt(0f, -0.08f)
-                engine.setEmotion(Emotion.CURIOUS, 0.7f, 0L)
+                engine.setVoiceState(VoiceVisualState.CONNECTING)
                 Log.i(TAG, "STATE CONNECTING")
             }
 
             State.LISTENING -> {
                 engine.setAttention(true)
-                engine.lookAt(0.05f, 0.02f)
-                engine.setEmotion(Emotion.CURIOUS, 0.32f, 0L)
+                engine.setVoiceState(VoiceVisualState.LISTENING)
                 Log.i(TAG, "STATE LISTENING")
             }
 
             State.THINKING -> {
                 engine.setAttention(true)
-                engine.lookAt(0.35f, -0.28f)
-                engine.setEmotion(Emotion.CONFUSED, 0.42f, 0L)
+                engine.setVoiceState(VoiceVisualState.THINKING)
                 Log.i(TAG, "STATE THINKING")
             }
 
             State.SPEAKING -> {
                 engine.setAttention(true)
-                engine.lookAt(0f, 0.08f)
-                engine.setEmotion(Emotion.HAPPY, 0.28f, 0L)
+                engine.setVoiceState(VoiceVisualState.SPEAKING)
                 main.postDelayed(levelTick, 90)
                 Log.i(TAG, "STATE SPEAKING")
             }
 
             State.ERROR -> {
                 engine.setVoiceLevel(0f)
-                engine.setEmotion(Emotion.CONFUSED, 0.9f, 900L)
+                engine.setVoiceState(VoiceVisualState.ERROR)
                 Log.i(TAG, "STATE ERROR")
             }
         }

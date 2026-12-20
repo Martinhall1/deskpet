@@ -10,6 +10,7 @@
 |---|---|---|
 | 轻量本地 VAD（20ms 帧能量 + 自适应噪声底 + 4 帧确认 + 开口前 800ms 预录） | PASS（离线喂音） | `voice desktop feed ask1.wav`：first_trigger_ms=220、est_onset_ms=140、peak=22308、triggers=6；`ask3.wav`：200/120/29580；纯静音 `silence2s.wav`：triggers=0（无假触发） |
 | 开口即连接（含预录首包补发，首句不丢字） | PASS（Mock） | `voice desktop trigger` → `CONNECTING` → `FOLLOW_UP`（turns=2，uplink 5200ms），日志 `DESKTOP_SPEECH_ON` + `PREBUFFER` |
+| 连接期间继续缓冲（握手 ~1.8s 内用户继续说也不丢） | PASS（Mock） | `DESKTOP_HOLD_FOR_HANDOFF` → `PREBUFFER bytes=65536 ms=2048`（上限 2s） |
 | 静默后自动恢复监听 | PASS | `voice stop` 后 3s：`state=LOCAL_LISTENING`、`desktop_listening=true`，日志 `DESKTOP_MIC_START` |
 | 保留原有唤醒模式、可随时切换 | PASS | `voice desktop off` → `wake_listening=true`、`desktop_listening=false`；`voice desktop on` 反向 |
 | 隐私模式优先级 | PASS | `wake privacy on` → `state=PRIVACY`、`desktop_listening=false`；`off` → 恢复 `LOCAL_LISTENING` + 监听 |
@@ -18,8 +19,8 @@
 | 真机麦克风灵敏度与误触发标定、首轮真实云端延迟 | NOT TESTED | 需 vivo 真机（WSA 无真实拾音） |
 
 ### 本轮新增/修改代码
-- 新增 `voice/DesktopListener.kt`：本地 VAD（VOICE_RECOGNITION 音源、峰值+RMS 双门限、噪声底自适应、800ms 环形预录、统计 JSON、离线 `detectOffline`）
-- `voice/VoiceSession.kt`：DESKTOP 监听生命周期（start/stop/退避重试）、开口接管会话、`pendingPreroll` 首包补发、会话结束自动恢复监听、隐私/后台/设置变更联动、`desktopModeActive/statsJson/detectFile/applyParams/debugTrigger`
+- 新增 `voice/DesktopListener.kt`：本地 VAD（VOICE_RECOGNITION 音源、峰值+RMS 双门限、噪声底自适应、800ms 环形预录、交接缓冲 3s、离线 `detectOffline` 独立判决状态）
+- `voice/VoiceSession.kt`：DESKTOP 监听生命周期（start/stop/退避重试）、开口接管会话、`pendingPreroll` + 交接缓冲首包补发、会话结束自动恢复监听、隐私/后台/设置变更联动、`desktopModeActive/statsJson/detectFile/applyParams/debugTrigger`
 - `voice/VoiceSettings.kt`：`desktopMode / desktopVadThreshold / desktopPrerollMs` 持久化
 - `SettingsActivity`：无唤醒词开关 + 开口门限；`MainActivity`：桌面模式状态文案
 - `debug/DebugReceiver.kt`：`voice desktop on|off|vad <x>|state|feed <path>|trigger`；`tools/eyes.py`：`voice` 支持多词子命令
@@ -27,8 +28,9 @@
 
 ### 已知限制
 1. 真机拾音灵敏度、误触发率、真实云端首轮延迟（目标热会话 ~1s / 冷会话 ~2s）尚未真机验证。
-2. 会话建立（约 1.4s）期间本地不再采集，靠 800ms 预录覆盖；若用户语速很快可能仍漏掉尾音，后续可评估「连接期间继续缓冲」。
+2. 会话建立期间改为「继续采集 + 交接缓冲」，就绪后一次性补发（上限 2s）；若握手异常慢仍可能截断最早的部分。
 3. 云端会话未做「热连接池」，每次开口都重新握手，冷启动延迟偏高，属 P4.1 优化项。
+4. DESKTOP 模式与唤醒词模式互斥（麦克风独占），开启无唤醒词模式时 KWS 暂停；摄像头可保持关闭。
 
 ### 下一步
 1. vivo 真机部署后做真人验证：近距离/2m 各 5 次开口唤醒成功率、误触发（键盘/音乐）、首轮延迟、静默自动恢复。

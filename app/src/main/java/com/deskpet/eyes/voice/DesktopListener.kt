@@ -37,6 +37,8 @@ class DesktopListener(private val ctx: Context) {
         private const val ONSET_FRAMES = 4 // 80ms 确认，兼顾灵敏与抗噪
         private const val NOISE_RATIO = 3.0
         private const val WARMUP_MS = 300L
+        /** 交接缓冲上限：覆盖云端握手（约 1~2s）期间用户继续说话的内容。 */
+        private const val HANDOFF_MS = 3000
     }
 
     /** 触发门限（占满量程比例，0.02~0.6；越大越抗噪越不灵敏）。 */
@@ -45,6 +47,8 @@ class DesktopListener(private val ctx: Context) {
     @Volatile var prerollMs: Int = 800
 
     @Volatile private var running = false
+    /** 交接模式：已判定开口、正在连接云端，继续采集但不重复判定，音频留给就绪后补发。 */
+    @Volatile private var holdMode = false
     @Volatile private var lastPeak = 0
         private set
     @Volatile private var noiseFloor = 0.0
@@ -65,11 +69,30 @@ class DesktopListener(private val ctx: Context) {
     private var record: AudioRecord? = null
     private var thread: Thread? = null
     private val ring = ArrayDeque<ByteArray>()
-    private var speechRun = 0
+    private val liveState = DetState()
     private var startedAt = 0L
     private var cooldownUntil = 0L
 
+    /** 判决状态（噪声底 + 连续超限帧数）：实时监听与离线检测各持一份，互不干扰。 */
+    private class DetState {
+        var noise = 0.0
+        var speechRun = 0
+    }
+
     fun isRunning(): Boolean = running
+
+    /** 进入交接模式：停止判定，继续把音频写入缓冲，等会话就绪后由 [drainHandoff] 取走。 */
+    fun holdForHandoff() {
+        if (!running) return
+        holdMode = true
+        Log.i(TAG, "DESKTOP_HOLD_FOR_HANDOFF")
+    }
+
+    /** 取出连接期间缓冲的音频（交接结束）。 */
+    fun drainHandoff(): ByteArray {
+        holdMode = false
+        return drainRing()
+    }
 
     // ---------------- 采集 ----------------
 
@@ -129,7 +152,12 @@ class DesktopListener(private val ctx: Context) {
                 }
                 if (n <= 0) continue
                 val frame = buf.copyOf(n)
-                pushRing(frame)
+                if (holdMode) {
+                    // 连接期间继续缓冲（最多 3s），就绪后一次性补发，避免用户在「连接中」说的话丢失
+                    pushRing(frame, HANDOFF_MS)
+                    continue
+                }
+                pushRing(frame, prerollMs)
                 val peak = peakOf(frame, n)
                 val rms = rmsOf(frame, n)
                 lastPeak = peak
@@ -137,8 +165,7 @@ class DesktopListener(private val ctx: Context) {
                 frames++
                 val now = SystemClock.elapsedRealtime()
                 if (now < cooldownUntil) continue
-                if (!evaluate(peak, rms)) continue
-                // 开口：先冷却，避免同一句话重复触发；上游通常随即 stop() 接管麦克风
+                if (!evaluate(peak, rms)) continue                // 开口：先冷却，避免同一句话重复触发；上游通常随即 stop() 接管麦克风
                 cooldownUntil = now + 600
                 triggers++
                 val pre = drainRing()
@@ -177,6 +204,7 @@ class DesktopListener(private val ctx: Context) {
         thread = null
         releaseRecord()
         ring.clear()
+        holdMode = false
         Log.i(TAG, "DESKTOP_MIC_STOP triggers=$triggers frames=$frames")
     }
 
@@ -194,9 +222,9 @@ class DesktopListener(private val ctx: Context) {
 
     // ---------------- 检测逻辑 ----------------
 
-    private fun pushRing(frame: ByteArray) {
+    private fun pushRing(frame: ByteArray, maxMs: Int) {
         ring.addLast(frame)
-        val maxFrames = (prerollMs.coerceIn(200, 3000) / FRAME_MS).coerceAtLeast(1)
+        val maxFrames = (maxMs.coerceIn(200, 3000) / FRAME_MS).coerceAtLeast(1)
         while (ring.size > maxFrames) ring.removeFirst()
     }
 
@@ -215,21 +243,27 @@ class DesktopListener(private val ctx: Context) {
 
     /** 单帧判决：返回 true 表示确认开口。 */
     private fun evaluate(peak: Int, rms: Double): Boolean {
-        if (noiseFloor <= 0.0) noiseFloor = maxOf(peak.toDouble(), 60.0)
+        val hit = evaluateWith(liveState, peak, rms)
+        noiseFloor = liveState.noise
+        return hit
+    }
+
+    private fun evaluateWith(st: DetState, peak: Int, rms: Double): Boolean {
+        if (st.noise <= 0.0) st.noise = maxOf(peak.toDouble(), 60.0)
         val absPeakThr = (threshold.coerceIn(0.02f, 0.6f) * 32767f).toDouble()
-        val peakThr = maxOf(absPeakThr, noiseFloor * NOISE_RATIO)
+        val peakThr = maxOf(absPeakThr, st.noise * NOISE_RATIO)
         val speech = peak > peakThr && rms > absPeakThr * 0.22
         if (!speech) {
             // 噪声底：升高慢、回落快，避免把一段说话学成噪声
-            noiseFloor = if (peak > noiseFloor) noiseFloor * 0.98 + peak * 0.02
-            else noiseFloor * 0.90 + peak * 0.10
-            if (noiseFloor < 40.0) noiseFloor = 40.0
-            speechRun = 0
+            st.noise = if (peak > st.noise) st.noise * 0.98 + peak * 0.02
+            else st.noise * 0.90 + peak * 0.10
+            if (st.noise < 40.0) st.noise = 40.0
+            st.speechRun = 0
             return false
         }
-        speechRun++
-        if (speechRun >= ONSET_FRAMES) {
-            speechRun = 0
+        st.speechRun++
+        if (st.speechRun >= ONSET_FRAMES) {
+            st.speechRun = 0
             return true
         }
         return false
@@ -243,7 +277,8 @@ class DesktopListener(private val ctx: Context) {
         lastLatencyMs = -1
         lastTriggerAt = 0
         noiseFloor = 0.0
-        speechRun = 0
+        liveState.noise = 0.0
+        liveState.speechRun = 0
         ring.clear()
     }
 
@@ -267,45 +302,44 @@ class DesktopListener(private val ctx: Context) {
 
     /**
      * 离线检测：把已有 PCM 按 20ms 帧喂进同一套判决逻辑，用于无麦克风环境（WSA）验证 VAD。
-     * 返回触发次数、首次开口位置与预录长度，不建立任何云端连接。
+     * 使用独立判决状态，不干扰正在运行的实时监听。
      */
     fun detectOffline(pcm: ByteArray): String {
-        resetStats()
+        val st = DetState()
+        var frameCount = 0L
+        var peakMaxLocal = 0
+        var lastPeakLocal = 0
+        var hitCount = 0
         var firstTriggerFrame = -1L
-        var preBytes = 0
         var off = 0
         while (off < pcm.size) {
             val n = minOf(FRAME_BYTES, pcm.size - off)
             val frame = pcm.copyOfRange(off, off + n)
-            pushRing(frame)
             val peak = peakOf(frame, n)
             val rms = rmsOf(frame, n)
-            lastPeak = peak
-            if (peak > peakMax) peakMax = peak
-            frames++
-            if (evaluate(peak, rms)) {
-                triggers++
-                if (firstTriggerFrame < 0) {
-                    firstTriggerFrame = (off / 32).toLong()
-                    preBytes = drainRing().size
-                } else {
-                    ring.clear()
-                }
+            lastPeakLocal = peak
+            if (peak > peakMaxLocal) peakMaxLocal = peak
+            frameCount++
+            if (evaluateWith(st, peak, rms)) {
+                hitCount++
+                if (firstTriggerFrame < 0) firstTriggerFrame = (off / 32).toLong()
             }
             off += n
         }
-        val firstMs = if (firstTriggerFrame < 0) -1L else firstTriggerFrame
+        val firstMs = firstTriggerFrame
         val onsetMs = if (firstMs < 0) -1L else (firstMs - ONSET_FRAMES * FRAME_MS).coerceAtLeast(0)
+        // 首句可补发的预录长度：环形缓冲最多存 prerollMs，且不超过开口位置
+        val expectPreroll = if (firstMs < 0) 0L else minOf(firstMs, prerollMs.coerceIn(200, 3000).toLong())
         return JSONObject()
             .put("ok", true)
             .put("input_ms", pcm.size / 32)
-            .put("frames", frames)
-            .put("triggers", triggers)
+            .put("frames", frameCount)
+            .put("triggers", hitCount)
             .put("first_trigger_ms", firstMs)
             .put("est_onset_ms", onsetMs)
-            .put("preroll_ms", preBytes / 32)
-            .put("peak", peakMax)
-            .put("noise", noiseFloor.toInt())
+            .put("preroll_ms", expectPreroll)
+            .put("peak", peakMaxLocal)
+            .put("noise", st.noise.toInt())
             .put("threshold", threshold)
             .toString()
     }

@@ -365,7 +365,8 @@ class VoiceSession(
         if (settings.privacyMode) return
         lastActivity = SystemClock.elapsedRealtime()
         pendingPreroll = preroll
-        stopDesktopOnly()
+        // 连接期间继续采集但不判定：用户接着说的话会在会话就绪后一起补发，避免「连接中」失声
+        if (desktopListening) desktop.holdForHandoff() else stopDesktopOnly()
         stopWakeOnly()
         Log.i(
             TAG,
@@ -578,8 +579,8 @@ class VoiceSession(
         fatalAuthError = false
         endRequested = false
         wakeListening = false
-        // 本地采集（KWS / DESKTOP VAD）与云端会话共用麦克风，进入会话前必须全部让出
-        stopDesktopOnly()
+        // 本地采集（KWS / DESKTOP VAD）与云端会话共用麦克风：非 DESKTOP 交接路径直接让出
+        if (!(fromWake && desktopListening)) stopDesktopOnly()
         // 唤醒测试模式独占麦克风：开始真实会话前必须先退出测试
         if (wakeTestActive) {
             wakeTestSnapshot = wake.statsJson()
@@ -659,6 +660,7 @@ class VoiceSession(
         if (state != State.DISCONNECTING) setState(State.DISCONNECTING)
 
         stopWakeOnly()
+        stopDesktopOnly()
         audio.setUploading(false)
         audio.interruptPlayback()
         try {
@@ -798,9 +800,17 @@ class VoiceSession(
                     var pre: ByteArray = ByteArray(0)
                     if (fromWake) {
                         stopWakeOnly()
-                        stopDesktopOnly()
                         pre = pendingPreroll
                         pendingPreroll = ByteArray(0)
+                        // 必须先取交接缓冲再停采集（stop 会清空环形缓冲）
+                        val handoff = desktop.drainHandoff()
+                        stopDesktopOnly()
+                        if (handoff.isNotEmpty()) {
+                            val merged = ByteArray(pre.size + handoff.size)
+                            System.arraycopy(pre, 0, merged, 0, pre.size)
+                            System.arraycopy(handoff, 0, merged, pre.size, handoff.size)
+                            pre = merged
+                        }
                         if (pre.isEmpty()) pre = wake.drainPending()
                         // 上限 2s，避免异常情况下一次性灌入过多上行音频
                         val maxBytes = 64 * 1024

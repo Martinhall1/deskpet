@@ -128,8 +128,9 @@ class QwenOmniProvider : RealtimeProvider {
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val msg = t.message ?: t.javaClass.simpleName
-            Log.e(TAG, "WS_FAIL $msg code=${response?.code ?: -1}")
+            val code = response?.code ?: -1
+            val msg = (t.message ?: t.javaClass.simpleName) + " (http=$code)"
+            Log.e(TAG, "WS_FAIL $msg")
             listener?.onError(msg)
             ws = null
             reportClosed("network_error")

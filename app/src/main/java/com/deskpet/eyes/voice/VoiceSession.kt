@@ -1,25 +1,49 @@
 package com.deskpet.eyes.voice
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.deskpet.eyes.core.conversation.ConversationManager
+import com.deskpet.eyes.core.data.SqliteRepositories
+import com.deskpet.eyes.core.domain.UsageRecord
+import com.deskpet.eyes.core.event.EventBus
+import com.deskpet.eyes.core.memory.ContextBuilder
+import com.deskpet.eyes.core.memory.MemoryManager
+import com.deskpet.eyes.engine.Emotion
 import com.deskpet.eyes.engine.EyeEngine
 import com.deskpet.eyes.engine.VoiceVisualState
+import com.deskpet.eyes.platform.wakeword.WakeWordEngine
+import org.json.JSONObject
 
 /**
- * 一次语音对话会话的编排层：状态机 + 云连接 + 音频 + 眼睛联动 + 本地记录。
+ * 统一对话编排层（Phase 3）：
  *
- * 状态：IDLE / CONNECTING / LISTENING / THINKING / SPEAKING / ERROR
- * 全流程只在用户双击后建立连接，结束时释放麦克风、扬声器与网络。
+ * 状态机：
+ * SLEEPING / IDLE / LOCAL_LISTENING / WAKE_DETECTED / CONNECTING / LISTENING /
+ * THINKING / SPEAKING / FOLLOW_UP / DISCONNECTING / PRIVACY / ERROR
+ *
+ * 关键行为：
+ * - 待机时只跑本地离线唤醒（不连云端、不缓存唤醒前音频）；
+ * - 唤醒后把「唤醒之后」的 PCM 缓存在内存，云端会话就绪后补发，避免首句截断；
+ * - 回答结束后进入 FOLLOW_UP 连续交流窗口（默认 30s），期间无需重复唤醒；
+ * - 60s 无有效交互断开云端并自动恢复本地唤醒；
+ * - 断线按指数退避重连（默认最多 3 次），鉴权错误不重试；
+ * - 新会话/重连时注入跨会话上下文（画像/长期记忆/摘要/最近对话），不重复注入当前连接消息；
+ * - 会话结束后异步做本地规则记忆提取与摘要，不阻塞实时链路。
  */
 class VoiceSession(
     private val ctx: Context,
     private val engine: EyeEngine,
 ) {
 
-    enum class State { IDLE, CONNECTING, LISTENING, THINKING, SPEAKING, ERROR }
+    enum class State {
+        SLEEPING, IDLE, LOCAL_LISTENING, WAKE_DETECTED, CONNECTING, LISTENING,
+        THINKING, SPEAKING, FOLLOW_UP, DISCONNECTING, PRIVACY, ERROR
+    }
 
     var state = State.IDLE
         private set
@@ -28,19 +52,35 @@ class VoiceSession(
     /** 需要提示用户的一行文本（Toast），例如未配置 Key、网络断开。 */
     var onNotice: ((String) -> Unit)? = null
 
+    /** 是否处于一次云端会话中（含连接/思考/连续交流窗口）。 */
     val isActive: Boolean
-        get() = state != State.IDLE
+        get() = state == State.CONNECTING || state == State.LISTENING || state == State.THINKING ||
+            state == State.SPEAKING || state == State.FOLLOW_UP || state == State.WAKE_DETECTED ||
+            state == State.DISCONNECTING
 
+    private val appCtx = ctx.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val audio = AudioEngine(ctx)
     private val store = ChatStore(ctx)
+    private val wake = WakeWordEngine(ctx)
+    private val conversationManager = ConversationManager(ctx)
+    private val repos = SqliteRepositories.get(ctx)
+    private val contextBuilder = ContextBuilder(ctx)
+    private val memoryManager = MemoryManager(ctx)
 
     @Volatile private var settings = VoiceSettings()
     @Volatile private var provider: RealtimeProvider? = null
     private var providerFactory: (() -> RealtimeProvider)? = null
     @Volatile private var generation = 0
     @Volatile private var closing = false
+    @Volatile private var appForeground = false
+    @Volatile private var audioStarted = false
+    @Volatile private var fromWake = false
+    @Volatile private var wakeListening = false
+    @Volatile private var fatalAuthError = false
+    @Volatile private var endRequested = false
 
+    private var conversationId = ""
     private var sessionId = -1L
     private var connectStartedAt = 0L
     private var connectedAt = 0L
@@ -53,29 +93,45 @@ class VoiceSession(
     private var tokenOut = 0
     private var tokenTotal = 0
     private var tokenSeen = false
-    private var retried = false
+    private var reconnectAttempt = 0
     private var assistantBuf = StringBuilder()
+    private var followUpStart = 0L
 
-    // ---- Phase 2.1：每轮延迟统计（全部为 SystemClock 实测值） ----
+    // ---- 每轮延迟统计（全部为 SystemClock 实测值） ----
     private var tSpeechStopped = 0L
     private var tFirstAudio = 0L
     private var tPlayStart = 0L
-    private var latFirstAudio = ArrayList<Long>()   // 用户说完 → 首个音频包到达
-    private var latPlay = ArrayList<Long>()         // 用户说完 → 实际开始播放
-    private var latTurn = ArrayList<Long>()         // 用户说完 → 本轮结束
-    private var latBarge = ArrayList<Long>()        // 打断 → 本地停止播放
+    private var latFirstAudio = ArrayList<Long>()
+    private var latPlay = ArrayList<Long>()
+    private var latTurn = ArrayList<Long>()
+    private var latBarge = ArrayList<Long>()
     private var bargeRequestAt = 0L
 
     private val idleCheck = object : Runnable {
         override fun run() {
-            if (state == State.IDLE) return
+            if (state == State.IDLE || state == State.LOCAL_LISTENING || state == State.PRIVACY) return
+            val now = SystemClock.elapsedRealtime()
             val limit = settings.idleTimeoutSec.coerceIn(10, 600) * 1000L
-            if (SystemClock.elapsedRealtime() - lastActivity > limit) {
+            if (state == State.LISTENING && now - lastActivity > limit) {
                 Log.i(TAG, "IDLE_TIMEOUT ${settings.idleTimeoutSec}s")
                 stop("idle_timeout")
                 onNotice?.invoke("安静了一会儿，先断开啦")
+                return
+            }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    private val followUpCheck = object : Runnable {
+        override fun run() {
+            if (state != State.FOLLOW_UP) return
+            val window = settings.followUpSec.coerceIn(5, 180) * 1000L
+            val left = window - (SystemClock.elapsedRealtime() - followUpStart)
+            if (left <= 0) {
+                Log.i(TAG, "FOLLOWUP_TIMEOUT ${settings.followUpSec}s")
+                stop("follow_up_timeout")
             } else {
-                main.postDelayed(this, 1000)
+                main.postDelayed(this, minOf(left, 1000L))
             }
         }
     }
@@ -91,35 +147,172 @@ class VoiceSession(
         }
     }
 
+    private val pendingStop = Runnable { if (!closing && isActive) stop("user_end") }
+
+    // ---------------- 生命周期 ----------------
+
+    /** MainActivity onResume 调用：允许本地唤醒监听（如果已开启且未进隐私模式）。 */
+    fun onForeground() {
+        appForeground = true
+        settings = VoiceStore(appCtx).load()
+        refreshWakeState()
+    }
+
+    /** MainActivity onPause 调用：立即结束会话并关闭麦克风，避免后台偷听/上传。 */
+    fun onBackground() {
+        appForeground = false
+        if (isActive) stop("app_background")
+        stopWakeOnly()
+        if (state == State.LOCAL_LISTENING || state == State.PRIVACY || state == State.WAKE_DETECTED) setState(State.IDLE)
+    }
+
+    /** 设置页保存后调用：立即应用唤醒/隐私模式变更。 */
+    fun onSettingsChanged() {
+        settings = VoiceStore(appCtx).load()
+        if (appForeground && !isActive) refreshWakeState()
+    }
+
+    fun release() {
+        stop("destroy")
+        wake.release()
+    }
+
+    private fun refreshWakeState() {
+        if (!appForeground || isActive) return
+        if (settings.privacyMode) {
+            stopWakeOnly()
+            setState(State.PRIVACY)
+            Log.i(TAG, "PRIVACY_MODE on")
+            return
+        }
+        if (settings.wakeEnabled) {
+            if (state != State.LOCAL_LISTENING) startWakeListening()
+        } else {
+            stopWakeOnly()
+            if (state == State.LOCAL_LISTENING || state == State.PRIVACY) setState(State.IDLE)
+        }
+    }
+
+    private fun hasMicPermission(): Boolean =
+        appCtx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun startWakeListening() {
+        if (!hasMicPermission()) {
+            setState(State.IDLE)
+            return
+        }
+        wake.keywordsPinyin = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+        wake.threshold = settings.wakeThreshold
+        wake.score = settings.wakeScore
+        val ok = wake.start(object : WakeWordEngine.Callback {
+            override fun onWake(keyword: String) = handleWake(keyword, useMock = false)
+
+            override fun onError(message: String) {
+                Log.w(TAG, "WAKE_ERROR $message")
+                main.post {
+                    wakeListening = false
+                    if (state == State.LOCAL_LISTENING) {
+                        setState(State.IDLE)
+                        onNotice?.invoke("语音唤醒不可用，点一下屏幕也能聊")
+                    }
+                }
+            }
+        })
+        if (ok) {
+            wakeListening = true
+            setState(State.LOCAL_LISTENING)
+            Log.i(TAG, "WAKE_LISTENING")
+        }
+    }
+
+    private fun stopWakeOnly() {
+        wakeListening = false
+        try {
+            wake.stop()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleWake(keyword: String, useMock: Boolean) {
+        main.post {
+            if (state != State.LOCAL_LISTENING && state != State.IDLE) return@post
+            settings = VoiceStore(appCtx).load()
+            if (settings.privacyMode) return@post
+            lastActivity = SystemClock.elapsedRealtime()
+            Log.i(TAG, "WAKE_HANDOFF keyword=$keyword mock=$useMock")
+            EventBus.emit(EventBus.Types.VOICE_WAKE_DETECTED, JSONObject().put("keyword", keyword))
+            setState(State.WAKE_DETECTED)
+            engine.setEmotion(Emotion.CURIOUS, 0.8f, 900)
+            wake.beginHandoff()
+            if (useMock) {
+                startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = true)
+            } else if (!settings.isConfigured()) {
+                stopWakeOnly()
+                setState(State.IDLE)
+                onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
+                startWakeListening()
+            } else {
+                startWith({ QwenOmniProvider() }, settings.model, fromWake = true)
+            }
+        }
+    }
+
+    /** Debug：模拟一次唤醒（不经过麦克风），用于自动化验证唤醒→会话→连续交流→待机全流程。 */
+    fun debugWakeMock(keyword: String = "小七小七"): Boolean {
+        if (state != State.LOCAL_LISTENING && state != State.IDLE) return false
+        wake.beginHandoff()
+        handleWake(keyword, useMock = true)
+        return true
+    }
+
+    // ---------------- 启动 / 停止 ----------------
+
     fun toggle(): Boolean =
-        if (state == State.IDLE) start() else { stop("user"); true }
+        if (isActive) { stop("user"); true } else start()
 
     fun start(): Boolean {
-        if (state != State.IDLE) return false
-        settings = VoiceStore(ctx).load()
+        if (isActive) return false
+        settings = VoiceStore(appCtx).load()
+        if (settings.privacyMode) {
+            onNotice?.invoke("隐私模式已开启，麦克风不可用")
+            return false
+        }
         if (!settings.isConfigured()) {
             onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
             return false
         }
-        return startWith({ QwenOmniProvider() }, settings.model)
+        stopWakeOnly()
+        return startWith({ QwenOmniProvider() }, settings.model, fromWake = false)
     }
 
     /** Debug 专用：本地 Mock 供应商跑完整链路，零付费回归（无 API Key 也可用）。 */
     fun startMock(): Boolean {
-        if (state != State.IDLE) return false
-        settings = VoiceStore(ctx).load()
-        return startWith({ MockRealtimeProvider() }, "mock-provider")
+        if (isActive) return false
+        settings = VoiceStore(appCtx).load()
+        stopWakeOnly()
+        return startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
     }
 
-    private fun startWith(factory: () -> RealtimeProvider, modelLabel: String): Boolean {
+    private fun startWith(factory: () -> RealtimeProvider, modelLabel: String, fromWake: Boolean): Boolean {
         providerFactory = factory
-        if (!audio.start()) {
-            onNotice?.invoke("麦克风初始化失败")
-            return false
+        this.fromWake = fromWake
+        closing = false
+        fatalAuthError = false
+        endRequested = false
+        wakeListening = false
+        if (!fromWake) {
+            if (!audio.start()) {
+                onNotice?.invoke("麦克风初始化失败")
+                setState(State.IDLE)
+                return false
+            }
+            audioStarted = true
+        } else {
+            audioStarted = false
         }
-        // 回声策略：系统没有 AEC 时自动退化为半双工，避免机器人自问自答
+        // 回声策略：系统没有 AEC 时自动退化为半双工，避免机器人自问自答（baseline 已验证配置）
         audio.halfDuplex = settings.halfDuplex || !audio.aecEnabled
-        Log.i(TAG, "ECHO halfDuplex=${audio.halfDuplex} aec=${audio.aecEnabled}")
+        Log.i(TAG, "ECHO halfDuplex=${audio.halfDuplex} aec=${audio.aecEnabled} profile=${settings.audioProfile}")
         audio.onInput = { buf, len ->
             val p = provider
             if (p != null) {
@@ -128,6 +321,7 @@ class VoiceSession(
             }
         }
 
+        conversationId = conversationManager.currentId()
         sessionId = store.startSession(modelLabel)
         connectStartedAt = SystemClock.elapsedRealtime()
         connectedAt = 0L
@@ -139,26 +333,38 @@ class VoiceSession(
         tokenOut = 0
         tokenTotal = 0
         tokenSeen = false
-        retried = false
-        closing = false
+        reconnectAttempt = 0
         assistantBuf = StringBuilder()
         lastActivity = connectStartedAt
+        tSpeechStopped = 0L
+        followUpStart = 0L
 
         setState(State.CONNECTING)
+        EventBus.emit(EventBus.Types.CONVERSATION_STARTED, JSONObject().put("conversation", conversationId).put("from_wake", fromWake))
         connect()
         main.removeCallbacks(idleCheck)
         main.postDelayed(idleCheck, 1000)
-        Log.i(TAG, "SESSION_START model=$modelLabel ws=${settings.webSocketUrl().substringBefore("?")}")
+        Log.i(TAG, "SESSION_START model=$modelLabel fromWake=$fromWake conv=$conversationId ws=${settings.webSocketUrl().substringBefore("?")}")
         return true
     }
 
     fun stop(reason: String = "user") {
         if (state == State.IDLE) return
+        if (state == State.LOCAL_LISTENING) {
+            stopWakeOnly()
+            setState(State.IDLE)
+            return
+        }
+        if (state == State.PRIVACY) return
         closing = true
         generation++
         main.removeCallbacks(idleCheck)
         main.removeCallbacks(levelTick)
+        main.removeCallbacks(followUpCheck)
+        main.removeCallbacks(pendingStop)
+        if (state != State.DISCONNECTING) setState(State.DISCONNECTING)
 
+        stopWakeOnly()
         audio.setUploading(false)
         audio.interruptPlayback()
         try {
@@ -166,40 +372,62 @@ class VoiceSession(
         } catch (_: Exception) {
         }
         provider = null
-        audio.stop()
+        if (audioStarted) {
+            audio.stop()
+            audioStarted = false
+        }
 
         val now = SystemClock.elapsedRealtime()
         val connectMs = if (connectedAt > 0L) now - connectedAt else 0L
+        val endedSession = sessionId
+        val endedConversation = conversationId
+        val endedTurns = turns
         store.endSession(
-            sessionId,
-            connectMs,
-            turns,
-            uplinkBytes / 32,   // 16kHz * 16bit = 32000 B/s
-            downlinkBytes / 48, // 24kHz * 16bit = 48000 B/s
-            tokenSummary(),
-            usageJson,
-            "UNKNOWN",          // 官方未在本阶段文档给出音频单价，费用不可可靠计算
-            reason,
+            endedSession, connectMs, endedTurns,
+            uplinkBytes / 32, downlinkBytes / 48,
+            tokenSummary(), usageJson, "UNKNOWN", reason,
         )
-        Log.i(TAG, "SESSION_STOP reason=$reason connectMs=$connectMs turns=$turns up=${uplinkBytes / 32}ms down=${downlinkBytes / 48}ms")
-        // 会话结束后把计数清零，避免调试查询读到上一次会话的残留数据
+        Log.i(TAG, "SESSION_STOP reason=$reason connectMs=$connectMs turns=$endedTurns up=${uplinkBytes / 32}ms down=${downlinkBytes / 48}ms")
+        EventBus.emit(EventBus.Types.CONVERSATION_ENDED, JSONObject().put("conversation", endedConversation).put("reason", reason).put("turns", endedTurns))
+        if (endedTurns > 0 && endedSession > 0) {
+            // 异步本地规则提取 + 摘要，不阻塞会话收尾
+            Thread({
+                memoryManager.onSessionEnd(endedConversation, endedSession)
+            }, "deskpet-memory").apply { isDaemon = true; start() }
+        }
         sessionId = -1L
         connectedAt = 0L
         uplinkBytes = 0
         downlinkBytes = 0
         turns = 0
-        setState(State.IDLE)
+        closing = false
+        fromWake = false
+
+        if (appForeground && !settings.privacyMode && settings.wakeEnabled) {
+            setState(State.IDLE)
+            startWakeListening()
+        } else if (settings.privacyMode) {
+            setState(State.PRIVACY)
+        } else {
+            setState(State.IDLE)
+        }
     }
 
-    /** 调试 / 自动化读取当前会话指标。 */
-    fun stateJson(): String =
-        """{"state":"${state.name}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns}"""
+    // ---------------- 调试 / 自动化 ----------------
 
-    /**
-     * Debug 专用：把本地 WAV / PCM 文件当作麦克风输入注入当前会话，
-     * 让自动化测试无需真人说话即可验证「采集→编码→上行→云端→播报」全链路。
-     * 仅支持 16bit PCM，其它格式返回 false。
-     */
+    fun stateJson(): String =
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId"}"""
+
+    fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
+        val tmp = WakeWordEngine(appCtx)
+        tmp.keywordsPinyin = keywordsPinyin
+        return try {
+            tmp.detectFile(path)
+        } finally {
+            tmp.release()
+        }
+    }
+
     fun injectAudioFile(path: String): Boolean {
         val p = provider ?: return false
         val file = java.io.File(path).let {
@@ -215,7 +443,6 @@ class VoiceSession(
         }
         Log.i(TAG, "INJECT_START ${file.name} bytes=${pcm.size} ms=${pcm.size / 32}")
         Thread({
-            // 注入期间暂停真实麦上传，避免两路 PCM 交织导致 VAD/识别被切断
             audio.setUploading(false)
             var off = 0
             while (off < pcm.size && !closing) {
@@ -231,7 +458,7 @@ class VoiceSession(
             }
             Log.i(TAG, "INJECT_DONE bytes=$off")
             main.postDelayed({
-                if (!closing && state == State.LISTENING) audio.setUploading(true)
+                if (!closing && (state == State.LISTENING || state == State.FOLLOW_UP)) audio.setUploading(true)
             }, 400)
         }, "deskpet-inject").apply { isDaemon = true; start() }
         return true
@@ -243,6 +470,16 @@ class VoiceSession(
         val p = providerFactory?.invoke() ?: return
         provider = p
         val g = ++generation
+        // 构建跨会话上下文（画像 / 长期记忆 / 摘要 / 上次对话），只追加到系统提示词，不改动用户原始人格
+        val ctxSuffix = try {
+            contextBuilder.buildForSession(conversationId, sessionId)
+        } catch (e: Exception) {
+            Log.w(TAG, "CTX_BUILD_FAIL ${e.javaClass.simpleName}")
+            ""
+        }
+        val effective = settings.copy(systemPrompt = settings.systemPrompt + ctxSuffix)
+        Log.i(TAG, "PROMPT_BUILD chars=${effective.systemPrompt.length} ctx=${ctxSuffix.length}")
+
         val listener = object : RealtimeProvider.Listener {
             private fun alive() = g == generation && !closing
 
@@ -255,9 +492,35 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    // 唤醒衔接：先停本地唤醒引擎（独占麦克风），取出唤醒后缓存的 PCM
+                    var pre: ByteArray = ByteArray(0)
+                    if (fromWake) {
+                        stopWakeOnly()
+                        pre = wake.drainPending()
+                        Log.i(TAG, "WAKE_PREBUFFER bytes=${pre.size} ms=${pre.size / 32}")
+                    }
+                    if (!audioStarted) {
+                        if (!audio.start()) {
+                            onNotice?.invoke("麦克风初始化失败")
+                            stop("audio_init_failed")
+                            return@post
+                        }
+                        audioStarted = true
+                        audio.halfDuplex = settings.halfDuplex || !audio.aecEnabled
+                    }
                     connectedAt = SystemClock.elapsedRealtime()
                     lastActivity = connectedAt
-                    retried = false
+                    reconnectAttempt = 0
+                    // 只补发「唤醒之后」的音频（最多 3 秒），唤醒前的环境声音永远不会上传
+                    if (pre.isNotEmpty()) {
+                        var off = 0
+                        while (off < pre.size) {
+                            val n = minOf(640, pre.size - off)
+                            p.sendAudio(pre.copyOfRange(off, off + n), n)
+                            uplinkBytes += n
+                            off += n
+                        }
+                    }
                     audio.setUploading(true)
                     setState(State.LISTENING)
                 }
@@ -268,17 +531,17 @@ class VoiceSession(
                 main.post {
                     if (!alive()) return@post
                     lastActivity = SystemClock.elapsedRealtime()
-                    // 用户打断：立刻停播并清空待播音频，同时取消服务端生成
+                    main.removeCallbacks(followUpCheck)
+                    endRequested = false
                     if (state == State.SPEAKING || audio.isPlaying) {
                         bargeRequestAt = SystemClock.elapsedRealtime()
                         audio.interruptPlayback()
-                        if (bargeRequestAt > 0) {
-                            latBarge.add(SystemClock.elapsedRealtime() - bargeRequestAt)
-                            Log.i(TAG, "TURN_BARGE stop_ms=${latBarge.last()}")
-                        }
+                        latBarge.add(SystemClock.elapsedRealtime() - bargeRequestAt)
+                        Log.i(TAG, "TURN_BARGE stop_ms=${latBarge.last()}")
                         p.cancelResponse()
                     }
                     setState(State.LISTENING)
+                    EventBus.emit(EventBus.Types.VOICE_SPEECH_STARTED)
                 }
             }
 
@@ -290,6 +553,7 @@ class VoiceSession(
                     tFirstAudio = 0L
                     tPlayStart = 0L
                     setState(State.THINKING)
+                    EventBus.emit(EventBus.Types.VOICE_SPEECH_ENDED)
                 }
             }
 
@@ -298,7 +562,14 @@ class VoiceSession(
                 main.post {
                     if (!alive()) return@post
                     lastActivity = SystemClock.elapsedRealtime()
-                    if (final) store.addMessage(sessionId, "user", text)
+                    if (final) {
+                        store.addMessage(sessionId, "user", text)
+                        EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))
+                        if (isEndPhrase(text)) {
+                            endRequested = true
+                            Log.i(TAG, "USER_END_PHRASE detected")
+                        }
+                    }
                 }
             }
 
@@ -315,7 +586,8 @@ class VoiceSession(
             override fun onAudio(pcm: ByteArray) {
                 if (!alive()) return
                 downlinkBytes += pcm.size
-                val now = SystemClock.elapsedRealtime()
+                lastActivity = SystemClock.elapsedRealtime()
+                val now = lastActivity
                 if (tFirstAudio == 0L) {
                     tFirstAudio = now
                     if (tSpeechStopped > 0) {
@@ -334,7 +606,7 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
-                    if (state == State.SPEAKING) setState(State.LISTENING)
+                    if (state == State.SPEAKING) setState(State.FOLLOW_UP)
                 }
             }
 
@@ -344,6 +616,7 @@ class VoiceSession(
                     if (!alive()) return@post
                     if (final) {
                         store.addMessage(sessionId, "assistant", text)
+                        EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "assistant"))
                         assistantBuf = StringBuilder()
                     } else {
                         assistantBuf.append(text)
@@ -362,19 +635,33 @@ class VoiceSession(
                         latTurn.add(lastActivity - tSpeechStopped)
                         Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
                     }
-                    if (state == State.SPEAKING) setState(State.LISTENING)
+                    // 进入连续交流窗口（期间无需再次唤醒）
+                    setState(State.FOLLOW_UP)
+                    followUpStart = SystemClock.elapsedRealtime()
+                    main.removeCallbacks(followUpCheck)
+                    main.postDelayed(followUpCheck, 1000)
+                    if (endRequested) {
+                        main.removeCallbacks(pendingStop)
+                        main.postDelayed(pendingStop, 1200)
+                    }
                 }
             }
 
             override fun onError(message: String) {
                 if (!alive()) return
                 Log.e(TAG, "SESSION_ERROR $message")
+                val auth = isAuthError(message)
+                if (auth) fatalAuthError = true
                 main.post {
                     if (!alive()) return@post
-                    onNotice?.invoke("出错了：$message")
-                    if (state == State.CONNECTING) {
-                        setState(State.ERROR)
-                        main.postDelayed({ if (!closing) stop("connect_error") }, 1200)
+                    if (auth) {
+                        onNotice?.invoke("API Key 无效或未授权")
+                        if (state == State.CONNECTING) {
+                            setState(State.ERROR)
+                            main.postDelayed({ if (!closing) stop("auth_error") }, 900)
+                        }
+                    } else {
+                        onNotice?.invoke("出错了：$message")
                     }
                 }
             }
@@ -386,22 +673,39 @@ class VoiceSession(
                     if (!alive()) return@post
                     audio.setUploading(false)
                     audio.interruptPlayback()
-                    if (!retried) {
-                        // 网络抖动：自动重连一次
-                        retried = true
+                    if (fatalAuthError) {
+                        setState(State.ERROR)
+                        main.postDelayed({ if (!closing) stop("auth_error") }, 700)
+                        return@post
+                    }
+                    if (reconnectAttempt < settings.reconnectMax.coerceIn(0, 6)) {
+                        reconnectAttempt++
+                        val delay = minOf(800L shl (reconnectAttempt - 1), 5000L)
+                        Log.i(TAG, "RECONNECT attempt=$reconnectAttempt delay_ms=$delay reason=$reason")
                         setState(State.CONNECTING)
                         main.postDelayed({
-                            if (!closing && state != State.IDLE) connect()
-                        }, 900)
+                            if (!closing && isActive) connect()
+                        }, delay)
                     } else {
                         onNotice?.invoke("连接断开了")
                         setState(State.ERROR)
-                        main.postDelayed({ if (!closing) stop("network_error") }, 1000)
+                        main.postDelayed({ if (!closing) stop("network_error") }, 900)
                     }
                 }
             }
         }
-        p.connect(listener, settings)
+        p.connect(listener, effective)
+    }
+
+    private fun isAuthError(message: String): Boolean {
+        val m = message.lowercase()
+        return m.contains("401") || m.contains("403") || m.contains("unauthorized") ||
+            m.contains("invalid_api_key") || m.contains("invalid api key") || m.contains("forbidden")
+    }
+
+    private fun isEndPhrase(text: String): Boolean {
+        val t = text.trim().trimEnd('。', '！', '!', '.', '~', '～')
+        return t in END_PHRASES
     }
 
     // ---------------- 眼睛联动 ----------------
@@ -410,25 +714,24 @@ class VoiceSession(
         if (state == s) return
         state = s
         main.removeCallbacks(levelTick)
-        // 视觉联动统一交给引擎的语音状态机（Phase 1.5），这里只切换状态
         when (s) {
-            State.IDLE -> {
+            State.SLEEPING, State.IDLE, State.LOCAL_LISTENING, State.PRIVACY, State.DISCONNECTING -> {
                 engine.setAttention(false)
                 engine.setVoiceLevel(0f)
                 engine.setVoiceState(VoiceVisualState.NONE)
-                Log.i(TAG, "STATE IDLE")
+                Log.i(TAG, "STATE ${s.name}")
             }
 
-            State.CONNECTING -> {
+            State.WAKE_DETECTED, State.CONNECTING -> {
                 engine.setAttention(true)
                 engine.setVoiceState(VoiceVisualState.CONNECTING)
-                Log.i(TAG, "STATE CONNECTING")
+                Log.i(TAG, "STATE ${s.name}")
             }
 
-            State.LISTENING -> {
+            State.LISTENING, State.FOLLOW_UP -> {
                 engine.setAttention(true)
                 engine.setVoiceState(VoiceVisualState.LISTENING)
-                Log.i(TAG, "STATE LISTENING")
+                Log.i(TAG, "STATE ${s.name}")
             }
 
             State.THINKING -> {
@@ -455,28 +758,39 @@ class VoiceSession(
 
     // ---------------- 用量统计 ----------------
 
-    /** 累加每轮 usage（服务端在 response.done 中返回的 Token 用量）。 */
     private fun addUsage(usage: String?) {
         if (usage.isNullOrBlank()) return
         usageJson = usage
         try {
-            val o = org.json.JSONObject(usage)
+            val o = JSONObject(usage)
             tokenSeen = true
-            tokenIn += o.optInt("input_tokens", 0)
-            tokenOut += o.optInt("output_tokens", 0)
-            tokenTotal += o.optInt("total_tokens", 0)
+            val tin = o.optInt("input_tokens", 0)
+            val tout = o.optInt("output_tokens", 0)
+            val ttot = o.optInt("total_tokens", 0)
+            tokenIn += tin
+            tokenOut += tout
+            tokenTotal += ttot
+            if (sessionId > 0) {
+                repos.usage.record(
+                    UsageRecord(
+                        sessionId = sessionId.toString(),
+                        conversationId = conversationId,
+                        model = if (settings.model.isBlank()) "unknown" else settings.model,
+                        inputTokens = tin, outputTokens = tout, totalTokens = ttot,
+                        costStatus = "UNKNOWN",
+                    )
+                )
+            }
         } catch (e: Exception) {
             Log.w(TAG, "USAGE_PARSE_FAIL")
         }
     }
 
-    /** 可读的 token 统计，取不到返回 UNKNOWN（不编造数字）。 */
     private fun tokenSummary(): String =
         if (!tokenSeen) "UNKNOWN" else """{"input":$tokenIn,"output":$tokenOut,"total":$tokenTotal}"""
 
-    /** Phase 2.1：延迟与用量统计。全部为 SystemClock 实测值，样本为 0 时输出 UNKNOWN。 */
     fun statsJson(): String {
-        val sb = StringBuilder(420)
+        val sb = StringBuilder(460)
         sb.append('{')
         sb.append("\"state\":\"").append(state.name).append('"')
         sb.append(",\"turns\":").append(turns)
@@ -489,6 +803,7 @@ class VoiceSession(
         sb.append(",\"turn\":").append(pct(latTurn))
         sb.append(",\"barge\":").append(pct(latBarge))
         sb.append(",\"tokens\":").append(tokenSummary())
+        sb.append(",\"reconnect_attempt\":").append(reconnectAttempt)
         sb.append('}')
         return sb.toString()
     }
@@ -502,5 +817,6 @@ class VoiceSession(
 
     companion object {
         const val TAG = "DeskPetVoice"
+        private val END_PHRASES = setOf("拜拜", "再见", "晚安", "不聊了", "结束聊天", "退下吧", "先这样", "没事了")
     }
 }

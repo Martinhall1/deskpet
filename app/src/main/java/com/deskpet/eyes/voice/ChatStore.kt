@@ -3,54 +3,39 @@ package com.deskpet.eyes.voice
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
+import com.deskpet.eyes.core.conversation.ConversationManager
+import com.deskpet.eyes.core.data.DeskPetDb
+import com.deskpet.eyes.core.device.DeviceIdentity
+import com.deskpet.eyes.core.domain.Ids
 
 /**
  * 本地聊天记录（SQLite）。只保存文字转录与用量，不保存任何录音。
  *
- * 转录在会话过程中是流式的，这里只在拿到最终结果时落库，
- * 因此不会像「每个 delta 存一条」那样重复记录。
+ * Phase 3 起底层统一走 [DeskPetDb]（v2 无损迁移），本类保留原有对外方法，
+ * 并在写入时补充 uuid / conversation_id / device_id 等同步字段。
  */
-class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1) {
+class ChatStore(ctx: Context) {
 
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """CREATE TABLE sessions(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                started_at INTEGER NOT NULL,
-                ended_at INTEGER,
-                model TEXT NOT NULL,
-                connect_ms INTEGER DEFAULT 0,
-                turns INTEGER DEFAULT 0,
-                uplink_ms INTEGER DEFAULT 0,
-                downlink_ms INTEGER DEFAULT 0,
-                tokens TEXT,
-                usage_json TEXT,
-                cost_status TEXT DEFAULT 'UNKNOWN',
-                end_reason TEXT
-            )"""
-        )
-        db.execSQL(
-            """CREATE TABLE messages(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id INTEGER NOT NULL,
-                ts INTEGER NOT NULL,
-                role TEXT NOT NULL,
-                text TEXT NOT NULL
-            )"""
-        )
-        db.execSQL("CREATE INDEX idx_messages_session ON messages(session_id, id)")
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    private val appCtx = ctx.applicationContext
+    private val helper = DeskPetDb.get(appCtx)
+    private val db: SQLiteDatabase get() = helper.writableDatabase
 
     fun startSession(model: String): Long = try {
-        val id = writableDatabase.insert("sessions", null, ContentValues().apply {
-            put("started_at", System.currentTimeMillis())
+        val convId = ConversationManager(appCtx).currentId()
+        val deviceId = DeviceIdentity.deviceId(appCtx)
+        val now = System.currentTimeMillis()
+        val id = db.insert("sessions", null, ContentValues().apply {
+            put("started_at", now)
             put("model", model)
+            put("uuid", Ids.newId())
+            put("conversation_id", convId)
+            put("device_id", deviceId)
+            put("updated_at", now)
+            put("version", 1)
+            put("schema_version", 2)
         })
-        Log.i(TAG, "DB_SESSION_START id=$id model=$model")
+        Log.i(TAG, "DB_SESSION_START id=$id model=$model conv=$convId")
         id
     } catch (e: Exception) {
         Log.e(TAG, "DB_SESSION_FAIL ${e.javaClass.simpleName}")
@@ -60,11 +45,18 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
     fun addMessage(sessionId: Long, role: String, text: String) {
         if (sessionId <= 0 || text.isBlank()) return
         try {
-            writableDatabase.insert("messages", null, ContentValues().apply {
+            val convId = ConversationManager(appCtx).currentId()
+            val now = System.currentTimeMillis()
+            db.insert("messages", null, ContentValues().apply {
                 put("session_id", sessionId)
-                put("ts", System.currentTimeMillis())
+                put("ts", now)
                 put("role", role)
                 put("text", text.trim())
+                put("uuid", Ids.newId())
+                put("conversation_id", convId)
+                put("updated_at", now)
+                put("version", 1)
+                put("schema_version", 2)
             })
             Log.i(TAG, "DB_MSG role=$role len=${text.length}")
         } catch (e: Exception) {
@@ -85,8 +77,9 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
     ) {
         if (sessionId <= 0) return
         try {
-            writableDatabase.update("sessions", ContentValues().apply {
-                put("ended_at", System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            db.update("sessions", ContentValues().apply {
+                put("ended_at", now)
                 put("connect_ms", connectMs)
                 put("turns", turns)
                 put("uplink_ms", uplinkMs)
@@ -95,6 +88,7 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
                 put("usage_json", usageJson)
                 put("cost_status", costStatus)
                 put("end_reason", endReason)
+                put("updated_at", now)
             }, "id=?", arrayOf(sessionId.toString()))
             Log.i(TAG, "DB_SESSION_END id=$sessionId turns=$turns up=${uplinkMs}ms down=${downlinkMs}ms tokens=$tokens cost=$costStatus reason=$endReason")
         } catch (e: Exception) {
@@ -104,7 +98,7 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
 
     /** 最近一次会话摘要（调试 / 自动化验证用）。 */
     fun lastSessionJson(): String = try {
-        readableDatabase.rawQuery(
+        db.rawQuery(
             "SELECT id, model, turns, uplink_ms, downlink_ms, tokens, cost_status, end_reason, " +
                 "(SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) FROM sessions s ORDER BY id DESC LIMIT 1",
             null,
@@ -119,8 +113,8 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
 
     /** 最近若干条消息（验收/调试用），每条 text 截断到 200 字。 */
     fun recentMessagesJson(limit: Int = 8): String = try {
-        readableDatabase.rawQuery(
-            "SELECT role, substr(text,1,200) FROM messages ORDER BY id DESC LIMIT ?",
+        db.rawQuery(
+            "SELECT role, substr(text,1,200) FROM messages WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString()),
         ).use { c ->
             val sb = StringBuilder("[")
@@ -144,7 +138,7 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
         var tout = 0
         var ttotal = 0
         var unknown = 0
-        readableDatabase.rawQuery(
+        db.rawQuery(
             "SELECT model, turns, uplink_ms, downlink_ms, tokens FROM sessions ORDER BY id DESC", null,
         ).use { c ->
             while (c.moveToNext()) {

@@ -1,0 +1,365 @@
+package com.deskpet.eyes.core.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
+import java.io.File
+
+/**
+ * 统一本地数据库（deskpet_chat.db）。
+ *
+ * v1（Phase 2）：sessions / messages。
+ * v2（Phase 3）：保留旧表与自增 id，为 sessions / messages 增加 uuid 等同步字段；
+ * 新增 devices / users / households / conversations / memories / memory_sources /
+ * user_profiles / conversation_summaries / events / tasks / reminders / tool_definitions /
+ * usage_records / sync_outbox / schema_migrations。
+ *
+ * 迁移原则：只增不删，先备份再迁移（deskpet_chat.db.v1.bak），任何一步失败都不删除旧表。
+ */
+class DeskPetDb private constructor(ctx: Context) :
+    SQLiteOpenHelper(ctx.applicationContext, DB_NAME, null, DB_VERSION) {
+
+    private val appCtx: Context = ctx.applicationContext
+
+    override fun onCreate(db: SQLiteDatabase) {
+        createV1(db)
+        migrateV1toV2(db, backup = false)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        Log.i(TAG, "DB_UPGRADE old=$oldVersion new=$newVersion")
+        if (oldVersion < 2) migrateV1toV2(db, backup = true)
+    }
+
+    private fun createV1(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS sessions(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                model TEXT NOT NULL,
+                connect_ms INTEGER DEFAULT 0,
+                turns INTEGER DEFAULT 0,
+                uplink_ms INTEGER DEFAULT 0,
+                downlink_ms INTEGER DEFAULT 0,
+                tokens TEXT,
+                usage_json TEXT,
+                cost_status TEXT DEFAULT 'UNKNOWN',
+                end_reason TEXT
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS messages(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                ts INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                text TEXT NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id)")
+    }
+
+    private fun migrateV1toV2(db: SQLiteDatabase, backup: Boolean) {
+        if (backup) backupBeforeMigration()
+        // 1) 旧表加同步/关联字段（幂等：已存在则跳过）
+        addColumn(db, "sessions", "uuid TEXT")
+        addColumn(db, "sessions", "conversation_id TEXT")
+        addColumn(db, "sessions", "device_id TEXT")
+        addColumn(db, "sessions", "updated_at INTEGER")
+        addColumn(db, "sessions", "version INTEGER DEFAULT 1")
+        addColumn(db, "sessions", "deleted_at INTEGER")
+        addColumn(db, "sessions", "schema_version INTEGER DEFAULT 1")
+        addColumn(db, "messages", "uuid TEXT")
+        addColumn(db, "messages", "conversation_id TEXT")
+        addColumn(db, "messages", "updated_at INTEGER")
+        addColumn(db, "messages", "version INTEGER DEFAULT 1")
+        addColumn(db, "messages", "deleted_at INTEGER")
+        addColumn(db, "messages", "schema_version INTEGER DEFAULT 1")
+
+        // 2) 为旧数据补 UUID（SQLite 内置 randomblob，逐行生成）
+        db.execSQL("UPDATE sessions SET uuid = lower(hex(randomblob(16))) WHERE uuid IS NULL OR uuid = ''")
+        db.execSQL("UPDATE messages SET uuid = lower(hex(randomblob(16))) WHERE uuid IS NULL OR uuid = ''")
+        db.execSQL("UPDATE sessions SET updated_at = started_at WHERE updated_at IS NULL")
+        db.execSQL("UPDATE messages SET updated_at = ts WHERE updated_at IS NULL")
+
+        // 3) v2 新表
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS devices(
+                id TEXT PRIMARY KEY,
+                role TEXT NOT NULL,
+                name TEXT NOT NULL,
+                capabilities TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS users(
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS households(
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS household_members(
+                id TEXT PRIMARY KEY,
+                household_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                member_role TEXT NOT NULL DEFAULT 'owner',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS assistant_profiles(
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL DEFAULT '小七',
+                persona TEXT NOT NULL DEFAULT '',
+                style_json TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS conversations(
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                assistant_id TEXT NOT NULL,
+                household_id TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memories(
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                assistant_id TEXT NOT NULL,
+                source_device_id TEXT NOT NULL DEFAULT '',
+                type TEXT NOT NULL,
+                content TEXT NOT NULL,
+                keywords TEXT NOT NULL DEFAULT '',
+                importance REAL NOT NULL DEFAULT 0.5,
+                confidence REAL NOT NULL DEFAULT 1.0,
+                confirmed INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                last_used_at INTEGER NOT NULL DEFAULT 0,
+                expires_at INTEGER,
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                visibility TEXT NOT NULL DEFAULT 'LOCAL_ONLY',
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_status ON memories(status, updated_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_sources(
+                id TEXT PRIMARY KEY,
+                memory_id TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                source_ref TEXT NOT NULL DEFAULT '',
+                excerpt TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memory_sources_memory ON memory_sources(memory_id)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS user_profiles(
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 1.0,
+                confirmed INTEGER NOT NULL DEFAULT 1,
+                source_memory_id TEXT,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_profiles_user_key ON user_profiles(user_id, key)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS conversation_summaries(
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                keywords TEXT NOT NULL DEFAULT '',
+                covered_until_message_id INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_conv ON conversation_summaries(conversation_id, updated_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS events(
+                id TEXT PRIMARY KEY,
+                event_type TEXT NOT NULL,
+                source_device_id TEXT NOT NULL DEFAULT '',
+                target_device_id TEXT NOT NULL DEFAULT '',
+                user_id TEXT NOT NULL DEFAULT '',
+                assistant_id TEXT NOT NULL DEFAULT '',
+                timestamp INTEGER NOT NULL,
+                payload TEXT NOT NULL DEFAULT '{}',
+                schema_version INTEGER NOT NULL DEFAULT 2,
+                correlation_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_events_type_time ON events(event_type, timestamp)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS tasks(
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open',
+                due_at INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS reminders(
+                id TEXT PRIMARY KEY,
+                task_id TEXT,
+                message TEXT NOT NULL,
+                trigger_at INTEGER NOT NULL,
+                repeat_rule TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                deleted_at INTEGER,
+                schema_version INTEGER NOT NULL DEFAULT 2
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS tool_definitions(
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                description TEXT NOT NULL,
+                params_schema TEXT NOT NULL DEFAULT '{}',
+                permission TEXT NOT NULL DEFAULT 'local',
+                timeout_ms INTEGER NOT NULL DEFAULT 3000,
+                confirm_policy TEXT NOT NULL DEFAULT 'none',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS usage_records(
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL DEFAULT '',
+                conversation_id TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT '',
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                total_tokens INTEGER NOT NULL DEFAULT 0,
+                cost_status TEXT NOT NULL DEFAULT 'UNKNOWN',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS sync_outbox(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                op TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '{}',
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                synced_at INTEGER
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS schema_migrations(
+                version INTEGER PRIMARY KEY,
+                applied_at INTEGER NOT NULL,
+                note TEXT NOT NULL DEFAULT ''
+            )"""
+        )
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (1, $now, 'v1 phase2 chat')")
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (2, $now, 'v2 phase3 memory/sync')")
+        Log.i(TAG, "DB_MIGRATED v2 backup=$backup")
+    }
+
+    private fun addColumn(db: SQLiteDatabase, table: String, colDef: String) {
+        try {
+            db.execSQL("ALTER TABLE $table ADD COLUMN $colDef")
+        } catch (e: Exception) {
+            // 列已存在：迁移幂等
+            Log.i(TAG, "DB_COLUMN_SKIP $table ${colDef.substringBefore(" ")}")
+        }
+    }
+
+    /** 迁移前备份原始数据库文件，失败也不阻断迁移（记录日志）。 */
+    private fun backupBeforeMigration() {
+        try {
+            val src = appCtx.getDatabasePath(DB_NAME)
+            if (!src.exists()) return
+            val dst = File(src.parentFile, "$DB_NAME.v1.bak")
+            if (!dst.exists()) {
+                src.copyTo(dst, overwrite = false)
+                Log.i(TAG, "DB_BACKUP ${dst.name} bytes=${dst.length()}")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "DB_BACKUP_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    companion object {
+        const val TAG = "DeskPetVoice"
+        const val DB_NAME = "deskpet_chat.db"
+        const val DB_VERSION = 2
+
+        @Volatile private var instance: DeskPetDb? = null
+
+        fun get(ctx: Context): DeskPetDb =
+            instance ?: synchronized(this) {
+                instance ?: DeskPetDb(ctx).also { instance = it }
+            }
+    }
+}

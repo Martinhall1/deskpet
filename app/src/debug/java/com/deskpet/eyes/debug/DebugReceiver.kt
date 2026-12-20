@@ -36,6 +36,31 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "db" -> """{"ok":true,"last":${ChatStore(context).lastSessionJson()}}"""
 
+            // Phase 3 架构自检：迁移 / Repository / 墓碑 / 事件去重 / 同步契约
+            cmd == "selftest" -> com.deskpet.eyes.core.CoreBootstrap.selfTest(context)
+
+            cmd == "events" -> """{"ok":true,"events":${com.deskpet.eyes.core.event.EventBus.recentJson(20)}}"""
+
+            cmd == "device" -> {
+                val info = com.deskpet.eyes.core.device.DeviceIdentity.ensureRegistered(context)
+                """{"ok":true,"device":{"id":"${info.id}","role":"${info.role.wire}","name":${org.json.JSONObject.quote(info.name)},"capabilities":${info.capabilitiesJson}}}"""
+            }
+
+            cmd == "conv new" -> {
+                val c = com.deskpet.eyes.core.conversation.ConversationManager(context).newConversation()
+                """{"ok":true,"conversation":"${c.id}"}"""
+            }
+
+            cmd == "conv" -> {
+                val cm = com.deskpet.eyes.core.conversation.ConversationManager(context)
+                """{"ok":true,"current":"${cm.currentId()}","count":${cm.listRecent(50).size}}"""
+            }
+
+            // ---- Phase 3 记忆 / 画像 / 导出调试入口 ----
+            cmd.startsWith("mem ") || cmd == "mem" -> memoryResult(context, cmd)
+
+            cmd.startsWith("wake ") -> wakeResult(context, cmd, voice)
+
             // 本地测试音：声学回环自测拾音电平时用（放一声，看 MIC_PEAK 是否跳动）
             cmd == "tone" -> """{"ok":${com.deskpet.eyes.voice.TonePlayer.play()}}"""
 
@@ -65,6 +90,7 @@ class DebugReceiver : BroadcastReceiver() {
     ): String {
         if (voice == null) return """{"ok":false,"error":"voice_not_ready"}"""
         return when {
+            cmd == "voice wake mock" -> """{"ok":${voice.debugWakeMock()},"session":${voice.stateJson()}}"""
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
             cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
@@ -105,6 +131,114 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             else -> """{"ok":false,"error":"unknown_voice_cmd"}"""
+        }
+    }
+
+    private fun memoryResult(context: Context, cmd: String): String {
+        val mm = com.deskpet.eyes.core.memory.MemoryManager(context)
+        val repos = com.deskpet.eyes.core.data.SqliteRepositories.get(context)
+        return when {
+            cmd == "mem" || cmd == "mem list" -> {
+                val arr = org.json.JSONArray()
+                for (m in repos.memories.listActive(limit = 50)) {
+                    arr.put(org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("content", m.content).put("importance", m.importance))
+                }
+                """{"ok":true,"memories":$arr}"""
+            }
+
+            cmd == "mem profile" -> {
+                val arr = org.json.JSONArray()
+                for (f in repos.profiles.all()) arr.put(org.json.JSONObject().put("key", f.key).put("value", f.value))
+                """{"ok":true,"profile":$arr}"""
+            }
+
+            cmd.startsWith("mem search ") -> {
+                val q = cmd.removePrefix("mem search ").trim()
+                val arr = org.json.JSONArray()
+                for (m in repos.memories.search(q, limit = 10)) {
+                    arr.put(org.json.JSONObject().put("id", m.id).put("content", m.content).put("importance", m.importance))
+                }
+                """{"ok":true,"query":${org.json.JSONObject.quote(q)},"hits":$arr}"""
+            }
+
+            cmd.startsWith("mem delete ") -> {
+                val id = cmd.removePrefix("mem delete ").trim()
+                """{"ok":${repos.memories.softDelete(id)},"id":"$id"}"""
+            }
+
+            cmd.startsWith("mem forget ") -> {
+                val q = cmd.removePrefix("mem forget ").trim()
+                val n = mm.forget(q)
+                """{"ok":true,"forgotten":$n}"""
+            }
+
+            cmd.startsWith("mem extract ") -> {
+                val text = cmd.removePrefix("mem extract ").trim()
+                """{"ok":true,"result":${mm.processUserMessage(text)}}"""
+            }
+
+            cmd == "mem export" -> {
+                val json = mm.exportJson()
+                val dir = java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "export").apply { mkdirs() }
+                val file = java.io.File(dir, "xiaoqi_export_${System.currentTimeMillis()}.json")
+                file.writeText(json.toString())
+                """{"ok":true,"path":"${file.absolutePath}","memories":${json.getJSONArray("memories").length()},"conversations":${json.getJSONArray("conversations").length()},"has_key":${json.toString().contains("sk-", true)}}"""
+            }
+
+            cmd == "mem summary" -> {
+                val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
+                val s = mm.generateSummary(conv)
+                """{"ok":true,"summary":${org.json.JSONObject.quote(s)}}"""
+            }
+
+            cmd.startsWith("mem mode ") -> {
+                val on = cmd.removePrefix("mem mode ").trim() != "off"
+                mm.setMemoryAllowed(on)
+                """{"ok":true,"memory_enabled":${mm.isMemoryAllowed()}}"""
+            }
+
+            cmd.startsWith("mem retention ") -> {
+                val days = cmd.removePrefix("mem retention ").trim().toIntOrNull() ?: 0
+                mm.setRetentionDays(days)
+                """{"ok":true,"retention_days":${mm.retentionDays()}}"""
+            }
+
+            else -> """{"ok":false,"error":"unknown_mem_cmd"}"""
+        }
+    }
+
+    private fun wakeResult(
+        context: Context,
+        cmd: String,
+        voice: com.deskpet.eyes.voice.VoiceSession?,
+    ): String {
+        return when {
+            cmd == "wake state" -> """{"ok":true,"session":${voice?.stateJson() ?: "null"}}"""
+            cmd == "wake on" || cmd == "wake off" || cmd == "wake privacy on" || cmd == "wake privacy off" -> {
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                when (cmd) {
+                    "wake on" -> { s.wakeEnabled = true; s.privacyMode = false }
+                    "wake off" -> s.wakeEnabled = false
+                    "wake privacy on" -> s.privacyMode = true
+                    "wake privacy off" -> s.privacyMode = false
+                }
+                store.save(s)
+                voice?.onSettingsChanged()
+                """{"ok":true,"wake_enabled":${s.wakeEnabled},"privacy":${s.privacyMode},"session":${voice?.stateJson() ?: "null"}}"""
+            }
+
+            cmd.startsWith("wake kws ") -> {
+                val parts = cmd.removePrefix("wake kws ").trim().split(Regex("\\s+"))
+                val path = parts.getOrNull(0) ?: ""
+                val testWords = parts.getOrNull(1) == "test"
+                val keywords = if (testWords) com.deskpet.eyes.platform.wakeword.WakeWordEngine.TEST_KEYWORDS_PINYIN
+                else com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+                val kw = voice?.kwsDetectFile(path, keywords) ?: ""
+                """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)},"test_words":$testWords}"""
+            }
+
+            else -> """{"ok":false,"error":"unknown_wake_cmd"}"""
         }
     }
 

@@ -1,0 +1,91 @@
+package com.deskpet.eyes.core.data
+
+import com.deskpet.eyes.core.domain.Conversation
+import com.deskpet.eyes.core.domain.ConversationSummary
+import com.deskpet.eyes.core.domain.DEFAULT_USER_ID
+import com.deskpet.eyes.core.domain.DeviceInfo
+import com.deskpet.eyes.core.domain.Memory
+import com.deskpet.eyes.core.domain.Message
+import com.deskpet.eyes.core.domain.PetEvent
+import com.deskpet.eyes.core.domain.ProfileFact
+import com.deskpet.eyes.core.domain.Reminder
+import com.deskpet.eyes.core.domain.TaskItem
+import com.deskpet.eyes.core.domain.ToolDefinition
+import com.deskpet.eyes.core.domain.UsageRecord
+
+/**
+ * Phase 3 Repository 接口。
+ *
+ * 当前实现均为本地 SQLite（[SqliteRepositories]）。
+ * 未来接 NAS 时可替换为 RemoteRepository / CachedRepository / SyncRepository，
+ * 调用方只依赖这些接口。
+ */
+interface MemoryRepository {
+    fun insert(m: Memory): Boolean
+    fun update(m: Memory): Boolean
+    fun get(id: String): Memory?
+    fun listActive(userId: String = DEFAULT_USER_ID, limit: Int = 200): List<Memory>
+    /** 本地关键词/子串相关性检索，已过滤删除、过期与未确认项。 */
+    fun search(query: String, userId: String = DEFAULT_USER_ID, limit: Int = 12): List<Memory>
+    /** 含墓碑记录，用于阻止「已删除记忆被旧消息重新提取复活」。 */
+    fun findByContent(content: String, userId: String = DEFAULT_USER_ID): Memory?
+    fun softDelete(id: String): Boolean
+    fun addSource(memoryId: String, sourceType: String, sourceRef: String, excerpt: String)
+    fun sources(memoryId: String): List<Pair<String, String>>
+    fun touchUsed(ids: List<String>)
+    fun statsJson(): String
+}
+
+interface ProfileRepository {
+    fun all(userId: String = DEFAULT_USER_ID): List<ProfileFact>
+    fun get(key: String, userId: String = DEFAULT_USER_ID): ProfileFact?
+    fun put(key: String, value: String, confidence: Float = 1f, sourceMemoryId: String? = null, userId: String = DEFAULT_USER_ID): ProfileFact
+    fun remove(key: String, userId: String = DEFAULT_USER_ID): Boolean
+}
+
+interface ConversationRepository {
+    fun currentId(): String
+    fun newConversation(): Conversation
+    fun touch(conversationId: String)
+    fun listRecent(limit: Int = 30): List<Conversation>
+    fun saveSummary(conversationId: String, summary: String, keywords: String, coveredUntilMessageId: Long): ConversationSummary
+    fun latestSummary(conversationId: String): ConversationSummary?
+}
+
+interface MessageRepository {
+    fun recent(limit: Int = 12, conversationId: String? = null): List<Message>
+    fun ofConversation(conversationId: String, limit: Int = 100): List<Message>
+    fun count(): Int
+}
+
+interface DeviceRepository {
+    fun list(): List<DeviceInfo>
+}
+
+interface EventRepository {
+    fun append(event: PetEvent)
+    fun recent(limit: Int = 50): List<PetEvent>
+    fun count(): Int
+}
+
+interface UsageRepository {
+    fun record(r: UsageRecord)
+    fun list(limit: Int = 100): List<UsageRecord>
+}
+
+interface TaskRepository {
+    fun insert(t: TaskItem): Boolean
+    fun listOpen(userId: String = DEFAULT_USER_ID): List<TaskItem>
+    fun complete(id: String): Boolean
+}
+
+interface ReminderRepository {
+    fun insert(r: Reminder): Boolean
+    fun listPending(now: Long): List<Reminder>
+    fun markDone(id: String): Boolean
+}
+
+interface ToolRepository {
+    fun upsert(t: ToolDefinition)
+    fun list(): List<ToolDefinition>
+}

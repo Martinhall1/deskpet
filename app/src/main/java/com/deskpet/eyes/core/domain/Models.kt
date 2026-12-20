@@ -1,0 +1,195 @@
+package com.deskpet.eyes.core.domain
+
+import java.util.UUID
+
+/**
+ * Phase 3 统一领域模型。
+ *
+ * 约定：
+ * - 所有主键为全局唯一 UUID 字符串（跨设备同步可用），旧表自增 id 保留用于兼容。
+ * - 所有时间字段为 UTC 毫秒（System.currentTimeMillis），展示时再按设备时区转换。
+ * - 所有可同步实体带 version / deleted_at / schema_version，删除采用软删除（墓碑）。
+ */
+object Ids {
+    fun newId(): String = UUID.randomUUID().toString()
+}
+
+enum class MemoryType {
+    BASIC_INFO, PREFERENCE, HABIT, INTEREST, RELATIONSHIP, PROJECT, EVENT, GOAL, EXPLICIT_MEMORY;
+
+    companion object {
+        fun from(raw: String?): MemoryType =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: EXPLICIT_MEMORY
+    }
+}
+
+enum class MemoryScope { LOCAL_ONLY, USER_SHARED, HOUSEHOLD_SHARED }
+
+enum class MemoryStatus { ACTIVE, ARCHIVED, DELETED }
+
+enum class DeviceRole {
+    DESKTOP_PET, MOBILE_APP, SMART_SPEAKER, DESKTOP_COMPUTER, WEB_CLIENT, ROBOT, IOT_DEVICE;
+
+    val wire: String get() = name.lowercase()
+}
+
+/** 长期记忆条目。content 只保存已确认事实，不保存模型猜测。 */
+data class Memory(
+    val id: String = Ids.newId(),
+    val userId: String = DEFAULT_USER_ID,
+    val assistantId: String = DEFAULT_ASSISTANT_ID,
+    val sourceDeviceId: String = "",
+    val type: MemoryType = MemoryType.EXPLICIT_MEMORY,
+    val content: String,
+    val keywords: String = "",
+    val importance: Float = 0.5f,
+    val confidence: Float = 1f,
+    val confirmed: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val lastUsedAt: Long = 0L,
+    val expiresAt: Long? = null,
+    val status: MemoryStatus = MemoryStatus.ACTIVE,
+    val visibility: MemoryScope = MemoryScope.LOCAL_ONLY,
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+    val schemaVersion: Int = SCHEMA_VERSION,
+)
+
+/** 用户画像事实（key -> value），由已确认记忆汇总而来。 */
+data class ProfileFact(
+    val id: String = Ids.newId(),
+    val userId: String = DEFAULT_USER_ID,
+    val key: String,
+    val value: String,
+    val confidence: Float = 1f,
+    val confirmed: Boolean = true,
+    val sourceMemoryId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+)
+
+data class Conversation(
+    val id: String = Ids.newId(),
+    val userId: String = DEFAULT_USER_ID,
+    val assistantId: String = DEFAULT_ASSISTANT_ID,
+    val householdId: String = DEFAULT_HOUSEHOLD_ID,
+    val title: String = "",
+    val status: String = "active",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+)
+
+/** 一次模型连接（旧 sessions 表的新模型视图）。 */
+data class ConversationSession(
+    val id: String = Ids.newId(),
+    val conversationId: String,
+    val deviceId: String,
+    val model: String,
+    val startedAt: Long = System.currentTimeMillis(),
+    val endedAt: Long? = null,
+)
+
+data class ConversationSummary(
+    val id: String = Ids.newId(),
+    val conversationId: String,
+    val summary: String,
+    val keywords: String = "",
+    val coveredUntilMessageId: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+)
+
+data class Message(
+    val id: String = Ids.newId(),
+    val conversationId: String,
+    val sessionId: Long = -1L,
+    val role: String,
+    val text: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+)
+
+/** 统一事件（低/中频业务事件，不承载原始音频、视频帧、动画帧）。 */
+data class PetEvent(
+    val eventId: String = Ids.newId(),
+    val eventType: String,
+    val sourceDeviceId: String = "",
+    val targetDeviceId: String = "",
+    val userId: String = DEFAULT_USER_ID,
+    val assistantId: String = DEFAULT_ASSISTANT_ID,
+    val timestamp: Long = System.currentTimeMillis(),
+    val payload: String = "{}",
+    val schemaVersion: Int = SCHEMA_VERSION,
+    val correlationId: String = "",
+)
+
+data class DeviceInfo(
+    val id: String,
+    val role: DeviceRole,
+    val name: String,
+    val capabilitiesJson: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+)
+
+data class TaskItem(
+    val id: String = Ids.newId(),
+    val userId: String = DEFAULT_USER_ID,
+    val title: String,
+    val detail: String = "",
+    val status: String = "open",
+    val dueAt: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+)
+
+data class Reminder(
+    val id: String = Ids.newId(),
+    val taskId: String? = null,
+    val message: String,
+    val triggerAt: Long,
+    val repeatRule: String = "",
+    val status: String = "pending",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val version: Int = 1,
+    val deletedAt: Long? = null,
+)
+
+data class ToolDefinition(
+    val id: String = Ids.newId(),
+    val name: String,
+    val description: String,
+    val paramsSchema: String = "{}",
+    val permission: String = "local",
+    val timeoutMs: Int = 3000,
+    val confirmPolicy: String = "none",
+    val enabled: Boolean = true,
+)
+
+data class UsageRecord(
+    val id: String = Ids.newId(),
+    val sessionId: String = "",
+    val conversationId: String = "",
+    val model: String = "",
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val totalTokens: Int = 0,
+    val costStatus: String = "UNKNOWN",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+const val SCHEMA_VERSION = 2
+const val DEFAULT_USER_ID = "local-user"
+const val DEFAULT_ASSISTANT_ID = "xiaoqi"
+const val DEFAULT_HOUSEHOLD_ID = "local-household"

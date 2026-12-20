@@ -51,6 +51,25 @@ data class VoiceSettings(
     var halfDuplex: Boolean = false,
     /** 音频调试日志 */
     var audioDebug: Boolean = false,
+    // ---- Phase 3 ----
+    /** 回答结束后保持连续交流的窗口秒数 */
+    var followUpSec: Int = 30,
+    /** 网络断线最大自动重连次数 */
+    var reconnectMax: Int = 3,
+    /** 本地离线语音唤醒开关 */
+    var wakeEnabled: Boolean = true,
+    /** KWS 阈值（越低越灵敏，误唤醒也越多） */
+    var wakeThreshold: Float = 0.25f,
+    /** KWS 关键词得分 */
+    var wakeScore: Float = 1.5f,
+    /** 隐私模式：完全关闭麦克风，本地唤醒与云端会话都不可用 */
+    var privacyMode: Boolean = false,
+    /** 音频实验配置名：baseline 为已验证半双工稳定配置 */
+    var audioProfile: String = "baseline",
+    /** 是否允许从对话中提取长期记忆（仅本地规则，不调用额外模型） */
+    var memoryEnabled: Boolean = true,
+    /** 聊天结束后自动生成会话摘要（本地规则） */
+    var summaryEnabled: Boolean = true,
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -158,6 +177,15 @@ class VoiceStore(private val ctx: Context) {
         idleTimeoutSec = prefs.getInt("idle_timeout", 60),
         halfDuplex = prefs.getBoolean("half_duplex", false),
         audioDebug = prefs.getBoolean("audio_debug", false),
+        followUpSec = prefs.getInt("follow_up", 30),
+        reconnectMax = prefs.getInt("reconnect_max", 3),
+        wakeEnabled = prefs.getBoolean("wake_enabled", true),
+        wakeThreshold = prefs.getFloat("wake_threshold", 0.25f),
+        wakeScore = prefs.getFloat("wake_score", 1.5f),
+        privacyMode = prefs.getBoolean("privacy_mode", false),
+        audioProfile = prefs.getString("audio_profile", "baseline") ?: "baseline",
+        memoryEnabled = prefs.getBoolean("memory_enabled", true),
+        summaryEnabled = prefs.getBoolean("summary_enabled", true),
     )
 
     fun save(s: VoiceSettings) {
@@ -170,6 +198,15 @@ class VoiceStore(private val ctx: Context) {
             .putInt("idle_timeout", s.idleTimeoutSec.coerceIn(10, 600))
             .putBoolean("half_duplex", s.halfDuplex)
             .putBoolean("audio_debug", s.audioDebug)
+            .putInt("follow_up", s.followUpSec.coerceIn(5, 180))
+            .putInt("reconnect_max", s.reconnectMax.coerceIn(0, 6))
+            .putBoolean("wake_enabled", s.wakeEnabled)
+            .putFloat("wake_threshold", s.wakeThreshold.coerceIn(0.05f, 0.95f))
+            .putFloat("wake_score", s.wakeScore.coerceIn(0.5f, 5f))
+            .putBoolean("privacy_mode", s.privacyMode)
+            .putString("audio_profile", s.audioProfile)
+            .putBoolean("memory_enabled", s.memoryEnabled)
+            .putBoolean("summary_enabled", s.summaryEnabled)
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())
     }

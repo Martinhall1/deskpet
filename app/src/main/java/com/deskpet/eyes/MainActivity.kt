@@ -33,6 +33,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Phase 3：统一初始化设备身份 / 默认实体 / 工具注册 / 事件总线（幂等）
+        com.deskpet.eyes.core.CoreBootstrap.init(this)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
@@ -108,6 +110,10 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
             return
         }
+        if (v.state == VoiceSession.State.PRIVACY) {
+            Toast.makeText(this, "隐私模式已开启，请到设置里关闭", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!v.start()) {
             // 未配置 API Key 等前置条件不满足：直接进设置，让用户就地填
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -116,12 +122,18 @@ class MainActivity : Activity() {
 
     /** 底部一行状态提示：让用户知道「它现在到底在干什么」。 */
     private fun stateHint(st: VoiceSession.State): String = when (st) {
-        VoiceSession.State.IDLE -> "点一下屏幕，跟我说句话吧"
+        VoiceSession.State.IDLE -> "点一下屏幕，或说「小七小七」"
+        VoiceSession.State.LOCAL_LISTENING -> "说「小七小七」或「你好小七」就能唤醒我"
+        VoiceSession.State.WAKE_DETECTED -> "我在呢"
         VoiceSession.State.CONNECTING -> "正在连接…"
         VoiceSession.State.LISTENING -> "我在听，你说话就行"
         VoiceSession.State.THINKING -> "我想想…"
         VoiceSession.State.SPEAKING -> "小七在说话"
+        VoiceSession.State.FOLLOW_UP -> "我还在听，继续说或者点一下结束"
+        VoiceSession.State.DISCONNECTING -> "先这样啦"
+        VoiceSession.State.PRIVACY -> "隐私模式：麦克风已关闭"
         VoiceSession.State.ERROR -> "连接出错了，点一下重试"
+        VoiceSession.State.SLEEPING -> "小七睡着了"
     }
 
     private fun hasMicPermission(): Boolean =
@@ -173,17 +185,19 @@ class MainActivity : Activity() {
         super.onResume()
         eyeView.onResume()
         hideSystemBars()
+        // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式
+        voice?.onForeground()
     }
 
     override fun onPause() {
         super.onPause()
-        // 离开前台立即结束会话：释放麦克风 / 扬声器 / 网络，避免后台偷偷上传音频
-        voice?.stop("app_background")
+        // 离开前台立即结束会话并关闭麦克风：释放麦克风 / 扬声器 / 网络，避免后台偷偷上传音频
+        voice?.onBackground()
         eyeView.onPause()
     }
 
     override fun onDestroy() {
-        voice?.stop("destroy")
+        voice?.release()
         voice = null
         EngineHolder.voice = null
         EngineHolder.engine = null

@@ -1,0 +1,368 @@
+package com.deskpet.eyes.core.memory
+
+import android.content.Context
+import android.util.Log
+import com.deskpet.eyes.core.data.SqliteRepositories
+import com.deskpet.eyes.core.domain.DEFAULT_USER_ID
+import com.deskpet.eyes.core.domain.Ids
+import com.deskpet.eyes.core.domain.Memory
+import com.deskpet.eyes.core.domain.MemoryScope
+import com.deskpet.eyes.core.domain.MemoryStatus
+import com.deskpet.eyes.core.domain.MemoryType
+import com.deskpet.eyes.core.device.DeviceIdentity
+import com.deskpet.eyes.core.event.EventBus
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 从用户话语中抽取出的候选记忆事实。 */
+data class ExtractedFact(
+    val type: MemoryType,
+    val content: String,
+    val keywords: String = "",
+    val importance: Float = 0.6f,
+    val profileKey: String? = null,
+    val profileValue: String? = null,
+)
+
+data class ExtractionResult(
+    val facts: List<ExtractedFact> = emptyList(),
+    val forgetQueries: List<String> = emptyList(),
+    val correction: Boolean = false,
+    val rejectedSensitive: Boolean = false,
+)
+
+/**
+ * 确定性本地规则抽取：覆盖「我叫… / 以后叫我… / 我喜欢… / 我不喜欢… /
+ * 我正在做… / 帮我记住… / 请忘掉… / 刚才说错了」等明确表达。
+ * 不调用任何外部模型，不产生费用。
+ */
+object MemoryRules {
+
+    private val NAME = Regex("^(?:我叫|我的名字是|我名字叫)\\s*([\\u4e00-\\u9fa5A-Za-z0-9·]{1,12})")
+    private val CALL_ME = Regex("(?:以后|今后)?叫我\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,12})")
+    private val DISLIKE = Regex("^我(?:不喜欢|讨厌|不太喜欢|不爱)\\s*(.+)")
+    private val LIKE = Regex("^我(?:很|最|特别|超|挺)?喜欢\\s*(.+)")
+    private val DOING = Regex("^我(?:正在|在)做\\s*(.+)")
+    private val REMEMBER = Regex("^(?:请|你)?(?:帮我)?(?:记住|记得)\\s*(.+)")
+    private val FORGET = Regex("^(?:请|你)?(?:帮我)?(?:忘掉|忘记|别记|不要记)\\s*(.+)")
+    private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
+    private val CORRECTION = Regex("(刚才|刚刚|我)说错了|记错了|说错了")
+
+    private val TAIL = Regex("[。.!！?？,，、\\s]+$")
+
+    fun extract(raw: String): ExtractionResult {
+        val text = raw.trim().replace(Regex("\\s+"), " ")
+        if (text.isEmpty()) return ExtractionResult()
+        if (CORRECTION.containsMatchIn(text) && text.length <= 12) return ExtractionResult(correction = true)
+        if (SENSITIVE.containsMatchIn(text)) return ExtractionResult(rejectedSensitive = true)
+
+        val facts = ArrayList<ExtractedFact>()
+        val forgets = ArrayList<String>()
+
+        FORGET.find(text)?.let { m ->
+            val q = clean(m.groupValues[1])
+            if (q.isNotEmpty()) forgets.add(q)
+        }
+        if (forgets.isNotEmpty()) return ExtractionResult(forgetQueries = forgets)
+
+        REMEMBER.find(text)?.let { m ->
+            val c = clean(m.groupValues[1])
+            if (c.length >= 2) facts.add(ExtractedFact(MemoryType.EXPLICIT_MEMORY, c, keywords = keywordsOf(c), importance = 0.85f))
+        }
+        if (facts.isEmpty()) {
+            NAME.find(text)?.let { m ->
+                val name = clean(m.groupValues[1])
+                if (name.length in 1..12) {
+                    facts.add(
+                        ExtractedFact(
+                            MemoryType.BASIC_INFO, "用户的名字是$name", keywords = "名字,姓名,$name",
+                            importance = 0.95f, profileKey = "姓名", profileValue = name,
+                        )
+                    )
+                }
+            }
+            CALL_ME.find(text)?.let { m ->
+                val call = clean(m.groupValues[1])
+                if (call.length in 1..12) {
+                    facts.add(
+                        ExtractedFact(
+                            MemoryType.BASIC_INFO, "用户希望被称呼为$call", keywords = "称呼,叫我,$call",
+                            importance = 0.95f, profileKey = "称呼", profileValue = call,
+                        )
+                    )
+                }
+            }
+            DISLIKE.find(text)?.let { m ->
+                val x = clean(m.groupValues[1])
+                if (x.length in 1..40) facts.add(ExtractedFact(MemoryType.PREFERENCE, "用户不喜欢$x", keywordsOf(x), 0.7f))
+            }
+            LIKE.find(text)?.let { m ->
+                val x = clean(m.groupValues[1])
+                if (x.length in 1..40) facts.add(ExtractedFact(MemoryType.PREFERENCE, "用户喜欢$x", keywordsOf(x), 0.7f))
+            }
+            DOING.find(text)?.let { m ->
+                val x = clean(m.groupValues[1])
+                if (x.length in 2..50) facts.add(ExtractedFact(MemoryType.PROJECT, "用户正在做$x", keywordsOf(x), 0.65f))
+            }
+        }
+        return ExtractionResult(facts = facts)
+    }
+
+    private fun clean(s: String): String = s.trim().replace(TAIL, "").take(60)
+
+    /** 轻量关键词：中文 2-gram + 连续字母数字词，最多 8 个。 */
+    fun keywordsOf(text: String): String {
+        val out = LinkedHashSet<String>()
+        val cjk = text.filter { it.code in 0x4E00..0x9FFF }
+        for (i in 0 until cjk.length - 1) out.add(cjk.substring(i, i + 2))
+        Regex("[A-Za-z0-9]{2,}").findAll(text).forEach { out.add(it.value.lowercase()) }
+        if (out.isEmpty()) out.add(text.take(8))
+        return out.take(8).joinToString(",")
+    }
+}
+
+/**
+ * 长期记忆管理器：抽取 → 去重/防复活 → 写入记忆与画像 → 来源追踪 → 事件 → 摘要。
+ * 所有外部模型抽取都通过 [MemoryExtractor] 接口预留，默认只使用本地规则。
+ */
+interface MemoryExtractor {
+    fun extract(text: String): ExtractionResult
+    val name: String
+}
+
+class RuleMemoryExtractor : MemoryExtractor {
+    override val name = "local_rules"
+    override fun extract(text: String): ExtractionResult = MemoryRules.extract(text)
+}
+
+/** 外部低成本文本模型抽取的配置占位（默认关闭；未经用户开启不会发送任何聊天内容）。 */
+data class ExternalExtractorConfig(
+    val enabled: Boolean = false,
+    val baseUrl: String = "",
+    val model: String = "",
+    val contextBudget: Int = 2000,
+    val minIntervalSec: Int = 60,
+)
+
+class MemoryManager(private val ctx: Context) {
+    private val appCtx = ctx.applicationContext
+    private val repos = SqliteRepositories.get(appCtx)
+    private val prefs = appCtx.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+    private val extractor: MemoryExtractor = RuleMemoryExtractor()
+
+    fun isMemoryAllowed(): Boolean = prefs.getBoolean("memory_enabled", true)
+
+    fun setMemoryAllowed(on: Boolean) {
+        prefs.edit().putBoolean("memory_enabled", on).apply()
+        Log.i(TAG, "MEMORY_MODE enabled=$on")
+    }
+
+    fun retentionDays(): Int = prefs.getInt("retention_days", 0)
+
+    fun setRetentionDays(days: Int) {
+        prefs.edit().putInt("retention_days", days.coerceIn(0, 3650)).apply()
+    }
+
+    /** 清理超过保留期的记忆（软删除，避免复活）。 */
+    fun applyRetention() {
+        val days = retentionDays()
+        if (days <= 0) return
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        try {
+            val ids = repos.memories.listActive(limit = 1000).filter { it.createdAt < cutoff }.map { it.id }
+            for (id in ids) repos.memories.softDelete(id)
+            if (ids.isNotEmpty()) Log.i(TAG, "MEMORY_RETENTION deleted=${ids.size} days=$days")
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 处理单条用户消息。返回动作摘要 JSON，便于日志与自动化断言。 */
+    fun processUserMessage(text: String, sourceRef: String = ""): JSONObject {
+        val result = JSONObject()
+        if (!isMemoryAllowed()) return result.put("skipped", "memory_disabled")
+        val ex = extractor.extract(text)
+        val actions = JSONArray()
+        if (ex.rejectedSensitive) {
+            Log.i(TAG, "MEMORY_REJECT sensitive")
+            return result.put("rejected", "sensitive")
+        }
+        if (ex.correction) {
+            val n = forgetLast()
+            actions.put(JSONObject().put("op", "correction").put("forgotten", n))
+        }
+        for (q in ex.forgetQueries) {
+            val n = forget(q)
+            actions.put(JSONObject().put("op", "forget").put("query", q).put("count", n))
+        }
+        for (f in ex.facts) {
+            actions.put(saveFact(f, sourceRef))
+        }
+        result.put("actions", actions)
+        if (actions.length() > 0) Log.i(TAG, "MEMORY_EXTRACT ${actions.toString().take(240)}")
+        return result
+    }
+
+    private fun saveFact(f: ExtractedFact, sourceRef: String): JSONObject {
+        val existing = repos.memories.findByContent(f.content)
+        if (existing != null) {
+            if (existing.status == MemoryStatus.DELETED || existing.deletedAt != null) {
+                // 已遗忘/删除的记忆不允许被重新提取复活
+                return JSONObject().put("op", "blocked_tombstone").put("content", f.content)
+            }
+            return JSONObject().put("op", "duplicate").put("id", existing.id)
+        }
+        val now = System.currentTimeMillis()
+        val deviceId = DeviceIdentity.deviceId(appCtx)
+        val m = Memory(
+            userId = DEFAULT_USER_ID,
+            assistantId = com.deskpet.eyes.core.domain.DEFAULT_ASSISTANT_ID,
+            sourceDeviceId = deviceId,
+            type = f.type,
+            content = f.content,
+            keywords = f.keywords,
+            importance = f.importance,
+            confidence = 1f,
+            confirmed = true,
+            createdAt = now,
+            updatedAt = now,
+            visibility = MemoryScope.LOCAL_ONLY,
+        )
+        val ok = repos.memories.insert(m)
+        if (!ok) return JSONObject().put("op", "insert_failed").put("content", f.content)
+        if (sourceRef.isNotEmpty()) repos.memories.addSource(m.id, "message", sourceRef, f.content)
+        prefs.edit().putString("last_memory_id", m.id).apply()
+        EventBus.emit(EventBus.Types.MEMORY_CREATED, JSONObject().put("id", m.id).put("type", m.type.name))
+        if (f.profileKey != null && f.profileValue != null) {
+            // 同一画像键的旧记忆归档，避免冲突
+            repos.profiles.all().filter { it.key == f.profileKey && it.sourceMemoryId != null && it.sourceMemoryId != m.id }
+                .forEach { old ->
+                    old.sourceMemoryId?.let { oldId ->
+                        repos.memories.get(oldId)?.takeIf { it.status == MemoryStatus.ACTIVE }?.let {
+                            repos.memories.update(it.copy(status = MemoryStatus.ARCHIVED, updatedAt = now, version = it.version + 1))
+                        }
+                    }
+                }
+            repos.profiles.put(f.profileKey, f.profileValue, 1f, m.id)
+        }
+        return JSONObject().put("op", "created").put("id", m.id).put("content", m.content)
+    }
+
+    fun forget(query: String): Int {
+        val hits = repos.memories.search(query, limit = 10)
+        var n = 0
+        for (m in hits) {
+            if (repos.memories.softDelete(m.id)) {
+                n++
+                EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", m.id))
+            }
+        }
+        return n
+    }
+
+    /** 「刚才说错了」：遗忘最近一条自动提取的记忆，并回滚它关联的画像。 */
+    fun forgetLast(): Int {
+        val id = prefs.getString("last_memory_id", null) ?: return 0
+        val m = repos.memories.get(id) ?: return 0
+        if (m.status != MemoryStatus.ACTIVE) return 0
+        val ok = repos.memories.softDelete(id)
+        if (ok) {
+            for (f in repos.profiles.all()) {
+                if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
+            }
+            prefs.edit().remove("last_memory_id").apply()
+            EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", id).put("reason", "correction"))
+        }
+        return if (ok) 1 else 0
+    }
+
+    fun updateMemory(id: String, newContent: String): Boolean {
+        val m = repos.memories.get(id) ?: return false
+        val updated = m.copy(content = newContent.trim(), keywords = MemoryRules.keywordsOf(newContent), updatedAt = System.currentTimeMillis(), version = m.version + 1)
+        val ok = repos.memories.update(updated)
+        if (ok) EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", id))
+        return ok
+    }
+
+    /**
+     * 会话结束后的异步批处理（由后台线程调用）：
+     * 1. 处理该会话中尚未提取过的用户消息（按 message uuid 记录，不重复处理）；
+     * 2. 生成/更新会话摘要，供下次会话上下文恢复。
+     */
+    fun onSessionEnd(conversationId: String, sessionId: Long) {
+        try {
+            if (!isMemoryAllowed()) return
+            val msgs = repos.messages.recent(200, conversationId).filter { it.sessionId == sessionId }
+            if (msgs.isEmpty()) return
+            if (msgs.any { it.text.contains("测试第") && it.role == "user" }) {
+                Log.i(TAG, "MEMORY_SKIP mock_or_test")
+                return
+            }
+            for (m in msgs) {
+                if (m.role != "user") continue
+                val ref = m.id
+                if (alreadyProcessed(ref)) continue
+                processUserMessage(m.text, ref)
+            }
+            if (msgs.size >= 2) generateSummary(conversationId)
+        } catch (e: Exception) {
+            Log.w(TAG, "MEMORY_SESSION_END_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun alreadyProcessed(ref: String): Boolean = try {
+        com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase.rawQuery(
+            "SELECT 1 FROM memory_sources WHERE source_ref=? LIMIT 1", arrayOf(ref),
+        ).use { it.moveToFirst() }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 本地规则摘要：取关键几轮对话拼接，控制长度，不调用模型。 */
+    fun generateSummary(conversationId: String): String {
+        val msgs = repos.messages.ofConversation(conversationId, 40)
+        if (msgs.isEmpty()) return ""
+        val users = msgs.filter { it.role == "user" }.takeLast(4).map { it.text.take(60) }
+        val lastAssistant = msgs.lastOrNull { it.role == "assistant" }?.text?.take(80) ?: ""
+        val summary = buildString {
+            append("用户提到：").append(users.joinToString("；"))
+            if (lastAssistant.isNotEmpty()) append("。助手回应：").append(lastAssistant)
+        }.take(300)
+        val kw = MemoryRules.keywordsOf(users.joinToString(" "))
+        repos.conversations.saveSummary(conversationId, summary, kw, msgs.size.toLong())
+        Log.i(TAG, "SUMMARY_SAVED conv=$conversationId len=${summary.length}")
+        return summary
+    }
+
+    /** 导出结构化 JSON（不含 API Key / 录音等敏感凭证）。 */
+    fun exportJson(): JSONObject {
+        val memories = JSONArray()
+        for (m in repos.memories.listActive(limit = 1000)) {
+            memories.put(JSONObject().apply {
+                put("id", m.id); put("type", m.type.name); put("content", m.content)
+                put("keywords", m.keywords); put("importance", m.importance)
+                put("visibility", m.visibility.name); put("created_at", m.createdAt); put("updated_at", m.updatedAt)
+            })
+        }
+        val profile = JSONArray()
+        for (f in repos.profiles.all()) profile.put(JSONObject().put("key", f.key).put("value", f.value).put("confidence", f.confidence))
+        val convs = JSONArray()
+        for (c in repos.conversations.listRecent(100)) {
+            val msgs = JSONArray()
+            for (m in repos.messages.ofConversation(c.id, 200)) {
+                msgs.put(JSONObject().put("role", m.role).put("text", m.text).put("ts", m.createdAt))
+            }
+            convs.put(JSONObject().put("id", c.id).put("created_at", c.createdAt).put("updated_at", c.updatedAt).put("messages", msgs))
+        }
+        return JSONObject()
+            .put("schema_version", 2)
+            .put("exported_at", System.currentTimeMillis())
+            .put("device_id", DeviceIdentity.deviceId(appCtx))
+            .put("memories", memories)
+            .put("profile", profile)
+            .put("conversations", convs)
+    }
+
+    companion object {
+        private const val TAG = "DeskPetVoice"
+    }
+}

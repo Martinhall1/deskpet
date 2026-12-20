@@ -149,8 +149,9 @@ def main():
     sp.add_argument("--x", type=float, required=True)
     sp.add_argument("--y", type=float, required=True)
 
-    sp = sub.add_parser("voice", help="语音会话：start/stop/mock/state（mock 为本地零付费回归）")
-    sp.add_argument("action", nargs="?", choices=["start", "stop", "mock", "state"], default="state")
+    sp = sub.add_parser("voice", help="语音会话：start/stop/mock/state/desktop on|off（mock 为本地零付费回归）")
+    sp.add_argument("action", nargs="*", default=["state"],
+                    help="start / stop / mock / state / desktop on|off / desktop state / desktop feed <path> / desktop trigger")
 
     sp = sub.add_parser("inject", help="把本地 WAV/PCM 当作麦克风输入注入当前会话（Debug）")
     sp.add_argument("file", help="本地 WAV（16bit）或 16k 单声道裸 PCM")
@@ -213,7 +214,7 @@ def main():
     elif args.cmd == "tap":
         command = f"tap {args.x:.0f} {args.y:.0f}"
     elif args.cmd == "voice":
-        command = f"voice {args.action}"
+        command = "voice " + " ".join(args.action or ["state"])
     elif args.cmd == "inject":
         command = "voice inject deskpet_inject.wav"
     elif args.cmd == "db":

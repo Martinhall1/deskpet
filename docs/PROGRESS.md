@@ -1,8 +1,41 @@
 # 项目进度
 
-更新时间：2026-12-20（Phase 3.10：Bug 修复/摄像头状态机/动态帧率/全双工声学探针/记忆与 FC 验证/功耗 A–G/30 分钟稳定性 已真机执行；真人集中项待测）
+更新时间：2026-12-20（Phase 4.0：DESKTOP 无唤醒词模式已实现，WSA 逻辑/状态机 PASS，真机真人验证待做）
 
-## 当前阶段：Phase 3.10 真机问题修复、参数标定及长期稳定性优化（自动化完成，真人集中清单待执行）
+## 当前阶段：Phase 4.0 无唤醒词持续对话（DESKTOP 模式）
+
+### 本轮已完成（WSA 实测）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| 轻量本地 VAD（20ms 帧能量 + 自适应噪声底 + 4 帧确认 + 开口前 800ms 预录） | PASS（离线喂音） | `voice desktop feed ask1.wav`：first_trigger_ms=220、est_onset_ms=140、peak=22308、triggers=6；`ask3.wav`：200/120/29580；纯静音 `silence2s.wav`：triggers=0（无假触发） |
+| 开口即连接（含预录首包补发，首句不丢字） | PASS（Mock） | `voice desktop trigger` → `CONNECTING` → `FOLLOW_UP`（turns=2，uplink 5200ms），日志 `DESKTOP_SPEECH_ON` + `PREBUFFER` |
+| 静默后自动恢复监听 | PASS | `voice stop` 后 3s：`state=LOCAL_LISTENING`、`desktop_listening=true`，日志 `DESKTOP_MIC_START` |
+| 保留原有唤醒模式、可随时切换 | PASS | `voice desktop off` → `wake_listening=true`、`desktop_listening=false`；`voice desktop on` 反向 |
+| 隐私模式优先级 | PASS | `wake privacy on` → `state=PRIVACY`、`desktop_listening=false`；`off` → 恢复 `LOCAL_LISTENING` + 监听 |
+| 常驻监听无假触发（WSA 虚拟麦克风近静音） | PASS | 8.1s / 405 帧、peak=8、triggers=0 |
+| 设置页开关 + VAD 门限 + 底部状态文案 | PASS（静态） | SettingsActivity 新增「无唤醒词模式」开关与门限输入；IDLE/LOCAL_LISTENING 文案改为「直接说话就行，我在听」 |
+| 真机麦克风灵敏度与误触发标定、首轮真实云端延迟 | NOT TESTED | 需 vivo 真机（WSA 无真实拾音） |
+
+### 本轮新增/修改代码
+- 新增 `voice/DesktopListener.kt`：本地 VAD（VOICE_RECOGNITION 音源、峰值+RMS 双门限、噪声底自适应、800ms 环形预录、统计 JSON、离线 `detectOffline`）
+- `voice/VoiceSession.kt`：DESKTOP 监听生命周期（start/stop/退避重试）、开口接管会话、`pendingPreroll` 首包补发、会话结束自动恢复监听、隐私/后台/设置变更联动、`desktopModeActive/statsJson/detectFile/applyParams/debugTrigger`
+- `voice/VoiceSettings.kt`：`desktopMode / desktopVadThreshold / desktopPrerollMs` 持久化
+- `SettingsActivity`：无唤醒词开关 + 开口门限；`MainActivity`：桌面模式状态文案
+- `debug/DebugReceiver.kt`：`voice desktop on|off|vad <x>|state|feed <path>|trigger`；`tools/eyes.py`：`voice` 支持多词子命令
+- 默认值：门限 0.10（≈3276 峰值）、预录 800ms、确认 4 帧（本地检测延迟 ≈80ms）
+
+### 已知限制
+1. 真机拾音灵敏度、误触发率、真实云端首轮延迟（目标热会话 ~1s / 冷会话 ~2s）尚未真机验证。
+2. 会话建立（约 1.4s）期间本地不再采集，靠 800ms 预录覆盖；若用户语速很快可能仍漏掉尾音，后续可评估「连接期间继续缓冲」。
+3. 云端会话未做「热连接池」，每次开口都重新握手，冷启动延迟偏高，属 P4.1 优化项。
+
+### 下一步
+1. vivo 真机部署后做真人验证：近距离/2m 各 5 次开口唤醒成功率、误触发（键盘/音乐）、首轮延迟、静默自动恢复。
+2. 按实测结果调 `desktop_vad_threshold`（命令 `voice desktop vad 0.08` 等）。
+3. 进入 P4.1：打断延迟与热会话（连接预热/复用）。
+
+## 历史阶段：Phase 3.10 真机问题修复、参数标定及长期稳定性优化（自动化完成，真人集中清单待执行）
 
 ### 本轮已完成（vivo 真机，v1.1 / versionCode 2）
 

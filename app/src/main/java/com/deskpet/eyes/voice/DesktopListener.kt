@@ -1,0 +1,338 @@
+package com.deskpet.eyes.voice
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.SystemClock
+import android.util.Log
+import org.json.JSONObject
+import kotlin.math.sqrt
+
+/**
+ * P4.0 无唤醒词持续对话：轻量本地 VAD。
+ *
+ * 只判断「用户开口了」，不做 ASR、不连网络、不产生费用：
+ * - 20ms 一帧计算峰值 / RMS，连续 [onsetFrames] 帧超过门限才算开口（抗键盘敲击、短促噪声）；
+ * - 噪声底自适应（安静时更灵敏，嘈杂时自动抬高门限，减少误触发）；
+ * - 保留开口前 [prerollMs] 的音频（环形缓冲），开场即回传，首句不丢字；
+ * - 独占麦克风：与 KWS 唤醒引擎互斥，同一时刻只允许一个采集者。
+ *
+ * 时序目标：本地开口检测 < 150ms（默认 4 帧确认 ≈ 80ms）。
+ */
+class DesktopListener(private val ctx: Context) {
+
+    /** 开口回调（在采集线程触发，禁止阻塞；参数为「含开头预录」的 16k PCM16）。 */
+    fun interface OnSpeech {
+        fun onSpeech(preroll: ByteArray, triggerPeak: Int, latencyMs: Int)
+    }
+
+    companion object {
+        private const val TAG = "DeskPetVoice"
+        const val SAMPLE_RATE = 16000
+        const val FRAME_MS = 20
+        private const val FRAME_BYTES = SAMPLE_RATE * 2 * FRAME_MS / 1000 // 640
+        private const val ONSET_FRAMES = 4 // 80ms 确认，兼顾灵敏与抗噪
+        private const val NOISE_RATIO = 3.0
+        private const val WARMUP_MS = 300L
+    }
+
+    /** 触发门限（占满量程比例，0.02~0.6；越大越抗噪越不灵敏）。 */
+    @Volatile var threshold: Float = 0.10f
+    /** 开口前预录时长（毫秒）。 */
+    @Volatile var prerollMs: Int = 800
+
+    @Volatile private var running = false
+    @Volatile private var lastPeak = 0
+        private set
+    @Volatile private var noiseFloor = 0.0
+        private set
+    @Volatile private var peakMax = 0
+        private set
+    @Volatile private var frames = 0L
+        private set
+    @Volatile private var triggers = 0
+        private set
+    @Volatile private var lastLatencyMs = -1
+        private set
+    @Volatile private var lastTriggerAt = 0L
+        private set
+    @Volatile private var lastError = ""
+        private set
+
+    private var record: AudioRecord? = null
+    private var thread: Thread? = null
+    private val ring = ArrayDeque<ByteArray>()
+    private var speechRun = 0
+    private var startedAt = 0L
+    private var cooldownUntil = 0L
+
+    fun isRunning(): Boolean = running
+
+    // ---------------- 采集 ----------------
+
+    fun start(onSpeech: OnSpeech): Boolean {
+        if (running) return true
+        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            lastError = "no_permission"
+            return false
+        }
+        val minBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        val rec = try {
+            // VOICE_RECOGNITION：真机实测 VOICE_COMMUNICATION 会被系统大幅压低电平，VAD 检测不到人声
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, FRAME_BYTES * 10),
+            )
+        } catch (e: Exception) {
+            lastError = "create_" + e.javaClass.simpleName
+            Log.w(TAG, "DESKTOP_MIC_CREATE_FAIL ${e.javaClass.simpleName}")
+            null
+        }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            lastError = "init_state"
+            try {
+                rec?.release()
+            } catch (_: Exception) {
+            }
+            Log.w(TAG, "DESKTOP_MIC_INIT_FAIL")
+            return false
+        }
+        record = rec
+        resetStats()
+        running = true
+        startedAt = SystemClock.elapsedRealtime()
+        cooldownUntil = startedAt + WARMUP_MS
+        thread = Thread({
+            try {
+                rec.startRecording()
+            } catch (e: Exception) {
+                lastError = "start_" + e.javaClass.simpleName
+                Log.e(TAG, "DESKTOP_MIC_START_FAIL ${e.javaClass.simpleName}")
+                running = false
+                return@Thread
+            }
+            Log.i(TAG, "DESKTOP_MIC_START threshold=${threshold} preroll_ms=${prerollMs}")
+            val buf = ByteArray(FRAME_BYTES)
+            while (running) {
+                val n = try {
+                    rec.read(buf, 0, FRAME_BYTES)
+                } catch (e: Exception) {
+                    -1
+                }
+                if (n <= 0) continue
+                val frame = buf.copyOf(n)
+                pushRing(frame)
+                val peak = peakOf(frame, n)
+                val rms = rmsOf(frame, n)
+                lastPeak = peak
+                if (peak > peakMax) peakMax = peak
+                frames++
+                val now = SystemClock.elapsedRealtime()
+                if (now < cooldownUntil) continue
+                if (!evaluate(peak, rms)) continue
+                // 开口：先冷却，避免同一句话重复触发；上游通常随即 stop() 接管麦克风
+                cooldownUntil = now + 600
+                triggers++
+                val pre = drainRing()
+                // 估算延迟：确认帧数 × 帧长（不含系统采集缓冲）
+                val latency = ONSET_FRAMES * FRAME_MS
+                lastLatencyMs = latency
+                lastTriggerAt = now
+                Log.i(
+                    TAG,
+                    "DESKTOP_SPEECH_ON peak=$peak noise=${noiseFloor.toInt()} preroll_ms=${pre.size / 32} latency_ms=$latency",
+                )
+                try {
+                    onSpeech.onSpeech(pre, peak, latency)
+                } catch (e: Exception) {
+                    Log.w(TAG, "DESKTOP_CALLBACK_FAIL ${e.javaClass.simpleName}")
+                }
+            }
+            try {
+                rec.stop()
+            } catch (_: Exception) {
+            }
+        }, "deskpet-desktop-vad").apply { isDaemon = true; start() }
+        return true
+    }
+
+    fun stop() {
+        if (!running) {
+            releaseRecord()
+            return
+        }
+        running = false
+        try {
+            thread?.join(400)
+        } catch (_: InterruptedException) {
+        }
+        thread = null
+        releaseRecord()
+        ring.clear()
+        Log.i(TAG, "DESKTOP_MIC_STOP triggers=$triggers frames=$frames")
+    }
+
+    private fun releaseRecord() {
+        try {
+            record?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            record?.release()
+        } catch (_: Exception) {
+        }
+        record = null
+    }
+
+    // ---------------- 检测逻辑 ----------------
+
+    private fun pushRing(frame: ByteArray) {
+        ring.addLast(frame)
+        val maxFrames = (prerollMs.coerceIn(200, 3000) / FRAME_MS).coerceAtLeast(1)
+        while (ring.size > maxFrames) ring.removeFirst()
+    }
+
+    private fun drainRing(): ByteArray {
+        var size = 0
+        for (f in ring) size += f.size
+        val out = ByteArray(size)
+        var off = 0
+        for (f in ring) {
+            System.arraycopy(f, 0, out, off, f.size)
+            off += f.size
+        }
+        ring.clear()
+        return out
+    }
+
+    /** 单帧判决：返回 true 表示确认开口。 */
+    private fun evaluate(peak: Int, rms: Double): Boolean {
+        if (noiseFloor <= 0.0) noiseFloor = maxOf(peak.toDouble(), 60.0)
+        val absPeakThr = (threshold.coerceIn(0.02f, 0.6f) * 32767f).toDouble()
+        val peakThr = maxOf(absPeakThr, noiseFloor * NOISE_RATIO)
+        val speech = peak > peakThr && rms > absPeakThr * 0.22
+        if (!speech) {
+            // 噪声底：升高慢、回落快，避免把一段说话学成噪声
+            noiseFloor = if (peak > noiseFloor) noiseFloor * 0.98 + peak * 0.02
+            else noiseFloor * 0.90 + peak * 0.10
+            if (noiseFloor < 40.0) noiseFloor = 40.0
+            speechRun = 0
+            return false
+        }
+        speechRun++
+        if (speechRun >= ONSET_FRAMES) {
+            speechRun = 0
+            return true
+        }
+        return false
+    }
+
+    fun resetStats() {
+        frames = 0
+        triggers = 0
+        peakMax = 0
+        lastPeak = 0
+        lastLatencyMs = -1
+        lastTriggerAt = 0
+        noiseFloor = 0.0
+        speechRun = 0
+        ring.clear()
+    }
+
+    fun statsJson(): String {
+        val o = JSONObject()
+            .put("running", running)
+            .put("threshold", threshold)
+            .put("preroll_ms", prerollMs)
+            .put("frames", frames)
+            .put("frames_ms", frames * FRAME_MS)
+            .put("triggers", triggers)
+            .put("peak_now", lastPeak)
+            .put("peak_max", peakMax)
+            .put("noise", noiseFloor.toInt())
+            .put("threshold_now", maxOf(threshold * 32767f, (noiseFloor * NOISE_RATIO).toFloat()).toInt())
+            .put("last_latency_ms", lastLatencyMs)
+            .put("last_trigger_ago_ms", if (lastTriggerAt > 0) SystemClock.elapsedRealtime() - lastTriggerAt else -1)
+        if (lastError.isNotEmpty()) o.put("error", lastError)
+        return o.toString()
+    }
+
+    /**
+     * 离线检测：把已有 PCM 按 20ms 帧喂进同一套判决逻辑，用于无麦克风环境（WSA）验证 VAD。
+     * 返回触发次数、首次开口位置与预录长度，不建立任何云端连接。
+     */
+    fun detectOffline(pcm: ByteArray): String {
+        resetStats()
+        var firstTriggerFrame = -1L
+        var preBytes = 0
+        var off = 0
+        while (off < pcm.size) {
+            val n = minOf(FRAME_BYTES, pcm.size - off)
+            val frame = pcm.copyOfRange(off, off + n)
+            pushRing(frame)
+            val peak = peakOf(frame, n)
+            val rms = rmsOf(frame, n)
+            lastPeak = peak
+            if (peak > peakMax) peakMax = peak
+            frames++
+            if (evaluate(peak, rms)) {
+                triggers++
+                if (firstTriggerFrame < 0) {
+                    firstTriggerFrame = (off / 32).toLong()
+                    preBytes = drainRing().size
+                } else {
+                    ring.clear()
+                }
+            }
+            off += n
+        }
+        val firstMs = if (firstTriggerFrame < 0) -1L else firstTriggerFrame
+        val onsetMs = if (firstMs < 0) -1L else (firstMs - ONSET_FRAMES * FRAME_MS).coerceAtLeast(0)
+        return JSONObject()
+            .put("ok", true)
+            .put("input_ms", pcm.size / 32)
+            .put("frames", frames)
+            .put("triggers", triggers)
+            .put("first_trigger_ms", firstMs)
+            .put("est_onset_ms", onsetMs)
+            .put("preroll_ms", preBytes / 32)
+            .put("peak", peakMax)
+            .put("noise", noiseFloor.toInt())
+            .put("threshold", threshold)
+            .toString()
+    }
+
+    private fun peakOf(b: ByteArray, len: Int): Int {
+        var peak = 0
+        var i = 0
+        while (i + 1 < len) {
+            val s = ((b[i].toInt() and 0xFF) or (b[i + 1].toInt() shl 8)).toShort().toInt()
+            val a = if (s < 0) -s else s
+            if (a > peak) peak = a
+            i += 2
+        }
+        return peak
+    }
+
+    private fun rmsOf(b: ByteArray, len: Int): Double {
+        var sum = 0.0
+        var i = 0
+        var count = 0
+        while (i + 1 < len) {
+            val s = ((b[i].toInt() and 0xFF) or (b[i + 1].toInt() shl 8)).toShort().toInt()
+            sum += s.toDouble() * s
+            count++
+            i += 2
+        }
+        if (count == 0) return 0.0
+        return sqrt(sum / count)
+    }
+}

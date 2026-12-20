@@ -32,11 +32,12 @@
 |---|---|---|
 | 集中式唤醒测试模式 | PASS | `wake test start/stats/stop/reset`：连续统计命中次数、分布、延迟、原始峰值、增益、削波比例，命中不进入云端会话（零费用） |
 | 模型推理正确性 | PASS（合成音频） | WSA：TTS「小七小七」「你好小七」均命中；真机模型加载正常 |
-| 真人 30cm/1m/2m/3m 唤醒率 | NOT TESTED | 需真人配合，命令见 `REAL_DEVICE_TEST_FLOW.md` |
-| 误唤醒、不同噪声环境 | NOT TESTED | 同上 |
-| 唤醒后首句完整性 | MOCK PASS | WSA Mock：`WAKE_PREBUFFER bytes=44800 ms=1400` 补发唤醒后缓存；真机真人需验证 |
-| 唤醒延迟（声学起点→命中） | MOCK PASS（统计已就绪） | `hit_latency_ms` 字段已采集；真机数据待真人说话 |
-| 麦克风电平/增益/削波诊断 | PASS | `wake test stats`：`raw_peak_avg/max`、`gain_avg`、`clip_pct`（真机静音环境 raw_peak_max≈24，说明无输入时增益不放大底噪） |
+| 真人唤醒（室内，阈值 0.25 / 得分 1.5） | PASS（部分距离） | 2026-12-20 17:30 实测 125.6s：命中 13 次（你好小七 8、小七小七 5），延迟 avg 330ms / p50 332ms / max 538ms，raw_peak_avg 956 / max 13507，gain_avg 1.76，削波 0.00%；数据见 `artifacts/phase39/wake_session_20261220_173220.json`。各距离命中率未逐轮记录，30cm~1m 稳定，2m/3m 待补测 |
+| 误唤醒、不同噪声环境 | NOT TESTED | 未做长时间静默/噪声误触发统计 |
+| 唤醒后首句完整性 | NOT TESTED（真机真人） | WSA Mock：`WAKE_PREBUFFER bytes=44800 ms=1400` 补发唤醒后缓存；真机待真人会话验证 |
+| 唤醒延迟（声学起点→命中） | PASS | 真机 13 次命中：avg 330ms、p50 332ms、min 29ms、max 538ms（`WAKE_TEST_HIT` 日志） |
+| 麦克风电平/增益/削波诊断 | PASS | 真人说话 raw_peak_max=13507（≈-8dBFS）、削波 0.00%、增益平均 1.76x；静音环境 raw_peak_max≈24，无输入时不放大底噪 |
+| 测试模式停止后返回统计 | FAIL（已定位） | `wake test stop` 重启正常监听后引擎重置统计，命令返回空统计；完整报告在 `WAKE_TEST_STOP` 日志中。待修：停止前先取 stats |
 
 ## 3. 摄像头与眼神（§5）
 
@@ -45,8 +46,10 @@
 | 前置摄像头启动 | PASS | `CAMERA_STARTED front`，`camera diag` 持续输出 |
 | 检测频率/耗时/画面尺寸 | PASS | fps≈1.2（LOW_PWR，无人时降频）、det=25~35ms、640x480 |
 | Debug 诊断叠层 | PASS | `camera debug on` → 截图 `artifacts/phase39/camera_overlay.png`：左上角 CAM/faces/fps/det/present/gaze + 中心十字 + 人脸框（无脸时无框）；默认关闭 |
-| 人脸检测/进出/多人/低光/左右上下/远近 | NOT TESTED | 需真人站到手机前（自动化已就绪，无脸时报告 NOT TESTED 而非 FAIL） |
-| 镜像与坐标映射 | MOCK PASS | 归一化后镜像换算并绘制；真机需真人确认左右方向 |
+| 人脸检测（真机真实画面） | PASS（局部） | 真人入镜：`faces=1 present=true`，x/y/size 随移动变化（第二次采样 17 帧，x -0.92~0.29，size 0.07~0.22），det 12~22ms；完整左右/上下/远近/遮挡/多人/低光未测完 |
+| 锁屏恢复后摄像头未重绑 | FAIL（已定位，待修） | 锁屏时系统报 `ERROR_CAMERA_DEVICE / ERROR_CAMERA_DISABLED`，CameraX 关闭相机；解锁后 `onResume` 调 `start()` 因 `running=true` 直接返回，诊断值冻结。修复方向：前台恢复时强制 `stop()+start()` 或监听相机错误自动重绑 |
+| 有人时检测帧率 | FAIL（待优化） | 有人时约 32~38fps、det 12~22ms，功耗偏高；建议正常模式限制到 ~10~12fps，LOW_PWR 800ms 不变 |
+| 镜像与坐标映射 | PASS（初步） | 归一化镜像换算；真人向左/右移动时 x 符号变化符合预期（x 从 -0.92 到 +0.29），方向需完整复核 |
 | 自动困倦/黑屏/唤醒 | PASS | `power idle 31000` → 困倦；`61000` → SLEEP+blackout；`power wake` 恢复；截图中可见「小七有点困了…」 |
 | 不保存/不上传画面 | PASS | 代码仅内存帧分析；未产生任何截图/录像文件（截图由调试工具显式发起） |
 

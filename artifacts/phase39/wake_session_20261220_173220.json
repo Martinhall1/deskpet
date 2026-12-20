@@ -1,0 +1,33 @@
+{
+  "device": "vivo 10AD141NKB0011G",
+  "time": "2026-12-20 17:30:09 ~ 17:32:20",
+  "threshold": 0.25,
+  "score": 1.5,
+  "duration_s": 125.6,
+  "frames": 1255,
+  "raw_peak_avg": 956,
+  "raw_peak_max": 13507,
+  "gain_avg": 1.76,
+  "clip_pct": 0.0,
+  "hits": 13,
+  "hits_by_keyword": {"你好小七": 8, "小七小七": 5},
+  "hit_latency_ms": {"n": 13, "avg": 330, "min": 29, "max": 538, "p50": 332},
+  "hit_raw_peak": {"n": 13, "min": 0, "avg": 213, "max": 1816},
+  "hit_gain": {"n": 13, "avg": 2.05},
+  "timeline": [
+    {"t_s": 7.7, "kw": "你好小七", "latency_ms": 332, "raw_peak": 0, "gain": 3.15},
+    {"t_s": 34.5, "kw": "小七小七", "latency_ms": 231, "raw_peak": 0, "gain": 1.64},
+    {"t_s": 35.8, "kw": "你好小七", "latency_ms": 228, "raw_peak": 0, "gain": 1.43},
+    {"t_s": 38.1, "kw": "你好小七", "latency_ms": 232, "raw_peak": 0, "gain": 1.31},
+    {"t_s": 45.1, "kw": "你好小七", "latency_ms": 238, "raw_peak": 0, "gain": 1.62},
+    {"t_s": 66.9, "kw": "你好小七", "latency_ms": 522, "raw_peak": 796, "gain": 3.68},
+    {"t_s": 87.7, "kw": "小七小七", "latency_ms": 431, "raw_peak": 146, "gain": 2.37},
+    {"t_s": 88.9, "kw": "小七小七", "latency_ms": 419, "raw_peak": 0, "gain": 1.51},
+    {"t_s": 91.8, "kw": "小七小七", "latency_ms": 429, "raw_peak": 22, "gain": 3.60},
+    {"t_s": 94.1, "kw": "你好小七", "latency_ms": 29, "raw_peak": 1816, "gain": 1.67},
+    {"t_s": 95.3, "kw": "你好小七", "latency_ms": 538, "raw_peak": 0, "gain": 1.47},
+    {"t_s": 99.8, "kw": "你好小七", "latency_ms": 430, "raw_peak": 0, "gain": 1.50},
+    {"t_s": 104.3, "kw": "小七小七", "latency_ms": 241, "raw_peak": 0, "gain": 1.69}
+  ],
+  "note": "真人 30cm~3m 语音，集中测试模式（不建云端会话，零费用）；每轮实际说话次数未单独记录，命中率待用户补充"
+}

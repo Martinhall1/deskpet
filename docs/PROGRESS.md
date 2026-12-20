@@ -33,12 +33,13 @@
 ### 真人阶段进展（2026-12-20 17:30~17:40，用户暂停测试）
 
 - 唤醒真人实测 PASS（部分距离）：125.6s 命中 13 次（你好小七 8 / 小七小七 5），延迟 avg 330ms、p50 332ms、max 538ms，raw_peak_max 13507，增益 avg 1.76x，削波 0.00%，阈值 0.25 / 得分 1.5；数据 `artifacts/phase39/wake_session_20261220_173220.json`
-- 摄像头真机人脸 PASS（局部）：`faces=1 present=true`，坐标随移动变化（x -0.92~0.29），det 12~22ms，叠层截图 `artifacts/phase39/camera_overlay_live.png`
+- 摄像头真机人脸 PASS（局部）：22s/17 帧，`faces=1 present=true`，det 15~32ms；x -0.92~0.29、y -0.76~0.81、size 0.068~0.176 随移动变化；离开 1.4s 后 present=false、回来 1.2s 后 present=true；叠层截图 `artifacts/phase39/camera_overlay_live.png`，轨迹 `artifacts/phase39/camera_track.jsonl`
 - 用户结论：坐着能唤醒聊天即可，剩余真人项（休眠/真实对话/AEC/功耗/稳定性）暂停
-- 发现 3 个待修问题（本轮未修）：
+- 发现 4 个待修问题（本轮未修）：
   1. `wake test stop` 返回空统计（重启监听时重置了统计；报告在 `WAKE_TEST_STOP` 日志）
   2. 锁屏恢复后摄像头未重绑（CameraX 报 `ERROR_CAMERA_DEVICE/DISABLED`，`onResume` 时 `running=true` 直接返回）
   3. 有人时人脸检测 ~32~38fps 偏高，建议限到 ~10~12fps
+  4. 靠近 near 阈值 0.45 过严（30cm 时 size≈0.18 不触发），建议调到 0.25~0.3
 
 ### 下一步
 

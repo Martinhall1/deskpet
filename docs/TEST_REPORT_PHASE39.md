@@ -46,10 +46,13 @@
 | 前置摄像头启动 | PASS | `CAMERA_STARTED front`，`camera diag` 持续输出 |
 | 检测频率/耗时/画面尺寸 | PASS | fps≈1.2（LOW_PWR，无人时降频）、det=25~35ms、640x480 |
 | Debug 诊断叠层 | PASS | `camera debug on` → 截图 `artifacts/phase39/camera_overlay.png`：左上角 CAM/faces/fps/det/present/gaze + 中心十字 + 人脸框（无脸时无框）；默认关闭 |
-| 人脸检测（真机真实画面） | PASS（局部） | 真人入镜：`faces=1 present=true`，x/y/size 随移动变化（第二次采样 17 帧，x -0.92~0.29，size 0.07~0.22），det 12~22ms；完整左右/上下/远近/遮挡/多人/低光未测完 |
+| 人脸检测（真机真实画面） | PASS（局部） | 真人入镜 22s/17 帧：`faces=1 present=true`，det 15~32ms，fps 23~36；数据 `artifacts/phase39/camera_track.jsonl`；多人/低光/完整上下远近未测完 |
+| 左右/上下/远近移动 | PASS（轨迹） | x -0.92~+0.29、y -0.76~+0.81、size 0.068~0.176 均随真人移动变化 |
+| 离开与重新进入 | PASS | t≈10.35s `faces=0` → 约 1.4s 后 `present=false`（1500ms 容错）；t≈14.4s `faces=1` → 约 1.2s 后 `present=true`（600ms 稳定） |
+| 靠近触发 near | FAIL（阈值过严，待调） | near 阈值 0.45，真人约 30cm 时 size 仅 ~0.18，始终 `near=false`；建议调到 0.25~0.3 |
 | 锁屏恢复后摄像头未重绑 | FAIL（已定位，待修） | 锁屏时系统报 `ERROR_CAMERA_DEVICE / ERROR_CAMERA_DISABLED`，CameraX 关闭相机；解锁后 `onResume` 调 `start()` 因 `running=true` 直接返回，诊断值冻结。修复方向：前台恢复时强制 `stop()+start()` 或监听相机错误自动重绑 |
-| 有人时检测帧率 | FAIL（待优化） | 有人时约 32~38fps、det 12~22ms，功耗偏高；建议正常模式限制到 ~10~12fps，LOW_PWR 800ms 不变 |
-| 镜像与坐标映射 | PASS（初步） | 归一化镜像换算；真人向左/右移动时 x 符号变化符合预期（x 从 -0.92 到 +0.29），方向需完整复核 |
+| 有人时检测帧率 | FAIL（待优化） | 有人时约 32~38fps、det 15~32ms，功耗偏高；建议正常模式限制到 ~10~12fps，LOW_PWR 800ms 不变 |
+| 镜像与坐标映射 | PASS（初步） | 归一化镜像换算；真人左右移动时 x 符号变化符合预期（-0.92 → +0.29） |
 | 自动困倦/黑屏/唤醒 | PASS | `power idle 31000` → 困倦；`61000` → SLEEP+blackout；`power wake` 恢复；截图中可见「小七有点困了…」 |
 | 不保存/不上传画面 | PASS | 代码仅内存帧分析；未产生任何截图/录像文件（截图由调试工具显式发起） |
 

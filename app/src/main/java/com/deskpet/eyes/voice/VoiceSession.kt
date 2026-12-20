@@ -56,6 +56,16 @@ class VoiceSession(
     private var retried = false
     private var assistantBuf = StringBuilder()
 
+    // ---- Phase 2.1：每轮延迟统计（全部为 SystemClock 实测值） ----
+    private var tSpeechStopped = 0L
+    private var tFirstAudio = 0L
+    private var tPlayStart = 0L
+    private var latFirstAudio = ArrayList<Long>()   // 用户说完 → 首个音频包到达
+    private var latPlay = ArrayList<Long>()         // 用户说完 → 实际开始播放
+    private var latTurn = ArrayList<Long>()         // 用户说完 → 本轮结束
+    private var latBarge = ArrayList<Long>()        // 打断 → 本地停止播放
+    private var bargeRequestAt = 0L
+
     private val idleCheck = object : Runnable {
         override fun run() {
             if (state == State.IDLE) return
@@ -205,6 +215,8 @@ class VoiceSession(
         }
         Log.i(TAG, "INJECT_START ${file.name} bytes=${pcm.size} ms=${pcm.size / 32}")
         Thread({
+            // 注入期间暂停真实麦上传，避免两路 PCM 交织导致 VAD/识别被切断
+            audio.setUploading(false)
             var off = 0
             while (off < pcm.size && !closing) {
                 val n = minOf(640, pcm.size - off)
@@ -218,6 +230,9 @@ class VoiceSession(
                 }
             }
             Log.i(TAG, "INJECT_DONE bytes=$off")
+            main.postDelayed({
+                if (!closing && state == State.LISTENING) audio.setUploading(true)
+            }, 400)
         }, "deskpet-inject").apply { isDaemon = true; start() }
         return true
     }
@@ -255,7 +270,12 @@ class VoiceSession(
                     lastActivity = SystemClock.elapsedRealtime()
                     // 用户打断：立刻停播并清空待播音频，同时取消服务端生成
                     if (state == State.SPEAKING || audio.isPlaying) {
+                        bargeRequestAt = SystemClock.elapsedRealtime()
                         audio.interruptPlayback()
+                        if (bargeRequestAt > 0) {
+                            latBarge.add(SystemClock.elapsedRealtime() - bargeRequestAt)
+                            Log.i(TAG, "TURN_BARGE stop_ms=${latBarge.last()}")
+                        }
                         p.cancelResponse()
                     }
                     setState(State.LISTENING)
@@ -266,6 +286,9 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    tSpeechStopped = SystemClock.elapsedRealtime()
+                    tFirstAudio = 0L
+                    tPlayStart = 0L
                     setState(State.THINKING)
                 }
             }
@@ -292,6 +315,18 @@ class VoiceSession(
             override fun onAudio(pcm: ByteArray) {
                 if (!alive()) return
                 downlinkBytes += pcm.size
+                val now = SystemClock.elapsedRealtime()
+                if (tFirstAudio == 0L) {
+                    tFirstAudio = now
+                    if (tSpeechStopped > 0) {
+                        latFirstAudio.add(now - tSpeechStopped)
+                        Log.i(TAG, "TURN_LAT first_audio_ms=${latFirstAudio.last()}")
+                    }
+                }
+                if (tPlayStart == 0L) {
+                    tPlayStart = now
+                    if (tSpeechStopped > 0) latPlay.add(now - tSpeechStopped)
+                }
                 audio.play(pcm)
             }
 
@@ -323,6 +358,10 @@ class VoiceSession(
                     turns++
                     addUsage(usage)
                     lastActivity = SystemClock.elapsedRealtime()
+                    if (tSpeechStopped > 0) {
+                        latTurn.add(lastActivity - tSpeechStopped)
+                        Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
+                    }
                     if (state == State.SPEAKING) setState(State.LISTENING)
                 }
             }
@@ -434,6 +473,32 @@ class VoiceSession(
     /** 可读的 token 统计，取不到返回 UNKNOWN（不编造数字）。 */
     private fun tokenSummary(): String =
         if (!tokenSeen) "UNKNOWN" else """{"input":$tokenIn,"output":$tokenOut,"total":$tokenTotal}"""
+
+    /** Phase 2.1：延迟与用量统计。全部为 SystemClock 实测值，样本为 0 时输出 UNKNOWN。 */
+    fun statsJson(): String {
+        val sb = StringBuilder(420)
+        sb.append('{')
+        sb.append("\"state\":\"").append(state.name).append('"')
+        sb.append(",\"turns\":").append(turns)
+        sb.append(",\"connect_ms\":")
+            .append(if (connectedAt > 0 && connectStartedAt > 0) connectedAt - connectStartedAt else -1)
+        sb.append(",\"uplink_ms\":").append(uplinkBytes / 32)
+        sb.append(",\"downlink_ms\":").append(downlinkBytes / 48)
+        sb.append(",\"first_audio\":").append(pct(latFirstAudio))
+        sb.append(",\"play\":").append(pct(latPlay))
+        sb.append(",\"turn\":").append(pct(latTurn))
+        sb.append(",\"barge\":").append(pct(latBarge))
+        sb.append(",\"tokens\":").append(tokenSummary())
+        sb.append('}')
+        return sb.toString()
+    }
+
+    private fun pct(v: List<Long>): String {
+        if (v.isEmpty()) return "\"UNKNOWN\""
+        val s = v.sorted()
+        fun q(p: Double) = s[((s.size - 1) * p).toInt().coerceIn(0, s.size - 1)]
+        return "{\"n\":${s.size},\"avg\":${s.average().toInt()},\"p50\":${q(0.5)},\"p95\":${q(0.95)},\"max\":${s.last()}}"
+    }
 
     companion object {
         const val TAG = "DeskPetVoice"

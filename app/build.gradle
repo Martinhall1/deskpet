@@ -3,6 +3,14 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// 本机私有密钥：secrets.properties 已在 .gitignore 中排除，不进版本库
+def secrets = new Properties()
+def secretsFile = rootProject.file("secrets.properties")
+if (secretsFile.exists()) {
+    secretsFile.withInputStream { secrets.load(it) }
+}
+def qwenApiKey = (secrets.getProperty("qwen.apiKey") ?: "").trim()
+
 android {
     namespace 'com.deskpet.eyes'
     compileSdk 34
@@ -13,6 +21,12 @@ android {
         targetSdk 34
         versionCode 1
         versionName "1.0"
+        // 仅个人调试版内置；正式分发应改为服务端临时凭证
+        buildConfigField "String", "QWEN_API_KEY", "\"${qwenApiKey}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     buildTypes {

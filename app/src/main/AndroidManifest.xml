@@ -31,6 +31,12 @@
             android:label="DeskPet 设置"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".UsageActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="DeskPet 使用统计"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 
 </manifest>

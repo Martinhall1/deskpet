@@ -107,12 +107,26 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, "已清除本机 API Key", Toast.LENGTH_SHORT).show()
             keyField.hint = "API Key"
         })
+        root.addView(button("播放测试音") { playTestTone() })
+        root.addView(button("使用统计") {
+            startActivity(android.content.Intent(this, UsageActivity::class.java))
+        })
         root.addView(button("关闭") { finish() })
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(bg)
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         })
+    }
+
+    /** 本地 600Hz 测试音：用来判断「听不到声音」到底是播放通路还是云端问题。 */
+    private fun playTestTone() {
+        val ok = com.deskpet.eyes.voice.TonePlayer.play()
+        Toast.makeText(
+            this,
+            if (ok) "听到「嘀」说明播放正常；听不到请调大媒体音量" else "测试音播放失败",
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     private fun save() {

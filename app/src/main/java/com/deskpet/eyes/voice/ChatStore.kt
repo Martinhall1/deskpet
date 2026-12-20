@@ -117,6 +117,65 @@ class ChatStore(ctx: Context) : SQLiteOpenHelper(ctx, "deskpet_chat.db", null, 1
         "null"
     }
 
+    /** 最近若干条消息（验收/调试用），每条 text 截断到 200 字。 */
+    fun recentMessagesJson(limit: Int = 8): String = try {
+        readableDatabase.rawQuery(
+            "SELECT role, substr(text,1,200) FROM messages ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString()),
+        ).use { c ->
+            val sb = StringBuilder("[")
+            while (c.moveToNext()) {
+                if (sb.length > 1) sb.append(',')
+                sb.append("""{"role":${org.json.JSONObject.quote(c.getString(0))},"text":${org.json.JSONObject.quote(c.getString(1) ?: "")}}""")
+            }
+            sb.append(']').toString()
+        }
+    } catch (e: Exception) {
+        "[]"
+    }
+
+    /** 本地用量汇总（只统计真实会话，Mock 会话不计入 token）。 */
+    fun usageSummaryJson(): String = try {
+        var sessions = 0
+        var turns = 0
+        var upMs = 0L
+        var downMs = 0L
+        var tin = 0
+        var tout = 0
+        var ttotal = 0
+        var unknown = 0
+        readableDatabase.rawQuery(
+            "SELECT model, turns, uplink_ms, downlink_ms, tokens FROM sessions ORDER BY id DESC", null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val model = c.getString(0) ?: ""
+                if (model.contains("mock")) continue // Mock 会话不计入用量与费用
+                sessions++
+                turns += c.getInt(1)
+                upMs += c.getLong(2)
+                downMs += c.getLong(3)
+                val t = c.getString(4)
+                if (t.isNullOrBlank()) {
+                    unknown++
+                } else {
+                    try {
+                        val o = org.json.JSONObject(t)
+                        tin += o.optInt("input")
+                        tout += o.optInt("output")
+                        ttotal += o.optInt("total")
+                    } catch (e: Exception) {
+                        unknown++
+                    }
+                }
+            }
+        }
+        """{"sessions":$sessions,"turns":$turns,"uplink_ms":$upMs,"downlink_ms":$downMs,
+           "tokens":{"input":$tin,"output":$tout,"total":$ttotal},"tokens_unknown":$unknown,
+           "cost":"UNKNOWN"}"""
+    } catch (e: Exception) {
+        """{"error":"${e.javaClass.simpleName}"}"""
+    }
+
     companion object {
         const val TAG = "DeskPetVoice"
     }

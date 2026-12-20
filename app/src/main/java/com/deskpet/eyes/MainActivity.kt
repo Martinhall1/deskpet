@@ -17,16 +17,17 @@ import com.deskpet.eyes.voice.VoiceSession
 
 /**
  * DeskPet 眼睛界面：全屏横屏、纯黑背景，默认只显示两只眼睛。
- * 不显示标题 / 文字 / FPS / 按钮 / 状态栏 / 导航栏。
+ * 不显示标题 / FPS / 按钮 / 状态栏 / 导航栏，只在底部留一行浅色状态文字。
  *
  * 交互：
- * - 双击屏幕：开始 / 结束语音对话
+ * - 单击屏幕空白处 / 双击：开始 / 结束语音对话
  * - 长按左下角：打开隐藏设置页
  * - 单击 / 长按眼睛：Phase 1 的触摸反馈保持不变
  */
 class MainActivity : Activity() {
 
     private lateinit var eyeView: EyeView
+    private lateinit var statusText: android.widget.TextView
     private var voice: VoiceSession? = null
     private var pendingStart = false
 
@@ -51,7 +52,25 @@ class MainActivity : Activity() {
         }
 
         eyeView = EyeView(this)
-        setContentView(eyeView)
+        statusText = android.widget.TextView(this).apply {
+            textSize = 15f
+            setTextColor(0xFFBEE9FF.toInt())
+            alpha = 0.9f
+            text = "点一下屏幕，跟我说句话吧"
+        }
+        val root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(eyeView, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(statusText, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = (56 * resources.displayMetrics.density).toInt()
+            })
+        }
+        setContentView(root)
         // 必须在 setContentView 之后调用，否则 decorView 尚未创建会空指针
         hideSystemBars()
         // 首次布局完成后系统可能再次显示系统栏，延迟确认一次
@@ -66,6 +85,8 @@ class MainActivity : Activity() {
         EngineHolder.voice = session
 
         eyeView.onDoubleTap = { toggleVoice() }
+        eyeView.onTapEmpty = { toggleVoice() }
+        session.onStateChanged = { st -> statusText.text = stateHint(st) }
         eyeView.onCornerLongPress = {
             startActivity(Intent(this, SettingsActivity::class.java))
             Toast.makeText(this, "设置", Toast.LENGTH_SHORT).show()
@@ -91,6 +112,16 @@ class MainActivity : Activity() {
             // 未配置 API Key 等前置条件不满足：直接进设置，让用户就地填
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+    }
+
+    /** 底部一行状态提示：让用户知道「它现在到底在干什么」。 */
+    private fun stateHint(st: VoiceSession.State): String = when (st) {
+        VoiceSession.State.IDLE -> "点一下屏幕，跟我说句话吧"
+        VoiceSession.State.CONNECTING -> "正在连接…"
+        VoiceSession.State.LISTENING -> "我在听，你说话就行"
+        VoiceSession.State.THINKING -> "我想想…"
+        VoiceSession.State.SPEAKING -> "小七在说话"
+        VoiceSession.State.ERROR -> "连接出错了，点一下重试"
     }
 
     private fun hasMicPermission(): Boolean =

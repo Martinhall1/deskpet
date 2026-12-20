@@ -33,6 +33,9 @@ class EyeView(context: Context) : View(context) {
     /** 双击屏幕：开始 / 结束语音对话（由 MainActivity 注入）。 */
     var onDoubleTap: (() -> Unit)? = null
 
+    /** 单击空白区：开始 / 结束语音对话（主体在宠物身上时仍然只做触摸反应）。 */
+    var onTapEmpty: (() -> Unit)? = null
+
     /** 长按屏幕左下角：打开隐藏设置页（由 MainActivity 注入）。 */
     var onCornerLongPress: (() -> Unit)? = null
 
@@ -191,9 +194,12 @@ class EyeView(context: Context) : View(context) {
                     return true
                 }
                 if (!longPressed && downSide < 0) {
-                    lastTapAt = now
-                    lastTapX = event.x
-                    lastTapY = event.y
+                    lastTapAt = 0L
+                    // 单击空白区即可开始/结束对话：真机上双击太隐晦，用户找不到入口
+                    engine.onTouchReleased()
+                    Log.i(TAG, "TAP_EMPTY")
+                    onTapEmpty?.invoke()
+                    return true
                 } else {
                     lastTapAt = 0L
                 }

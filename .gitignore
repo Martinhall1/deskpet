@@ -15,6 +15,7 @@ local.properties
 *.keystore
 *.jks
 secrets.json
+secrets.properties
 .env
 .env.*
 

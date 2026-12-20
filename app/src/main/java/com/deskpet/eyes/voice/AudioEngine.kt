@@ -59,11 +59,14 @@ class AudioEngine(private val ctx: Context) {
 
     private val queue = ArrayDeque<ByteArray>()
     private val queueLock = Object()
+    /** 上行软件增益（自适应，1.0 表示不放大）。 */
+    @Volatile private var agcGain = 1f
 
     fun start(): Boolean {
         if (running) return true
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        am.mode = AudioManager.MODE_IN_COMMUNICATION
+        // 不用 MODE_IN_COMMUNICATION：它会把输出强制路由到听筒，桌面场景根本听不清
+        am.mode = AudioManager.MODE_NORMAL
         requestFocus(am)
 
         val frameBytes = SAMPLE_RATE_IN * 2 * FRAME_MS / 1000
@@ -72,6 +75,9 @@ class AudioEngine(private val ctx: Context) {
         )
         val rec = try {
             AudioRecord(
+                // vivo/OriginOS 上 VOICE_COMMUNICATION + AEC + NS 会把上行压到 -34dBFS 左右，
+                // 云端 VAD 完全感知不到人声（实测 MIC_PEAK 仅 0~700）。
+                // 这里保留通话音源（VOICE_RECOGNITION 在本机返回恒近零），但关闭 AEC/NS 并加软件增益。
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                 SAMPLE_RATE_IN,
                 AudioFormat.CHANNEL_IN_MONO,
@@ -90,30 +96,19 @@ class AudioEngine(private val ctx: Context) {
         }
         record = rec
 
-        // 系统回声消除 / 降噪：可用则启用，失败不影响主流程（可能退化为半双工）
-        if (AcousticEchoCanceler.isAvailable()) {
-            aec = try {
-                AcousticEchoCanceler.create(rec.audioSessionId)?.also { it.enabled = true }
-            } catch (e: Exception) {
-                null
-            }
-        }
-        aecEnabled = aec?.enabled == true
-        if (NoiseSuppressor.isAvailable()) {
-            ns = try {
-                NoiseSuppressor.create(rec.audioSessionId)?.also { it.enabled = true }
-            } catch (e: Exception) {
-                null
-            }
-        }
-        nsEnabled = ns?.enabled == true
-        Log.i(TAG, "AUDIO_IN session=${rec.audioSessionId} aec=$aecEnabled ns=$nsEnabled source=VOICE_COMMUNICATION")
+        // 系统回声消除 / 降噪：默认关闭。
+        // vivo 实测开启后上行被压制到几乎无声（VAD 不触发），先用裸音源 + 软件增益跑通拾音。
+        aec = null
+        ns = null
+        aecEnabled = false
+        nsEnabled = false
+        Log.i(TAG, "AUDIO_IN session=${rec.audioSessionId} aec=false ns=false source=VOICE_COMMUNICATION")
 
         val minOut = AudioTrack.getMinBufferSize(
             SAMPLE_RATE_OUT, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val format = AudioFormat.Builder()
@@ -210,6 +205,9 @@ class AudioEngine(private val ctx: Context) {
                 return@Thread
             }
             val buf = ByteArray(frameBytes)
+            var framesSinceLog = 0
+            var peakSinceLog = 0
+            var silentRuns = 0
             while (running) {
                 val n = try {
                     rec.read(buf, 0, frameBytes)
@@ -217,6 +215,26 @@ class AudioEngine(private val ctx: Context) {
                     -1
                 }
                 if (n <= 0) continue
+                // 每秒输出一次采集峰值：用于判断「麦克风是否真的有声音」，
+                // 0 表示硬件/隐私开关层面就是静音，非 0 但服务端不响应则是格式或灵敏度问题。
+                val rawPeak = updateInputLevel(buf, n)
+                // 软件增益：把过小的输入拉回云端 VAD 能感知的电平（上限 8 倍，避免噪声被放大到误触发）
+                val want = if (rawPeak in 150..6000) (6000f / rawPeak).coerceIn(1f, 8f) else 1f
+                agcGain += (want - agcGain) * 0.25f
+                if (agcGain > 1.05f) applyGain(buf, n, agcGain)
+                peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
+                framesSinceLog++
+                if (framesSinceLog >= 1000 / FRAME_MS) {
+                    Log.i(TAG, "MIC_PEAK raw=$rawPeak gain=${"%.1f".format(agcGain)} out=$peakSinceLog")
+                    if (peakSinceLog < 120) {
+                        silentRuns++
+                        if (silentRuns == 3) Log.w(TAG, "MIC_SILENT 连续 3 秒几乎无输入")
+                    } else {
+                        silentRuns = 0
+                    }
+                    framesSinceLog = 0
+                    peakSinceLog = 0
+                }
                 // 半双工后备：机器人说话期间不把扬声器的声音送回去，避免自问自答
                 if (uploading && !(halfDuplex && isPlaying)) {
                     onInput?.invoke(buf, n)
@@ -263,6 +281,31 @@ class AudioEngine(private val ctx: Context) {
                 }
             }
         }, "deskpet-player").apply { isDaemon = true; start() }
+    }
+
+    /** 原地软增益（int16，饱和裁剪）。 */
+    private fun applyGain(buf: ByteArray, n: Int, gain: Float) {
+        var i = 0
+        while (i + 1 < n) {
+            val s = ((buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)).toShort().toInt()
+            val v = (s * gain).toInt().coerceIn(-32768, 32767)
+            buf[i] = (v and 0xFF).toByte()
+            buf[i + 1] = ((v shr 8) and 0xFF).toByte()
+            i += 2
+        }
+    }
+
+    /** 采集帧峰值（0..32767），仅用于诊断日志。 */
+    private fun updateInputLevel(buf: ByteArray, n: Int): Int {
+        var peak = 0
+        var i = 0
+        while (i + 1 < n) {
+            val s = ((buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)).toShort().toInt()
+            val a = if (s < 0) -s else s
+            if (a > peak) peak = a
+            i += 2
+        }
+        return peak
     }
 
     private fun updateLevel(chunk: ByteArray) {

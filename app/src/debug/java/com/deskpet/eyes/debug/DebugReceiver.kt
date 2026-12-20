@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.deskpet.eyes.EngineHolder
 import com.deskpet.eyes.SettingsActivity
+import com.deskpet.eyes.UsageActivity
 import com.deskpet.eyes.voice.ChatStore
 
 /**
@@ -35,6 +36,17 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "db" -> """{"ok":true,"last":${ChatStore(context).lastSessionJson()}}"""
 
+            // 本地测试音：声学回环自测拾音电平时用（放一声，看 MIC_PEAK 是否跳动）
+            cmd == "tone" -> """{"ok":${com.deskpet.eyes.voice.TonePlayer.play()}}"""
+
+            cmd == "usage" -> {
+                context.startActivity(
+                    Intent(context, UsageActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                """{"ok":true,"opened":"usage"}"""
+            }
+
             cmd.startsWith("voice ") || cmd == "voice" -> voiceResult(context, cmd, voice)
 
             engine == null -> """{"ok":false,"error":"engine_not_ready"}"""
@@ -55,6 +67,8 @@ class DebugReceiver : BroadcastReceiver() {
         return when {
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
+            cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
+            cmd == "voice chat" -> """{"ok":true,"messages":${ChatStore(context).recentMessagesJson(6)}}"""
             cmd == "voice mock" -> """{"ok":true,"started":${voice.startMock()},"session":${voice.stateJson()}}"""
             cmd == "voice stop" -> {
                 voice.stop("debug")

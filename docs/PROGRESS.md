@@ -1,6 +1,31 @@
 # 项目进度
 
-更新时间：2026-12-20（Phase 1.6 B 方案面部表情系统完成 WSA 验证，等待视觉验收；Phase 2 云端语音暂停等 API Key）
+更新时间：2026-12-20（Phase 2.1 真实云端语音：WSA 单轮/多轮已跑通，vivo 真机麦克风无输入待修）
+
+## 当前阶段：Phase 2.1 真实云端语音接入（WSA PASS / vivo 阻塞中）
+
+### 已完成（有实测证据）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| API Key 内置（不发聊天窗口、不入 git/日志） | 完成 | `secrets.properties`（gitignore）→ Gradle `buildConfigField` → `SecureStore` 兜底 |
+| 协议核对（session.update / 事件 / 音频格式 / turn_detection） | 完成 | 官方文档核对记录 `docs/refs/realtime-ai/qwen-omni-realtime.md` |
+| 真实握手 | PASS | `WS_OPEN → SESSION_CREATED → SESSION_READY`，通用域名可用，模型 `qwen3.8-omni-flash-realtime` |
+| 真实单轮对话 | PASS（WSA） | 注入「你好，你叫什么名字？」→ 回答「你好呀，我叫小七。」，字幕落库 |
+| 连续多轮 + 上下文 | PASS（WSA） | 「我叫阿明」→「我刚才说我叫什么名字？」→「你刚才说你叫阿明，我当然记得啦。」 |
+| 延迟统计（实测） | 完成 | 连接 1402ms；说完→首包 avg 554 / p50 461 / max 647ms；整轮 1057ms（N=2） |
+| Token 用量（服务端 usage） | 完成 | 2 轮 input 1702 / output 110 / total 1812 |
+| 本地使用统计页 | 完成（WSA 截图验证） | 长按左下角 → 设置 → 使用统计；费用固定 UNKNOWN，不编造单价 |
+| 口型按播放进度驱动 | 完成（实现层面） | `AudioEngine.updateLevel()` 在播放线程 `track.write()` 之后计算，非按收包时间 |
+| 真机 vivo 会话建立 | PASS | 11:13:53 连接成功、`aec=true ns=true`、LISTENING |
+| **vivo 真机拾音 → 服务端 VAD** | **FAIL** | 上行 25640ms、`down=0`、无任何 `SRV_SPEECH_START`；已加 `MIC_PEAK` 诊断待定位 |
+| 打断（barge-in） | BLOCKED（WSA 无 AEC 自动半双工；vivo 待拾音修复后测） | `TURN_BARGE` 尚无样本 |
+
+### 新增工具与调试命令
+
+- `tools/voice_test.py run --wav <wav> [--turns N] [--fresh]`：一键跑真实单轮/多轮（推送 WAV → 启动 → 注入 → 读 SQLite）
+- `voice stats`（延迟分位数 + token）、`voice chat`（最近消息）、`usage`（打开使用统计页）、`MIC_PEAK`：每秒采集峰值，0=硬件静音
+- 注入期间暂停真实麦上传，避免两路 PCM 交织导致 VAD 提前截断（曾导致 ASR 只识别 3 字）
 
 ## 当前阶段：Phase 1.6 B 方案极简动态面部表情系统（WSA 已验证，待视觉验收）
 

@@ -32,7 +32,7 @@ const val DEFAULT_SYSTEM_PROMPT = """你叫小七，是一个住在桌面上的�
 
 不确定的事情直接说明。"""
 
-const val DEFAULT_MODEL = "qwen3.5-omni-flash-realtime"
+const val DEFAULT_MODEL = "qwen3.8-omni-flash-realtime"
 const val DEFAULT_VOICE = "Tina"
 
 /** 实时语音会话配置。API Key 不入本对象持久化，单独由 [SecureStore] 加密保存。 */
@@ -148,7 +148,8 @@ class VoiceStore(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("deskpet_voice", Context.MODE_PRIVATE)
 
     fun load(): VoiceSettings = VoiceSettings(
-        apiKey = SecureStore.get(ctx),
+        // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
+        apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
         model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL,
         region = prefs.getString("region", "beijing") ?: "beijing",
         workspaceId = prefs.getString("workspace", "") ?: "",

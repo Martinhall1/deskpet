@@ -28,6 +28,7 @@ class QwenOmniProvider : RealtimeProvider {
     @Volatile private var cancelRequested = false
     @Volatile private var responseActive = false
     @Volatile private var debug = false
+    @Volatile private var firstDeltaLogged = false
 
     /** 用户侧转录：text 是已确认前缀，stash 是未确认尾巴。 */
     private val userBuf = StringBuilder()
@@ -109,8 +110,9 @@ class QwenOmniProvider : RealtimeProvider {
                 put("input_audio_transcription", JSONObject().put("model", "qwen3-asr-flash-realtime"))
                 put("turn_detection", JSONObject().apply {
                     put("type", "server_vad")
-                    put("threshold", 0.5)
-                    put("silence_duration_ms", 700)
+                    // 手机外放/手持场景输入电平偏低，阈值放宽到 0.35，尾部静音 600ms
+                    put("threshold", 0.35)
+                    put("silence_duration_ms", 600)
                 })
             }
             val payload = JSONObject().put("type", "session.update").put("session", session)
@@ -154,9 +156,15 @@ class QwenOmniProvider : RealtimeProvider {
                 listener?.onReady()
             }
 
-            "input_audio_buffer.speech_started" -> listener?.onSpeechStarted()
+            "input_audio_buffer.speech_started" -> {
+                Log.i(TAG, "SRV_SPEECH_START")
+                listener?.onSpeechStarted()
+            }
 
-            "input_audio_buffer.speech_stopped" -> listener?.onSpeechStopped()
+            "input_audio_buffer.speech_stopped" -> {
+                Log.i(TAG, "SRV_SPEECH_STOP")
+                listener?.onSpeechStopped()
+            }
 
             "conversation.item.input_audio_transcription.delta" -> {
                 val text = o.optString("text")
@@ -170,18 +178,25 @@ class QwenOmniProvider : RealtimeProvider {
 
             "conversation.item.input_audio_transcription.completed" -> {
                 val text = o.optString("transcript")
+                Log.i(TAG, "SRV_USER_ASR len=${text.length}")
                 synchronized(lock) { userBuf.setLength(0) }
                 if (text.isNotBlank()) listener?.onUserTranscript(text, true)
             }
 
             "response.created" -> {
                 responseActive = true
+                firstDeltaLogged = false
+                Log.i(TAG, "SRV_RESPONSE_CREATED")
                 listener?.onResponseStarted()
             }
 
             "response.audio.delta" -> {
                 val delta = o.optString("delta")
                 if (delta.isNotEmpty()) {
+                    if (!firstDeltaLogged) {
+                        firstDeltaLogged = true
+                        Log.i(TAG, "SRV_AUDIO_FIRST")
+                    }
                     try {
                         listener?.onAudio(Base64.decode(delta, Base64.DEFAULT))
                     } catch (e: Exception) {

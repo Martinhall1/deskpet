@@ -44,5 +44,6 @@
 | run_tests.py | `python tools/run_tests.py --smoke [-s 序列号] [--no-build] [--skip-install] [--skip-record] [--record-seconds N]` | 真机全链路冒烟：环境→编译→安装→启动→截图→点击验证→录屏→日志→性能→停止 | PASS（`--no-build --skip-install`）；含编译/安装路径已分别验证 |
 | doctor.py | `python tools/doctor.py` | 环境总检 23 项（含非 PATH JDK/SDK/Gradle/scrcpy） | PASS |
 | char_compare.py | `python tools/char_compare.py {capture\|build\|all} --target wsa` | 三种角色方向（A/B/C）四状态截图采集 + 横向对比图 + 并排对比视频 | PASS（WSA 800×360） |
+| face_capture.py | `python tools/face_capture.py {capture\|defaults\|compare\|video\|all} --target wsa` | Phase 1.6 物料：瞳孔/嘴型/五官/情绪对比图 + 推荐参数 + 前后对比 | PASS（WSA） |
 
 约定：退出码 0 成功 / 1 检查失败 / 2 设备或文件不存在 / 3 依赖缺失或阻塞 / 4 执行失败。原始日志在 tools/output/raw/（已 gitignore）。所有设备脚本支持 `-s <序列号>`。

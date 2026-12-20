@@ -11,6 +11,7 @@ import com.deskpet.eyes.engine.EyeStyle
 import com.deskpet.eyes.engine.GazeIntent
 import com.deskpet.eyes.engine.MicroAction
 import com.deskpet.eyes.engine.RenderMode
+import com.deskpet.eyes.engine.PupilMode
 import com.deskpet.eyes.engine.VoiceVisualState
 import com.deskpet.eyes.engine.character.CharacterKind
 import com.deskpet.eyes.engine.character.PetPose
@@ -69,6 +70,33 @@ object DebugCommands {
                     val pose = PetPose.from(args.getOrNull(1)) ?: return err("unknown_pose")
                     val dur = args.getOrNull(2)?.toLongOrNull() ?: 900L
                     engine.playPoseAction(pose, dur)
+                    ok(engine)
+                }
+
+                "pupil" -> {
+                    engine.config.pupilMode = PupilMode.from(args.getOrNull(1))
+                    ok(engine)
+                }
+
+                "mouth" -> {
+                    val v = args.getOrNull(1) ?: "auto"
+                    engine.config.mouthOverride = if (v == "auto") "" else v.uppercase(Locale.US)
+                    ok(engine)
+                }
+
+                "nose" -> {
+                    engine.config.noseShape = args.getOrNull(1) ?: "tri"
+                    ok(engine)
+                }
+
+                "aux" -> {
+                    val v = args.getOrNull(1) ?: "none"
+                    engine.config.auxOverride = if (v == "none") "" else v
+                    ok(engine)
+                }
+
+                "lipdemo" -> {
+                    engine.startLipDemo(args.getOrNull(1)?.toLongOrNull() ?: 8000L)
                     ok(engine)
                 }
 
@@ -227,6 +255,28 @@ object DebugCommands {
             "behavior_rate" -> c.behaviorRate = value.toFloat()
             "idle" -> c.idleEnabled = asBool(value)
             "oled_drift" -> c.oledDrift = asBool(value)
+            // Phase 1.6 面部表情系统
+            "pupil_mode" -> c.pupilMode = PupilMode.from(value)
+            "pupil_size" -> c.pupilSize = value.toFloat()
+            "pupil_gain" -> c.pupilGain = value.toFloat()
+            "pupil_alpha" -> c.pupilAlpha = value.toFloat()
+            "highlight" -> c.highlightSize = value.toFloat()
+            "nose_show" -> c.noseShow = value.toFloat()
+            "cheek_show" -> c.cheekShow = value.toFloat()
+            "brow_show" -> c.browShow = value.toFloat()
+            "aux_show" -> c.auxShow = value.toFloat()
+            "mouth_scale" -> c.mouthScale = value.toFloat()
+            "mouth_gap" -> c.mouthGap = value.toFloat()
+            "brow_gap" -> c.browGap = value.toFloat()
+            "nose_gap" -> c.noseGap = value.toFloat()
+            "eye_gap" -> c.eyeGap = value.toFloat()
+            "face_scale" -> c.faceScale = value.toFloat()
+            "motion_scale" -> c.motionScale = value.toFloat()
+            "lip_sync" -> c.lipSync = value.toFloat()
+            "nose_shape" -> c.noseShape = value
+            "mouth_override" -> c.mouthOverride = if (value == "auto") "" else value
+            "mouth_open" -> c.mouthOpenOverride = value.toFloat()
+            "aux_override" -> c.auxOverride = if (value == "none") "" else value
             else -> throw IllegalArgumentException("unknown_key:$key")
         }
         engine.refreshLayout()

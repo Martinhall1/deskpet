@@ -16,6 +16,14 @@ class EyePose {
     /** 上眼睑左右非对称倾斜：正值右高左低（用于难过 / 生气 / 疑惑的内侧压眉感） */
     var lidSkew = 0f
 
+    /** 瞳孔偏移（相对眼睛宽高的比例，由视线驱动，渲染时再夹紧在眼形内） */
+    var pupilDx = 0f
+    var pupilDy = 0f
+
+    /** 瞳孔大小倍率与可见度（Phase 1.6：情绪可放大/缩小瞳孔或让瞳孔淡出） */
+    var pupilScale = 1f
+    var pupilAlpha = 1f
+
     fun set(other: EyePose) {
         lidTop = other.lidTop
         lidBot = other.lidBot
@@ -28,6 +36,10 @@ class EyePose {
         bright = other.bright
         alpha = other.alpha
         lidSkew = other.lidSkew
+        pupilDx = other.pupilDx
+        pupilDy = other.pupilDy
+        pupilScale = other.pupilScale
+        pupilAlpha = other.pupilAlpha
     }
 
     fun reset() {
@@ -42,6 +54,10 @@ class EyePose {
         bright = 1f
         alpha = 1f
         lidSkew = 0f
+        pupilDx = 0f
+        pupilDy = 0f
+        pupilScale = 1f
+        pupilAlpha = 1f
     }
 
     fun lerp(a: EyePose, b: EyePose, t: Float) {
@@ -56,6 +72,10 @@ class EyePose {
         bright = a.bright + (b.bright - a.bright) * t
         alpha = a.alpha + (b.alpha - a.alpha) * t
         lidSkew = a.lidSkew + (b.lidSkew - a.lidSkew) * t
+        pupilDx = a.pupilDx + (b.pupilDx - a.pupilDx) * t
+        pupilDy = a.pupilDy + (b.pupilDy - a.pupilDy) * t
+        pupilScale = a.pupilScale + (b.pupilScale - a.pupilScale) * t
+        pupilAlpha = a.pupilAlpha + (b.pupilAlpha - a.pupilAlpha) * t
     }
 }
 

@@ -46,6 +46,18 @@ class EyeRenderer {
     private val fillMatrix = Matrix()
     private val glossMatrix = Matrix()
 
+    /** 瞳孔：亮色眼睛内部的纯黑负空间 */
+    private val pupilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF000000.toInt()
+    }
+
+    /** B3 高光点 */
+    private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+
     private var shaderKey = ""
 
     // 柔光外扩：5 层低透明度轮廓，透明度快速衰减形成接近连续渐隐的柔光边缘
@@ -125,6 +137,27 @@ class EyeRenderer {
             gloss.shader?.setLocalMatrix(glossMatrix)
             gloss.alpha = (a * 26f).toInt().coerceIn(0, 255)
             canvas.drawPath(path, gloss)
+        }
+
+        // 瞳孔：以眼睛轮廓裁剪，眨眼/闭眼时自动被裁掉，永远不会穿出眼形
+        if (cfg.pupilMode != PupilMode.NONE && pose.pupilAlpha > 0.01f) {
+            val pr = (halfW * cfg.pupilSize * pose.pupilScale)
+                .coerceIn(halfW * 0.06f, halfW * 0.94f)
+            val mid = (top + bot) * 0.5f
+            val limX = (halfW - pr * 1.04f).coerceAtLeast(0f)
+            val limY = (shapeH * 0.5f - pr * 1.04f).coerceAtLeast(0f)
+            val px = (pose.pupilDx * layout.eyeW).coerceIn(-limX, limX)
+            val py = (mid + pose.pupilDy * fullH).coerceIn(mid - limY, mid + limY)
+            canvas.save()
+            canvas.clipPath(path)
+            pupilPaint.alpha = (pose.pupilAlpha * a * 255f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(px, py, pr, pupilPaint)
+            if (cfg.pupilMode == PupilMode.LIVELY) {
+                val hr = (pr * cfg.highlightSize).coerceAtLeast(1f)
+                sparkPaint.alpha = (pose.pupilAlpha * a * 235f).toInt().coerceIn(0, 255)
+                canvas.drawCircle(px - pr * 0.30f, py - pr * 0.34f, hr, sparkPaint)
+            }
+            canvas.restore()
         }
         canvas.restore()
     }

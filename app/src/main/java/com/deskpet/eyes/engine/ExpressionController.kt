@@ -2,7 +2,7 @@ package com.deskpet.eyes.engine
 
 import kotlin.math.sin
 
-/** 十四种表情（Phase 1.5：原 8 种 + 新增 6 种）。 */
+/** 十六种表情（Phase 1.5：14 种；Phase 1.6 新增 感动 / 撒娇）。 */
 enum class Emotion(val id: String, val label: String) {
     NEUTRAL("neutral", "自然"),
     HAPPY("happy", "开心"),
@@ -17,7 +17,9 @@ enum class Emotion(val id: String, val label: String) {
     CONCERNED("concerned", "关心"),
     ANGRY("angry", "生气"),
     PLAYFUL("playful", "调皮"),
-    RELAXED("relaxed", "放松");
+    RELAXED("relaxed", "放松"),
+    TOUCHED("touched", "感动"),
+    DOTING("doting", "撒娇");
 
     companion object {
         fun from(value: String): Emotion =
@@ -364,6 +366,34 @@ class ExpressionController {
                 speedMul = 0.95f
                 dynKind = DynKind.BREATHE
                 dynAmp = 0.9f * k
+            }
+
+            // 感动：柔和弯眼 + 下眼睑略抬（含泪感）+ 视线轻轻下垂
+            Emotion.TOUCHED -> {
+                targetL.lidTop = 0.20f * k
+                targetL.lidBot = 0.16f * k
+                targetL.domeAdd = 0.34f * k
+                targetL.bright = 1f + 0.05f * k
+                targetL.lidSkew = 0.06f * k
+                targetR.set(targetL)
+                targetR.lidSkew = -0.06f * k
+                gazeBiasY = 0.16f * k
+                speedMul = 0.8f
+                dynKind = DynKind.SIGH
+            }
+
+            // 撒娇：眼睛略放大、上眼睑轻抬、视线偏上、轻微左右摇摆
+            Emotion.DOTING -> {
+                targetL.lidTop = -0.05f * k
+                targetL.hMul = 1f + 0.04f * k
+                targetL.tilt = 2.0f * k
+                targetL.bright = 1f + 0.07f * k
+                targetR.set(targetL)
+                targetR.tilt = -2.0f * k
+                gazeBiasX = 0.16f * k
+                gazeBiasY = -0.18f * k
+                dynKind = DynKind.BOUNCE
+                dynAmp = 0.5f * k
             }
         }
     }

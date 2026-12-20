@@ -157,3 +157,51 @@ r1 截图发现的问题：
 - WSA（emulator-5558，800×360）实测：12 张截图与 3 段演示视频全部取自设备真实渲染
 - 语音链路回归：`python tools/run_tests.py --smoke --target wsa --no-build` → PASS（9/9）
 - 未验证：vivo 真机（本阶段按要求不安装）；A 方案睡眠 2.6s 后整屏渐黑属于原有省电行为
+
+## Phase 1.6：B 方案极简动态面部表情系统（2026-12-20）
+
+B 方案被确定为主视觉。A / C 保留可切换（`char a|b|c`），开发资源集中 B。
+全部图形仍由 Path / Bezier 实时生成，零预渲染资源。
+
+### 实现结构
+
+- `engine/EyePose.kt`：新增 `pupilDx / pupilDy / pupilScale / pupilAlpha`
+- `engine/EyeRenderer.kt`：瞳孔以眼睛轮廓 `clipPath` 裁剪后绘制 —— 眨眼/闭眼自动裁掉，
+  永远不会穿出眼形；B3 在瞳孔内加一个小高光点
+- `engine/EyeConfig.kt`：`PupilMode{NONE(B1)/NEGATIVE(B2)/LIVELY(B3)}` + 瞳孔/五官/布局/
+  动作幅度/口型共 26 项新参数，全部支持 JSON 存取
+- `engine/character/FaceExpression.kt`：
+  - `MouthShape`（9 种）+ `AuxElement`（5 种）
+  - `FaceExpression`：15 通道连续参数（张开度/宽度/嘴角/不对称/曲率/可见度/鼻/颊/眉/瞳孔/睁大…）
+  - `FaceProfiles`：16 种情绪 → 五官组合的静态表（强度直接乘在组合量上）
+  - `FaceLayer`：每通道不同刚度的弹簧积分 + 语音能量包络（快起 22/s、慢落 6/s、打断立即归零）
+- `engine/character/FaceRenderer.kt`：耳朵 → 眼睛 → 鼻子 → 嘴巴 → 眉毛 → 脸颊 → 辅助元素；
+  张嘴为「亮色外轮廓 + 纯黑内腔」，闭口为单条 Bezier 弧线
+- `engine/EyeEngine.kt`：`startLipDemo()` 合成语音包络；compose 中把视线优先分配给瞳孔
+  （瞳孔承担大部分视线，眼球只做小幅位移），并把五官层的睁大/眯眼反哺到眼形
+- Debug：`pupil / mouth / nose / aux / lipdemo` + `cfg` 新增 20 余键；`tools/eyes.py` 已扩展
+- 工具：`tools/face_capture.py`（四张对比图 + 推荐参数 + 前后对比）、
+  `record_scene.py` 新增 `face_idle / face_emotions / face_voice / face_touch`、
+  `eyes_gui.py` 新增 26 个滑块与模式按钮
+
+### 视觉迭代（两轮）
+
+1. r1：泪滴画在眼睛内部同色不可见；大笑/O 形/哈欠张口过小；嘴线过细、眉毛贴眼
+   → 泪滴移到眼外、张口高度整体放大（GRIN 0.46 / O 0.42 / YAWN 0.58）、线宽 +30%、眉毛上移
+2. r2：说话口型幅度偏小、TALK 用「笑口」形状不够像说话
+   → 包络下限 0.22、TALK 改为独立椭圆开口，帧序列可见明显开合
+
+### 交付物（`artifacts/phase1_6/`）
+
+- `compare_pupils.png`（B1/B2/B3）、`compare_mouths.png`（9 种嘴型）
+- `compare_extras.png`（鼻子 ×3 / 脸颊 / 眉毛 / 5 种辅助元素）
+- `compare_emotions.png`（16 种情绪）、`compare_before_after.png`（1.5b vs 1.6）
+- `face_idle.mp4`(60s)、`face_emotions.mp4`(30s)、`face_voice.mp4`(30s 口型)、`face_touch.mp4`(30s)
+- `compare_before_after.mp4`（旧 B 演示 与 新情绪演示 并排）
+- `recommended_defaults.json`、`DeskPet-phase1_6-debug.apk`
+
+### 验证
+
+- WSA（emulator-5558，800×360）实测：4 张对比图 + 5 段视频全部来自设备真实渲染
+- 语音链路回归：`run_tests.py --smoke --target wsa --no-build` → PASS 9/9
+- 未验证：vivo 真机（按要求不安装）；瞳孔/口型在 2400×1080 下的观感需真机确认

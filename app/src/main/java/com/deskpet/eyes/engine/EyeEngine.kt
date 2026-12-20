@@ -6,6 +6,7 @@ import android.os.SystemClock
 import com.deskpet.eyes.engine.character.CharacterFrame
 import com.deskpet.eyes.engine.character.CharacterKind
 import com.deskpet.eyes.engine.character.EyePainter
+import com.deskpet.eyes.engine.character.FaceLayer
 import com.deskpet.eyes.engine.character.FaceRenderer
 import com.deskpet.eyes.engine.character.PetPose
 import com.deskpet.eyes.engine.character.PetRig
@@ -44,6 +45,9 @@ class EyeEngine {
 
     /** 角色骨架：姿态目标 + 弹簧阻尼，逐帧推进 */
     val rig = PetRig()
+
+    /** 面部表情层：情绪 + 语音 → 15 通道五官参数（Phase 1.6） */
+    val face = FaceLayer()
 
     /** 当前视觉方向：A 眼睛 / B 面部 / C 小狗 */
     var character = CharacterKind.EYES
@@ -92,6 +96,8 @@ class EyeEngine {
     /** 最近一次交互时间（用于久无互动时的无聊/困倦升级） */
     private var lastInteractionAt = 0L
     private var nextBoredAt = 0L
+    private var lipDemoUntil = 0L
+    private var lipPhase = 0f
     private var tapCount = 0
     private var lastTapAt = 0L
     private var lastTapSide = -1
@@ -291,6 +297,14 @@ class EyeEngine {
     /** 语音播放音量 0..1，用于 SPEAKING 时的轻微自然变化。 */
     fun setVoiceLevel(v: Float) {
         voiceLevel = v.coerceIn(0f, 1f)
+    }
+
+    /** Debug：用合成能量包络模拟说话，验证口型联动（不依赖云端）。 */
+    fun startLipDemo(durationMs: Long) {
+        lipDemoUntil = nowMs + durationMs.coerceIn(500L, 120000L)
+        lipPhase = 0f
+        setVoiceState(VoiceVisualState.SPEAKING)
+        log("LIPDEMO ${durationMs}ms")
     }
 
     fun sleep() {
@@ -593,11 +607,36 @@ class EyeEngine {
             behavior = BehaviorState.IDLE
         }
 
+        // Debug：合成说话包络驱动口型（验证唇形联动，不依赖云端）
+        if (lipDemoUntil != 0L) {
+            if (nowMs >= lipDemoUntil) {
+                lipDemoUntil = 0L
+                voiceLevel = 0f
+                setVoiceState(VoiceVisualState.NONE)
+            } else {
+                lipPhase += realDtSec
+                val lv = (0.34f + 0.34f * sin(lipPhase * 6.1f) + 0.20f * sin(lipPhase * 11.7f + 1.3f))
+                    .coerceIn(0f, 1f)
+                // 自然停顿：说话不是连续的，留出换气间隙
+                val gate = if (sin(lipPhase * 1.7f) > -0.5f) 1f else 0.1f
+                voiceLevel = (lv * gate).coerceIn(0f, 1f)
+            }
+        }
+
         // 角色骨架：姿态 / 情绪 → 参数目标 → 弹簧阻尼（B/C 才需要，A 走纯眼睛表现）
         if (character != CharacterKind.EYES) {
             rig.update(
                 nowMs, realDtSec,
                 expressions.current, expressions.intensity, sleeping,
+            )
+        }
+        // 面部五官层（方案B 主视觉）：情绪 + 语音口型
+        if (character == CharacterKind.FACE) {
+            face.update(
+                nowMs, realDtSec,
+                expressions.current, expressions.intensity,
+                voiceState, voiceLevel,
+                config.mouthOpenOverride,
             )
         }
 
@@ -663,9 +702,9 @@ class EyeEngine {
             canvas.save()
             canvas.translate(driftX, driftY)
             if (character == CharacterKind.FACE) {
-                faceRenderer.draw(canvas, config, charFrame, rig, charEyes)
+                faceRenderer.draw(canvas, config, charFrame, rig, face, charEyes)
             } else {
-                puppyRenderer.draw(canvas, config, charFrame, rig, charEyes)
+                puppyRenderer.draw(canvas, config, charFrame, rig, face, charEyes)
             }
             canvas.restore()
             return
@@ -705,9 +744,12 @@ class EyeEngine {
         val inkEyes = character == CharacterKind.PUPPY
         val savedColor = config.color
         val savedMode = config.renderMode
+        val savedPupil = config.pupilMode
         if (inkEyes) {
             config.color = 0x000000
             config.renderMode = RenderMode.SOLID
+            // 黑眼睛里的黑瞳孔不可见，直接关闭（B 方案才使用瞳孔系统）
+            config.pupilMode = PupilMode.NONE
         }
         for (side in 0..1) {
             renderer.draw(
@@ -719,6 +761,7 @@ class EyeEngine {
         if (inkEyes) {
             config.color = savedColor
             config.renderMode = savedMode
+            config.pupilMode = savedPupil
         }
     }
 
@@ -779,6 +822,17 @@ class EyeEngine {
                 p.hMul *= 1f + rig.out.eyeOpen * 0.16f
             }
 
+            // 方案B：五官层的睁大 / 眯眼 + 瞳孔大小（情绪驱动，如惊讶缩瞳、撒娇放大）
+            if (character == CharacterKind.FACE) {
+                p.lidTop -= face.out.eyeOpen * 0.45f
+                p.hMul *= 1f + face.out.eyeOpen * 0.14f
+                p.pupilScale *= face.out.pupil.coerceIn(0.5f, 1.6f)
+            }
+            // 瞳孔承担大部分视线：眼球本身只做小幅位移，避免「整体平移」的机械感
+            p.pupilDx = gx * 0.20f * config.pupilGain
+            p.pupilDy = gy * 0.22f * config.pupilGain
+            p.pupilAlpha = config.pupilAlpha.coerceIn(0f, 1f)
+
             // 眼睑收拢会让形状整体下移，这里补偿回来，保持视觉中心稳定
             p.dy -= (p.lidTop - p.lidBot) * 0.5f
 
@@ -818,6 +872,14 @@ class EyeEngine {
         sb.append(",\"character\":\"").append(character.id).append('"')
         sb.append(",\"pose\":\"").append(rig.pose.id).append('"')
         sb.append(",\"action\":\"").append(rig.action.id).append('"')
+        sb.append(",\"pupil\":\"").append(config.pupilMode.id).append('"')
+        sb.append(",\"mouth\":\"")
+            .append(if (config.mouthOverride.isEmpty()) face.out.mouth.name.lowercase() else config.mouthOverride.lowercase())
+            .append('"')
+        sb.append(",\"mouth_open\":").append(fmt(face.out.open))
+        sb.append(",\"nose\":").append(fmt(face.out.nose))
+        sb.append(",\"cheek\":").append(fmt(face.out.cheek))
+        sb.append(",\"brow\":").append(fmt(face.out.brow))
         sb.append(",\"emotion\":\"").append(expressions.current.id).append('"')
         sb.append(",\"behavior\":\"").append(behavior.name).append('"')
         sb.append(",\"fps\":").append(String.format(java.util.Locale.US, "%.1f", fps))

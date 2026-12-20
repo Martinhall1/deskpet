@@ -47,6 +47,27 @@ enum class RenderMode(val id: String, val label: String) {
 }
 
 /**
+ * 瞳孔风格（Phase 1.6）。
+ * - NONE：B1 无瞳孔，保留原有极简发光眼睛。
+ * - NEGATIVE：B2 负空间瞳孔，亮色眼睛内部用纯黑圆形/椭圆瞳孔。
+ * - LIVELY：B3 灵动瞳孔，在 B2 上增加极简高光点，瞳孔可随情绪缩放。
+ */
+enum class PupilMode(val id: String, val label: String) {
+    NONE("none", "B1 无瞳孔"),
+    NEGATIVE("negative", "B2 负空间瞳孔"),
+    LIVELY("lively", "B3 灵动瞳孔");
+
+    companion object {
+        val DEFAULT = LIVELY
+
+        fun from(value: String?): PupilMode {
+            val v = value?.trim() ?: return DEFAULT
+            return entries.firstOrNull { it.id.equals(v, true) || it.name.equals(v, true) } ?: DEFAULT
+        }
+    }
+}
+
+/**
  * 造型几何预设。
  *
  * @param widthRatio 眼宽比例（默认以屏幕高度为基准；D 造型以屏幕宽度为基准）
@@ -149,6 +170,39 @@ class EyeConfig {
     /** 自主小动作 / 意图行为频率倍率：0.3=很安静，2=活跃 */
     var behaviorRate: Float = 1f
 
+    // ---------------- Phase 1.6：面部表情系统 ----------------
+
+    /** 瞳孔风格与参数 */
+    var pupilMode: PupilMode = PupilMode.DEFAULT
+    var pupilSize: Float = 0.40f
+    var pupilGain: Float = 1f
+    var pupilAlpha: Float = 1f
+    var highlightSize: Float = 0.34f
+
+    /** 各面部元素的可见度倍率（0 = 完全关闭，便于对比测试） */
+    var noseShow: Float = 1f
+    var cheekShow: Float = 1f
+    var browShow: Float = 1f
+    var auxShow: Float = 1f
+
+    /** 五官布局与动作幅度 */
+    var mouthScale: Float = 1f
+    var mouthGap: Float = 1f
+    var browGap: Float = 1f
+    var noseGap: Float = 1f
+    var eyeGap: Float = 1f
+    var faceScale: Float = 1f
+    var motionScale: Float = 1f
+    var lipSync: Float = 1f
+
+    /** 调试用强制形态（空 = 交给情绪表决定） */
+    var mouthOverride: String = ""
+    var noseShape: String = "tri"
+    var auxOverride: String = ""
+
+    /** 调试用强制张嘴度（<0 = 跟随情绪/语音） */
+    var mouthOpenOverride: Float = -1f
+
     fun copyFrom(other: EyeConfig) {
         style = other.style
         widthPx = other.widthPx
@@ -172,6 +226,27 @@ class EyeConfig {
         idleEnabled = other.idleEnabled
         oledDrift = other.oledDrift
         behaviorRate = other.behaviorRate
+        pupilMode = other.pupilMode
+        pupilSize = other.pupilSize
+        pupilGain = other.pupilGain
+        pupilAlpha = other.pupilAlpha
+        highlightSize = other.highlightSize
+        noseShow = other.noseShow
+        cheekShow = other.cheekShow
+        browShow = other.browShow
+        auxShow = other.auxShow
+        mouthScale = other.mouthScale
+        mouthGap = other.mouthGap
+        browGap = other.browGap
+        noseGap = other.noseGap
+        eyeGap = other.eyeGap
+        faceScale = other.faceScale
+        motionScale = other.motionScale
+        lipSync = other.lipSync
+        mouthOverride = other.mouthOverride
+        noseShape = other.noseShape
+        auxOverride = other.auxOverride
+        mouthOpenOverride = other.mouthOpenOverride
     }
 
     fun reset() {
@@ -207,6 +282,24 @@ class EyeConfig {
         put("idle", idleEnabled)
         put("oled_drift", oledDrift)
         put("behavior_rate", behaviorRate.toDouble())
+        put("pupil_mode", pupilMode.id)
+        put("pupil_size", pupilSize.toDouble())
+        put("pupil_gain", pupilGain.toDouble())
+        put("pupil_alpha", pupilAlpha.toDouble())
+        put("highlight", highlightSize.toDouble())
+        put("nose_show", noseShow.toDouble())
+        put("cheek_show", cheekShow.toDouble())
+        put("brow_show", browShow.toDouble())
+        put("aux_show", auxShow.toDouble())
+        put("mouth_scale", mouthScale.toDouble())
+        put("mouth_gap", mouthGap.toDouble())
+        put("brow_gap", browGap.toDouble())
+        put("nose_gap", noseGap.toDouble())
+        put("eye_gap", eyeGap.toDouble())
+        put("face_scale", faceScale.toDouble())
+        put("motion_scale", motionScale.toDouble())
+        put("lip_sync", lipSync.toDouble())
+        put("nose_shape", noseShape)
     }
 
     fun apply(json: JSONObject) {
@@ -234,6 +327,24 @@ class EyeConfig {
         if (json.has("idle")) idleEnabled = json.optBoolean("idle", idleEnabled)
         if (json.has("oled_drift")) oledDrift = json.optBoolean("oled_drift", oledDrift)
         if (json.has("behavior_rate")) behaviorRate = json.optDouble("behavior_rate", behaviorRate.toDouble()).toFloat()
+        if (json.has("pupil_mode")) pupilMode = PupilMode.from(json.optString("pupil_mode"))
+        if (json.has("pupil_size")) pupilSize = json.optDouble("pupil_size", pupilSize.toDouble()).toFloat()
+        if (json.has("pupil_gain")) pupilGain = json.optDouble("pupil_gain", pupilGain.toDouble()).toFloat()
+        if (json.has("pupil_alpha")) pupilAlpha = json.optDouble("pupil_alpha", pupilAlpha.toDouble()).toFloat()
+        if (json.has("highlight")) highlightSize = json.optDouble("highlight", highlightSize.toDouble()).toFloat()
+        if (json.has("nose_show")) noseShow = json.optDouble("nose_show", noseShow.toDouble()).toFloat()
+        if (json.has("cheek_show")) cheekShow = json.optDouble("cheek_show", cheekShow.toDouble()).toFloat()
+        if (json.has("brow_show")) browShow = json.optDouble("brow_show", browShow.toDouble()).toFloat()
+        if (json.has("aux_show")) auxShow = json.optDouble("aux_show", auxShow.toDouble()).toFloat()
+        if (json.has("mouth_scale")) mouthScale = json.optDouble("mouth_scale", mouthScale.toDouble()).toFloat()
+        if (json.has("mouth_gap")) mouthGap = json.optDouble("mouth_gap", mouthGap.toDouble()).toFloat()
+        if (json.has("brow_gap")) browGap = json.optDouble("brow_gap", browGap.toDouble()).toFloat()
+        if (json.has("nose_gap")) noseGap = json.optDouble("nose_gap", noseGap.toDouble()).toFloat()
+        if (json.has("eye_gap")) eyeGap = json.optDouble("eye_gap", eyeGap.toDouble()).toFloat()
+        if (json.has("face_scale")) faceScale = json.optDouble("face_scale", faceScale.toDouble()).toFloat()
+        if (json.has("motion_scale")) motionScale = json.optDouble("motion_scale", motionScale.toDouble()).toFloat()
+        if (json.has("lip_sync")) lipSync = json.optDouble("lip_sync", lipSync.toDouble()).toFloat()
+        if (json.has("nose_shape")) noseShape = json.optString("nose_shape", noseShape)
     }
 
     companion object {

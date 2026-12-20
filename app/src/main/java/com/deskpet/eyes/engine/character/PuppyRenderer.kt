@@ -42,7 +42,14 @@ class PuppyRenderer : CharacterRenderer {
     /** 当前帧主色（纯色模式下直接算明暗） */
     private var lastRgb = 0
 
-    override fun draw(canvas: Canvas, cfg: EyeConfig, f: CharacterFrame, rig: PetRig, eyes: EyePainter) {
+    override fun draw(
+        canvas: Canvas,
+        cfg: EyeConfig,
+        f: CharacterFrame,
+        rig: PetRig,
+        face: FaceLayer,
+        eyes: EyePainter,
+    ) {
         val w = f.screenW
         val h = f.screenH
         if (w <= 0f || h <= 0f) return

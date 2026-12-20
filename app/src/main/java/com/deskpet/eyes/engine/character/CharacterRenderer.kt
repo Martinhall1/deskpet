@@ -37,7 +37,14 @@ class CharacterFrame {
 
 /** 角色渲染器：所有形态均由代码实时生成，不使用任何预制图片 / 序列帧。 */
 interface CharacterRenderer {
-    fun draw(canvas: Canvas, cfg: EyeConfig, f: CharacterFrame, rig: PetRig, eyes: EyePainter)
+    fun draw(
+        canvas: Canvas,
+        cfg: EyeConfig,
+        f: CharacterFrame,
+        rig: PetRig,
+        face: FaceLayer,
+        eyes: EyePainter,
+    )
 }
 
 /** 同色系明暗：按倍率调整颜色亮度，保持单一主色。 */

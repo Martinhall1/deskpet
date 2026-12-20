@@ -51,7 +51,34 @@ SLIDERS = [
     ("behavior_rate", "随机行为频率", 0.2, 2.5, 2),
     ("blink_min", "眨眼最短(s)", 0.8, 8.0, 1),
     ("blink_max", "眨眼最长(s)", 1.5, 15.0, 1),
+    # Phase 1.6 面部表情系统
+    ("pupil_size", "瞳孔大小", 0.10, 0.80, 2),
+    ("pupil_gain", "瞳孔移动幅度", 0.0, 2.0, 2),
+    ("pupil_alpha", "瞳孔可见度", 0.0, 1.0, 2),
+    ("highlight", "高光大小", 0.0, 0.80, 2),
+    ("mouth_scale", "嘴巴宽度", 0.4, 1.6, 2),
+    ("mouth_gap", "嘴眼间距", 0.6, 1.6, 2),
+    ("nose_show", "鼻子可见度", 0.0, 1.0, 2),
+    ("nose_gap", "鼻子位置", 0.5, 1.6, 2),
+    ("cheek_show", "脸颊强度", 0.0, 1.0, 2),
+    ("brow_show", "眉毛可见度", 0.0, 1.0, 2),
+    ("brow_gap", "眉毛高度", 0.6, 1.6, 2),
+    ("eye_gap", "五官间距", 0.7, 1.4, 2),
+    ("face_scale", "面部比例", 0.7, 1.4, 2),
+    ("motion_scale", "动作幅度", 0.0, 2.0, 2),
+    ("aux_show", "辅助元素强度", 0.0, 1.0, 2),
+    ("lip_sync", "口型幅度", 0.0, 1.5, 2),
 ]
+
+
+CHARACTERS = [("A 眼睛", "a"), ("B 面部", "b"), ("C 小狗", "c")]
+PUPILS = [("B1 无瞳孔", "none"), ("B2 负瞳孔", "negative"), ("B3 灵动", "lively")]
+MOUTHS = [
+    ("小嘴", "soft"), ("微笑", "smile"), ("大笑", "grin"), ("W嘴", "w"), ("O嘴", "o"),
+    ("委屈", "frown"), ("撅嘴", "pout"), ("抿嘴", "press"), ("哈欠", "yawn"),
+]
+NOSES = [("三角鼻", "tri"), ("椭圆鼻", "oval"), ("曲线鼻", "curve")]
+AUXES = [("无", "none"), ("泪", "tear"), ("汗", "sweat"), ("心", "heart"), ("星", "star"), ("泡", "bubble")]
 
 
 class Panel:
@@ -60,8 +87,8 @@ class Panel:
         self.serial = serial
         self.target = target
         self.queue = queue.Queue()
-        root.title("DeskPet 眼睛调参面板 · Phase 1.5")
-        root.geometry("620x900")
+        root.title("DeskPet 面部表情调参面板 · Phase 1.6")
+        root.geometry("660x1040")
         self._build()
         self._poll()
 
@@ -135,6 +162,36 @@ class Panel:
                        command=lambda s=st: self.send(f"voice_state {s}")).pack(side="left", padx=2, pady=3)
         ttk.Button(voice_box, text="Mock 会话", command=lambda: self.send("voice mock")).pack(side="left", padx=6)
         ttk.Button(voice_box, text="结束", command=lambda: self.send("voice stop")).pack(side="left")
+
+        face_box = ttk.LabelFrame(outer, text="角色方向 / 瞳孔 / 嘴型 / 鼻子 / 辅助元素")
+        face_box.pack(fill="x", **pad)
+        row0 = ttk.Frame(face_box)
+        row0.pack(fill="x")
+        for label, cid in CHARACTERS:
+            ttk.Button(row0, text=label, width=8,
+                       command=lambda v=cid: self.send(f"char {v}")).pack(side="left", padx=2, pady=2)
+        ttk.Button(row0, text="口型演示", width=9,
+                   command=lambda: self.send("lipdemo 8000")).pack(side="left", padx=6)
+        row1 = ttk.Frame(face_box)
+        row1.pack(fill="x")
+        for label, pid in PUPILS:
+            ttk.Button(row1, text=label, width=10,
+                       command=lambda v=pid: self.send(f"pupil {v}")).pack(side="left", padx=2, pady=2)
+        row2 = ttk.Frame(face_box)
+        row2.pack(fill="x")
+        for label, mid in MOUTHS:
+            ttk.Button(row2, text=label, width=6,
+                       command=lambda v=mid: self.send(f"mouth {v}")).pack(side="left", padx=1, pady=2)
+        ttk.Button(row2, text="自动", width=6,
+                   command=lambda: self.send("mouth auto")).pack(side="left", padx=1)
+        row3 = ttk.Frame(face_box)
+        row3.pack(fill="x")
+        for label, nid in NOSES:
+            ttk.Button(row3, text=label, width=6,
+                       command=lambda v=nid: self.send(f"nose {v}")).pack(side="left", padx=2, pady=2)
+        for label, aid in AUXES:
+            ttk.Button(row3, text=label, width=6,
+                       command=lambda v=aid: self.send(f"aux {v}")).pack(side="left", padx=1, pady=2)
 
         slider_box = ttk.LabelFrame(outer, text="参数（松开滑块即生效）")
         slider_box.pack(fill="x", **pad)

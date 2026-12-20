@@ -1,8 +1,36 @@
 # 项目进度
 
-更新时间：2026-12-19（Phase 1.5b 三种角色方向已完成 WSA 验证，等待用户挑选最终方向；Phase 2 云端语音暂停等 API Key）
+更新时间：2026-12-20（Phase 1.6 B 方案面部表情系统完成 WSA 验证，等待视觉验收；Phase 2 云端语音暂停等 API Key）
 
-## 当前阶段：Phase 1.5b 三种角色方向探索（WSA 已验证，待用户选择）
+## 当前阶段：Phase 1.6 B 方案极简动态面部表情系统（WSA 已验证，待视觉验收）
+
+已确定 **B 方案为 DeskPet 主视觉**；A / C 实现与切换能力保留（`char a|b|c`），后续资源集中 B。全部图形程序化实时生成，无预制图片 / GIF / 序列帧。
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| 瞳孔 B1/B2/B3（负空间瞳孔 + 高光，眼形裁剪，视线驱动，情绪缩放） | 完成 | `compare_pupils.png` |
+| 嘴巴 9 种口型（小嘴/微笑/大笑/W/O/委屈/撅嘴/抿嘴/打哈欠/说话） | 完成 | `compare_mouths.png` |
+| 鼻子（三角/椭圆/曲线，按需出现）+ 脸颊 + 眉毛（单边上扬/内压） | 完成 | `compare_extras.png` |
+| 辅助元素：泪滴/汗滴/爱心/星星/睡眠泡泡（同一时刻最多一个） | 完成 | `compare_extras.png` |
+| 16 种情绪组合 + 强度控制 + 进入/保持/退出过渡 | 完成 | `compare_emotions.png` |
+| 语音口型联动：能量包络快起慢落、打断立即回落 | 完成 | `face_voice.mp4` |
+| 调参面板：26 滑块 + 角色/瞳孔/嘴型/鼻子/辅助元素按钮 + JSON 预设 | 完成 | `tools/eyes_gui.py` |
+| 物料：60s 待机 / 情绪 / 口型 / 触摸视频 + 优化前后对比（图 + 视频） | 完成 | `artifacts/phase1_6/` |
+| 语音链路回归 | 完成 | `run_tests.py --smoke --target wsa --no-build` → PASS 9/9 |
+| **vivo 真机验收** | **NOT TESTED**（本阶段按要求不安装） | 待视觉验收后集中部署 |
+
+推荐默认参数：`artifacts/phase1_6/recommended_defaults.json`（B3 灵动瞳孔 + 冰蓝 + 柔光）。
+
+## 上一阶段：Phase 1.5b 三种角色方向探索（已完成，B 被选定）
+
+
+## Agent 执行效率优化（2026-12-20，Rules 已配置）
+
+- 在 `.trae/rules/project_rules.md` 追加「执行效率规范」（规则 31~37）：内置工具优先、批量并行、减少无效操作、上下文精简、自主执行、沟通效率、质量红线。
+- 只读验证任务（目录结构 + 定位 3 文件 + 搜索 setEmotion + 实现与调用关系）：Shell 调用 0 次，内置工具调用 6 次（2 Glob/Grep + 2 Grep + 1 Grep + 1 Read），并行批次 3 次，文件重复读取 0 次（`fun setEmotion` 重复搜索 1 次）；验证结论：`DebugCommands`/`EyeEngine` 内部多路径 → `EyeEngine.setEmotion` → `ExpressionController.setEmotion`。
+- 遗留瓶颈：Agent 外层 Shell 仍固定启动 PowerShell 5.1（单次约 9~13s），Rules 只能减少 Shell 调用次数，无法改变 Shell 类型或复用会话。
+
+## 上一阶段（Phase 1.5b）：三种角色方向探索（已完成，B 被选定）
 
 补充需求要求不再局限于两只眼睛，探索三条独立视觉方向，全部由代码实时生成（无预制图片 / GIF / 精灵图 / 序列帧）。
 

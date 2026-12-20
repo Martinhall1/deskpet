@@ -430,6 +430,19 @@ class PetRig {
                 t.tailWag = maxOf(t.tailWag, 0.3f * k)
                 t.earLift -= 0.2f * k
             }
+            Emotion.TOUCHED -> {
+                t.smile += 0.6f * k
+                t.tailWag = maxOf(t.tailWag, 0.5f * k)
+                t.headBury += 0.2f * k
+                t.earLift += 0.2f * k
+            }
+            Emotion.DOTING -> {
+                t.tailWag = maxOf(t.tailWag, 0.9f * k)
+                t.headTilt += 10f * k
+                t.smile += 0.5f * k
+                t.earLift += 0.5f * k
+                t.headScale += 0.03f * k
+            }
             Emotion.NEUTRAL -> Unit
         }
     }

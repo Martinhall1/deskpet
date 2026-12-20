@@ -133,6 +133,26 @@ def make_char_scene(kind):
     return fn
 
 
+def scene_face_lip(serial, dur):
+    """说话口型演示：合成能量包络驱动嘴形（不调用云端）。"""
+    eyes.send("lipdemo 16000", serial, wait=0.6)
+    time.sleep(max(0.0, dur - 1.2))
+
+
+def face_switch(serial):
+    """切到 B 方案（Phase 1.6 主视觉）。"""
+    eyes.send("wake", serial, wait=0.3)
+    eyes.send("char b", serial, wait=0.7)
+    eyes.send("pose sit", serial, wait=0.4)
+
+
+def with_face(fn):
+    def run(*args):
+        face_switch(args[0])
+        return fn(*args)
+    return run
+
+
 SCENES = {
     "idle": (60, scene_idle),
     "emotions": (30, scene_emotions),
@@ -141,6 +161,10 @@ SCENES = {
     "char_a": (22, make_char_scene("a")),
     "char_b": (22, make_char_scene("b")),
     "char_c": (22, make_char_scene("c")),
+    "face_idle": (60, with_face(scene_idle)),
+    "face_emotions": (30, with_face(scene_emotions)),
+    "face_touch": (30, with_face(scene_touch)),
+    "face_voice": (30, with_face(scene_face_lip)),
 }
 
 
@@ -219,6 +243,9 @@ def main():
     try:
         # 场景动作（touch 需要 adb 句柄，直接注入真实触摸事件）
         if args.scene == "touch":
+            scene_touch(args.serial, dur, adb, dev)
+        elif args.scene == "face_touch":
+            face_switch(args.serial)
             scene_touch(args.serial, dur, adb, dev)
         else:
             fn(args.serial, dur)

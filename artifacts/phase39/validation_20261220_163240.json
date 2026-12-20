@@ -1,0 +1,45 @@
+{
+  "target": "vivo",
+  "serial": "10AD141NKB0011G",
+  "time": "2026-12-20 16:32:40",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 5,
+    "MOCK PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 1
+  },
+  "results": [
+    {
+      "name": "配置体检",
+      "status": "PASS",
+      "detail": "key_source=secure_store model=qwen3.8-omni-flash-realtime profile=baseline"
+    },
+    {
+      "name": "摄像头启动",
+      "status": "PASS",
+      "detail": "running"
+    },
+    {
+      "name": "诊断叠层开启",
+      "status": "PASS",
+      "detail": "正常模式默认关闭"
+    },
+    {
+      "name": "人脸检测（真实画面）",
+      "status": "NOT TESTED",
+      "detail": "本周期未检测到人脸；请在测试时站到手机前"
+    },
+    {
+      "name": "叠层截图",
+      "status": "PASS",
+      "detail": "D:\\Codex\\22-手机宠物\\artifacts\\phase39\\camera_overlay.png"
+    },
+    {
+      "name": "诊断叠层关闭",
+      "status": "PASS",
+      "detail": "已恢复正常显示"
+    }
+  ]
+}

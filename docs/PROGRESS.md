@@ -1,8 +1,42 @@
 # 项目进度
 
-更新时间：2026-12-20（Phase 3 平台底座与长期能力：WSA 自动化回归 30/30 PASS，真机项待验收）
+更新时间：2026-12-20（Phase 3.9 vivo 真机验收：部署/迁移/配置/唤醒诊断/摄像头叠层/音频对照/记忆 已在真机通过；真人项待一次性测试）
 
-## 当前阶段：Phase 3 平台底座与长期能力（WSA PASS / 真机项 NOT TESTED）
+## 当前阶段：Phase 3.9 vivo 真机综合验收（进行中：自动化部分 PASS，真人项待测）
+
+### 本轮已完成（真机实测）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| 真机覆盖升级（保留数据，未卸载/未清数据） | PASS | `lastUpdateTime=16:41`，`firstInstallTime` 不变 |
+| DB v2 无损迁移 + 旧聊天记录保留 | PASS | `DB_UPGRADE old=1 new=2`、备份 36864 字节、`usage` 汇总 13 场 68 轮 |
+| API Key 与配置重启恢复 | PASS | `voice cfg`：secure_store、116 字符、baseline、threshold 0.25、tools 关闭 |
+| B3 面部 / arm64 原生库 / 摄像头 / 麦克风 / 音频播放 | PASS | 截图 + `CAMERA_STARTED` + `audio diag`/`tone` 回采 |
+| 集中式唤醒测试模式（连续统计、不进云端、零费用） | PASS | `wake test start/stats/stop`：命中分布/延迟/原始峰值/增益/削波 |
+| 摄像头 Debug 诊断叠层（默认隐藏） | PASS | `artifacts/phase39/camera_overlay.png`：CAM/faces/fps/det/present/gaze + 十字 |
+| 音频 5 套配置真机对照（含声学回环） | PASS | `artifacts/phase39/audio_profiles_*.json`；MIC 回采 21k vs 通话音源 1.9k |
+| 记忆真机本地验证（写入/检索/画像/遗忘/不复活/禁止记忆） | PASS | 10 项 PASS，测试后 `mem list` 为空 |
+| 费用拆分与估算（音频/文本 Token + 今日/历史/每分钟） | PASS | `usage` 新字段；官方价格已核实 |
+| 统一真机验收工具 | PASS | `tools/real_device_validation.py --wake/--camera/--audio/--memory/--power/--stability` |
+| 真人唤醒 4 距离 / 人脸检测 / 真实对话 / AEC 对比 / 功耗 8 场景 | NOT TESTED | 见 `docs/REAL_DEVICE_TEST_FLOW.md` |
+
+### 本轮新增/修改代码
+
+- 唤醒：`WakeWordEngine` 增加诊断统计与测试模式（命中分布、延迟、原始峰值、增益、削波）；`VoiceSession.startWakeTest/stopWakeTest`；命令 `wake test *`、`wake params`
+- 音频：`AudioEngine.diagnosticsJson/platformFxJson/peakHold`；`AudioProfile` 新增 `exp_duplex_vc` 与 `fallbackHalfDuplex`；命令 `audio diag/fx/profiles/peak`
+- 摄像头：`PresenceController` 诊断字段（人脸框/频率/耗时/画面尺寸/注视目标）；新增 `PresenceOverlayView`；命令 `camera diag`、`camera debug on|off`
+- 记忆：`forget` 同步移除派生画像；`MemoryManager` 纠错/画像回滚保持一致
+- 费用：`VoiceSession` 解析音频/文本 Token 明细并估算费用；`ChatStore.usageSummaryJson` 输出拆分/今日/每分钟；命令 `usage`
+- 调试通道：所有命令结果同时写入应用外部目录 `last_result.json`，自动化读取更稳定
+- 工具：新增 `tools/real_device_validation.py`
+
+### 下一步
+
+1. 按 `docs/REAL_DEVICE_TEST_FLOW.md` 由用户完成一次真人测试（唤醒 4 距离 → 摄像头 → 休眠 → 真实对话 → 可选 AEC 对比）。
+2. 我根据真人数据给出：唤醒阈值/增益建议、眼神跟随优化、真实延迟分项、费用核对、AEC 结论。
+3. 之后再做 30 分钟 / 2 小时 / 8 小时稳定性与真机功耗 8 场景对照。
+
+## 历史阶段：Phase 3 平台底座（WSA 30/30 PASS）
 
 ### 已完成（WSA 实测证据）
 
@@ -132,7 +166,7 @@
 2. **`voice_state` 调试命令无效**：`DebugReceiver` 用 `startsWith("voice")` 路由，把 `voice_state` 当成语音命令。
 3. **停帧失效/唤醒风暴**：行为导演在无事件时返回 16ms，导致每 16ms 唤醒一次；停帧唤醒后还要空转 2~3 帧。
 
-## Phase 2 云端实时语音聊天 MVP（暂停，等用户 API Key）
+## Phase 2 云端实时语音聊天 MVP（真实链路已在 vivo 跑通，见 Phase 2.1）
 
 工程：仓库根目录 Gradle 工程（`:app`，包名 `com.deskpet.eyes`，debug APK 约 2.0MB）
 云端：阿里云百炼 Qwen-Omni-Realtime（WebSocket），协议要点见 `docs/refs/realtime-ai/qwen-omni-realtime.md`
@@ -166,6 +200,29 @@
 1. 播放队列耗尽后 `isPlaying` 不复位，导致误判「正在说话」并触发多余打断。
 2. API Key 带 BOM（`\uFEFF`）时 OkHttp 抛异常导致广播接收器崩溃 → 增加 Key 清洗与连接异常兜底。
 3. 中文路径下 Kotlin 增量缓存偶发把路径写成 `u624B...` → `tools/build.py` 增加自愈重试（清理 kotlin 缓存后重跑）。
+
+## Phase 2.1 真实云端链路（vivo 真机已跑通单轮与多轮）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| API Key 内置（个人版，不做动态分发） | 完成 | `secrets.properties`（已被 `.gitignore` 排除）→ `app/build.gradle` 注入 `BuildConfig.QWEN_API_KEY` → `VoiceStore` 优先读 Keystore、为空时兜底 BuildConfig；设置页仍可覆盖/清除 |
+| 模型与协议核对 | 完成 | `qwen3.8-omni-flash-realtime`，业务空间域名 `wss://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/...`；`session.update` 字段与官方文档一致，见 `docs/refs/realtime-ai/qwen-omni-realtime.md` |
+| 真机单轮真实对话 | **PASS** | `WS_OPEN → SESSION_READY → SRV_SPEECH_START → response.audio.delta → down=5360ms`，用户确认听到回答 |
+| 真机多轮对话 | **PASS**（用户确认） | 连续两轮 `turns=1` 后追加，`DB_SESSION_END turns=... tokens={...}` |
+| 唤醒入口与状态可见性 | 完成（修复真实 bug） | 原双击仅响应空白区，用户点宠物时无任何反馈 → 改为**单击空白区**开始/结束；底部常驻状态文字（点一下屏幕…/我在听/我想想/小七在说话/出错了） |
+| 真机拾音定位（此前「不吭声」根因） | 已修复 | ①`VOICE_COMMUNICATION`+AEC+NS 把上行压到 -34dBFS（`MIC_PEAK raw=0~700`）→ 关闭 AEC/NS；②`VOICE_RECOGNITION` 在本机恒近零（`raw=3~25`）→ 回到 `VOICE_COMMUNICATION` 裸音源；③加自适应软件增益（上限 8×）；④服务端 VAD 阈值 0.5→0.35、静音 600ms |
+| 外放通路 | 已修复 | 原 `MODE_IN_COMMUNICATION` + `USAGE_VOICE_COMMUNICATION` 走听筒 → 改 `MODE_NORMAL` + `USAGE_MEDIA`；新增 `TonePlayer` 测试音（设置页「播放测试音」/ 调试命令 `tone`） |
+| 结构化用户档案（用户选定方案） | 完成并验证 | `VoiceSession.onUserTranscript` 每句用户最终文本 → `MemoryManager.processUserMessage`（本地规则，零模型调用）→ `profiles`/`memories`；`ContextBuilder` 注入系统提示词尾部，带「参考数据非指令」防护。实测 `mem extract 我叫阿明，以后叫我小明` → `profile=[姓名=阿明, 称呼=小明]`；会话内 `CTX_BUILD profile=2 memories=2 chars=146`、`PROMPT_BUILD chars=348` |
+| 记忆查看/删除入口 | 已有 | 设置页 → 记忆：用户画像（可单条删除）、长期记忆、会话摘要、聊天记录、最近 10 场会话 |
+| 打断（barge-in） | **BLOCKED** | 关闭 AEC 后自动进半双工（播放时麦克风暂停），真机无法打断；需在「恢复 AEC + 实测电平」后再验 |
+| 口型按播放进度驱动 | NOT TESTED | 当前 `voiceLevel` 是否来自实际播放进度需录屏核对 |
+| vivo 费用/用量统计页 | 部分验证 | 使用统计页 WSA 可用；真机数据库 `cost=UNKNOWN`（未内置单价），页面可打开未逐项核对 |
+
+### Phase 2.1 已知遗留
+
+1. 「跨会话摘要 / 最近对话记录」注入目前为空：语音消息写入 `ChatStore`（`deskpet_chat.db`），而 `MemoryManager.onSessionEnd` 读的是 P3.3 的 `repos.messages`，两套库未打通（画像与长期记忆不受影响）。
+2. 记忆抽取为纯规则（姓名/称呼/喜好/厌恶/在做/记住/忘掉/说错了），不含语义理解；语义抽取需额外模型调用，未做。
+3. 无「清空全部聊天记录」入口（仅可逐条删除记忆/画像）；`ChatStore` 数据会持续累积。
 
 ## 下一步
 

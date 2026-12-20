@@ -36,6 +36,9 @@ class WakeWordEngine(private val ctx: Context) {
     @Volatile var running = false
         private set
     @Volatile private var handoff = false
+    /** 集中式唤醒测试模式：命中后不进入会话，只累计统计，方便连续说多次。 */
+    @Volatile var testMode = false
+        private set
     @Volatile private var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
     private var thread: Thread? = null
     private var record: AudioRecord? = null
@@ -46,6 +49,27 @@ class WakeWordEngine(private val ctx: Context) {
     private var lastWakeAt = 0L
     private var gain = 1f
 
+    // ---- 唤醒诊断统计（原始麦克风/增益/削波/命中/延迟） ----
+    private val statsLock = Any()
+    private data class Hit(
+        val keyword: String,
+        val atMs: Long,
+        val latencyMs: Long,
+        val rawPeak: Int,
+        val gain: Float,
+        val clipPct: Float,
+    )
+
+    private val hits = ArrayList<Hit>()
+    private var frames = 0L
+    private var samplesTotal = 0L
+    private var clipSamples = 0L
+    private var peakSum = 0.0
+    private var peakMax = 0
+    private var gainSum = 0.0
+    private var startedAt = 0L
+    private var speechOnsetAt = 0L
+
     /** 默认唤醒词（拼音格式与模型 tokens 一致；显示文本在 @ 后面）。 */
     var keywordsPinyin: String = DEFAULT_KEYWORDS_PINYIN
     var threshold: Float = 0.25f
@@ -53,15 +77,27 @@ class WakeWordEngine(private val ctx: Context) {
 
     fun isLoaded(): Boolean = spotter != null
 
-    fun start(cb: Callback): Boolean {
+    fun start(cb: Callback, test: Boolean = false): Boolean {
         if (running) return true
         callback = cb
+        testMode = test
         synchronized(pendingLock) { pending.clear() }
+        synchronized(statsLock) {
+            hits.clear()
+            frames = 0
+            clipSamples = 0
+            samplesTotal = 0
+            peakSum = 0.0
+            peakMax = 0
+            gainSum = 0.0
+            startedAt = 0L
+            speechOnsetAt = 0L
+        }
         handoff = false
         lastWakeAt = 0L
         running = true
         thread = Thread({ loop() }, "deskpet-wake").apply { isDaemon = true; start() }
-        Log.i(TAG, "WAKE_START threshold=$threshold score=$score words=${keywordsPinyin.take(60)}")
+        Log.i(TAG, "WAKE_START threshold=$threshold score=$score test=$test words=${keywordsPinyin.take(60)}")
         return true
     }
 
@@ -84,6 +120,96 @@ class WakeWordEngine(private val ctx: Context) {
             pending.clear()
             return out
         }
+    }
+
+    private fun recordHit(keyword: String, now: Long, rawPeak: Int, g: Float) {
+        synchronized(statsLock) {
+            val clipPct = if (samplesTotal > 0) (clipSamples * 100.0 / samplesTotal).toFloat() else 0f
+            val latency = if (speechOnsetAt > 0) now - speechOnsetAt else 0L
+            hits.add(Hit(keyword, now, latency, rawPeak, g, clipPct))
+            Log.i(TAG, "WAKE_TEST_HIT keyword=$keyword idx=${hits.size} latency_ms=$latency raw_peak=$rawPeak gain=${"%.2f".format(g)} clip_pct=${"%.2f".format(clipPct)}")
+        }
+    }
+
+    /** 集中式唤醒测试统计（不含任何音频，仅电平与命中数据）。 */
+    fun statsJson(): String {
+        synchronized(statsLock) {
+            val durationS = if (startedAt > 0) (SystemClock.elapsedRealtime() - startedAt) / 1000.0 else 0.0
+            val byKeyword = LinkedHashMap<String, Int>()
+            for (h in hits) byKeyword[h.keyword] = (byKeyword[h.keyword] ?: 0) + 1
+            val latencies = hits.map { it.latencyMs }.filter { it > 0 }
+            val rawPeaks = hits.map { it.rawPeak }
+            val gains = hits.map { it.gain }
+            val sb = StringBuilder()
+            sb.append('{')
+            sb.append("\"mode\":\"").append(if (testMode) "test" else "normal").append("\",")
+            sb.append("\"running\":").append(running).append(',')
+            sb.append("\"threshold\":").append(threshold).append(',')
+            sb.append("\"score\":").append(score).append(',')
+            sb.append("\"duration_s\":").append("%.1f".format(durationS)).append(',')
+            sb.append("\"frames\":").append(frames).append(',')
+            sb.append("\"raw_peak_avg\":").append(if (frames > 0) (peakSum / frames).toInt() else 0).append(',')
+            sb.append("\"raw_peak_max\":").append(peakMax).append(',')
+            sb.append("\"gain_avg\":").append("%.2f".format(if (frames > 0) gainSum / frames else 1.0)).append(',')
+            sb.append("\"clip_pct\":").append("%.3f".format(if (samplesTotal > 0) clipSamples * 100.0 / samplesTotal else 0.0)).append(',')
+            sb.append("\"hits\":").append(hits.size).append(',')
+            sb.append("\"hits_by_keyword\":{")
+            var first = true
+            for ((k, v) in byKeyword) {
+                if (!first) sb.append(',')
+                first = false
+                sb.append(org.json.JSONObject.quote(k)).append(':').append(v)
+            }
+            sb.append("},")
+            sb.append("\"hit_latency_ms\":{")
+            sb.append("\"n\":").append(latencies.size)
+            if (latencies.isNotEmpty()) {
+                val sorted = latencies.sorted()
+                sb.append(",\"avg\":").append(sorted.average().toInt())
+                sb.append(",\"min\":").append(sorted.first())
+                sb.append(",\"max\":").append(sorted.last())
+                sb.append(",\"p50\":").append(sorted[sorted.size / 2])
+            }
+            sb.append("},")
+            sb.append("\"hit_raw_peak\":{")
+            sb.append("\"n\":").append(rawPeaks.size)
+            if (rawPeaks.isNotEmpty()) {
+                sb.append(",\"min\":").append(rawPeaks.min()).append(",\"avg\":").append(rawPeaks.average().toInt()).append(",\"max\":").append(rawPeaks.max())
+            }
+            sb.append("},")
+            sb.append("\"hit_gain\":{")
+            sb.append("\"n\":").append(gains.size)
+            if (gains.isNotEmpty()) sb.append(",\"avg\":").append("%.2f".format(gains.average()))
+            sb.append("},")
+            sb.append("\"timeline\":[")
+            val base = if (startedAt > 0) startedAt else 0L
+            hits.forEachIndexed { i, h ->
+                if (i > 0) sb.append(',')
+                sb.append("{\"t_s\":").append("%.1f".format((h.atMs - base) / 1000.0))
+                    .append(",\"kw\":").append(org.json.JSONObject.quote(h.keyword))
+                    .append(",\"latency_ms\":").append(h.latencyMs)
+                    .append(",\"raw_peak\":").append(h.rawPeak)
+                    .append(",\"gain\":").append("%.2f".format(h.gain))
+                    .append('}')
+            }
+            sb.append("]}")
+            return sb.toString()
+        }
+    }
+
+    fun resetStats() {
+        synchronized(statsLock) {
+            hits.clear()
+            frames = 0
+            samplesTotal = 0
+            clipSamples = 0
+            peakSum = 0.0
+            peakMax = 0
+            gainSum = 0.0
+            startedAt = SystemClock.elapsedRealtime()
+            speechOnsetAt = 0L
+        }
+        Log.i(TAG, "WAKE_STATS_RESET")
     }
 
     fun stop() {
@@ -212,6 +338,8 @@ class WakeWordEngine(private val ctx: Context) {
         Log.i(TAG, "WAKE_READY")
         val buf = ShortArray(FRAME_SAMPLES)
         gain = 1f
+        startedAt = SystemClock.elapsedRealtime()
+        Log.i(TAG, "WAKE_STATS_START test=$testMode")
         while (running) {
             val n = try {
                 rec.read(buf, 0, buf.size)
@@ -228,7 +356,22 @@ class WakeWordEngine(private val ctx: Context) {
             val want = if (peak in 120..6000) (6000f / peak).coerceIn(1f, 8f) else 1f
             gain += (want - gain) * 0.15f
             val g = if (gain > 1.05f) gain else 1f
-            val floats = FloatArray(n) { (buf[it] * g).coerceIn(-32768f, 32767f) / 32768f }
+            var clipped = 0
+            val floats = FloatArray(n) { i ->
+                val v = buf[i] * g
+                if (v >= 32700f || v <= -32700f) clipped++
+                v.coerceIn(-32768f, 32767f) / 32768f
+            }
+            synchronized(statsLock) {
+                frames++
+                samplesTotal += n
+                clipSamples += clipped
+                peakSum += peak
+                gainSum += g
+                if (peak > peakMax) peakMax = peak
+                // 语音起点：原始峰值超过阈值即视为开始说话，用于计算命中延迟
+                if (peak >= SPEECH_ONSET_PEAK) speechOnsetAt = SystemClock.elapsedRealtime()
+            }
             if (handoff) {
                 appendPending(floats, n, g)
                 continue
@@ -241,10 +384,15 @@ class WakeWordEngine(private val ctx: Context) {
                     if (keyword.isNotBlank()) {
                         kws.reset(st)
                         val now = SystemClock.elapsedRealtime()
-                        if (now - lastWakeAt < COOLDOWN_MS) continue
+                        val cooldown = if (testMode) TEST_COOLDOWN_MS else COOLDOWN_MS
+                        if (now - lastWakeAt < cooldown) continue
                         lastWakeAt = now
-                        handoff = true
-                        Log.i(TAG, "WAKE_DETECTED keyword=$keyword")
+                        recordHit(keyword, now, peak, g)
+                        if (!testMode) handoff = true
+                        Log.i(
+                            TAG,
+                            "WAKE_DETECTED keyword=$keyword test=$testMode latency_ms=${now - (if (speechOnsetAt > 0) speechOnsetAt else now)} raw_peak=$peak gain=${"%.2f".format(g)}",
+                        )
                         callback?.onWake(keyword)
                     }
                 }
@@ -330,6 +478,8 @@ class WakeWordEngine(private val ctx: Context) {
         private const val FRAME_BYTES = FRAME_SAMPLES * 2
         private const val MAX_PENDING_BYTES = SAMPLE_RATE * 2 * 3 // 唤醒后最多缓存 3 秒
         private const val COOLDOWN_MS = 1500L
+        private const val TEST_COOLDOWN_MS = 900L
+        private const val SPEECH_ONSET_PEAK = 900
 
         const val DEFAULT_KEYWORDS_PINYIN =
             "x iǎo q ī x iǎo q ī @小七小七/n ǐ h ǎo x iǎo q ī @你好小七"

@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.util.Log
@@ -51,6 +52,29 @@ class AudioEngine(private val ctx: Context) {
     /** 当前音频实验配置（开始会话前设置，start 时生效）。 */
     @Volatile var profile: AudioProfile = AudioProfile.BASELINE
     @Volatile var lastGain: Float = 1f
+
+    // ---- 音频诊断（用于 AudioSource/AEC/NS/AGC/路由/削波 对照） ----
+    @Volatile var lastRawPeak: Int = 0
+        private set
+    @Volatile var captureGain: Float = 1f
+        private set
+    /** 峰值保持（用于声学回环：重置后读取窗口内最大原始峰值）。 */
+    @Volatile var peakHold: Int = 0
+        private set
+
+    fun resetPeakHold() {
+        peakHold = 0
+    }
+    @Volatile var aecAvailable: Boolean = false
+        private set
+    @Volatile var nsAvailable: Boolean = false
+        private set
+    @Volatile var agcAvailable: Boolean = false
+        private set
+    @Volatile var inputSessionId: Int = 0
+        private set
+    @Volatile private var captureSamples = 0L
+    @Volatile private var clippedSamples = 0L
         private set
 
     private var record: AudioRecord? = null
@@ -60,7 +84,6 @@ class AudioEngine(private val ctx: Context) {
     private var captureThread: Thread? = null
     private var playThread: Thread? = null
     private var focusRequest: AudioFocusRequest? = null
-
     private val queue = ArrayDeque<ByteArray>()
     private val queueLock = Object()
     /** 上行软件增益（自适应，1.0 表示不放大）。 */
@@ -99,6 +122,12 @@ class AudioEngine(private val ctx: Context) {
             return false
         }
         record = rec
+        inputSessionId = rec.audioSessionId
+        captureSamples = 0
+        clippedSamples = 0
+        aecAvailable = try { AcousticEchoCanceler.isAvailable() } catch (_: Exception) { false }
+        nsAvailable = try { NoiseSuppressor.isAvailable() } catch (_: Exception) { false }
+        agcAvailable = try { AutomaticGainControl.isAvailable() } catch (_: Exception) { false }
 
         // 系统回声消除 / 降噪：按 AudioProfile 独立开关，默认 baseline 关闭。
         // vivo 实测开启后上行被压制到几乎无声（VAD 不触发），因此只作为实验配置，需真机对比验证。
@@ -209,6 +238,45 @@ class AudioEngine(private val ctx: Context) {
     }
 
     /** 用户打断：立刻停止出声并清空待播内容。 */
+    /** 音频配置与实时状态诊断（不含音频内容），用于 4 套配置对照与 AEC 评估。 */
+    fun diagnosticsJson(): String {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val route = try {
+            val types = ArrayList<String>()
+            am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d -> types.add(d.type.toString()) }
+            if (am?.isSpeakerphoneOn == true) types.add("speakerphone") else types.add("earpiece")
+            types.joinToString(",")
+        } catch (e: Exception) {
+            "unavailable"
+        }
+        val clipPct = if (captureSamples > 0) clippedSamples * 100.0 / captureSamples else 0.0
+        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
+    }
+
+    private fun sourceName(src: Int): String = when (src) {
+        MediaRecorder.AudioSource.MIC -> "MIC"
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
+        MediaRecorder.AudioSource.DEFAULT -> "DEFAULT"
+        MediaRecorder.AudioSource.CAMCORDER -> "CAMCORDER"
+        else -> "src_$src"
+    }
+
+    /** 平台 AEC/NS 能力清单（与具体配置无关）。 */
+    fun platformFxJson(): String = try {
+        val aec = AcousticEchoCanceler.isAvailable()
+        val ns = NoiseSuppressor.isAvailable()
+        val agc = AutomaticGainControl.isAvailable()
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val types = ArrayList<String>()
+        am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d -> types.add(d.type.toString()) }
+        val inTypes = ArrayList<String>()
+        am?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.forEach { d -> inTypes.add(d.type.toString()) }
+        """{"aec":$aec,"ns":$ns,"agc":$agc,"outputs":${org.json.JSONArray(types)},"inputs":${org.json.JSONArray(inTypes)},"sdk":${Build.VERSION.SDK_INT},"device":"${Build.MANUFACTURER} ${Build.MODEL}"}"""
+    } catch (e: Exception) {
+        """{"error":"${e.javaClass.simpleName}"}"""
+    }
+
     fun interruptPlayback() {
         synchronized(queueLock) {
             queue.clear()
@@ -246,13 +314,21 @@ class AudioEngine(private val ctx: Context) {
                 // 每秒输出一次采集峰值：用于判断「麦克风是否真的有声音」，
                 // 0 表示硬件/隐私开关层面就是静音，非 0 但服务端不响应则是格式或灵敏度问题。
                 val rawPeak = updateInputLevel(buf, n)
+                lastRawPeak = rawPeak
+                if (rawPeak > peakHold) peakHold = rawPeak
+                captureSamples += n
                 // 软件增益：按当前 AudioProfile 的上限/目标电平把过小输入拉回云端 VAD 能感知的电平
                 val agcMax = profile.agcMax
                 val agcTarget = profile.agcTarget
                 val want = if (rawPeak in 150..6000) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
                 agcGain += (want - agcGain) * 0.25f
+                captureGain = agcGain
                 lastGain = agcGain
                 if (agcGain > 1.05f) applyGain(buf, n, agcGain)
+                for (i in 0 until n) {
+                    val v = buf[i].toInt()
+                    if (v >= 32700 || v <= -32700) clippedSamples++
+                }
                 peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
                 framesSinceLog++
                 if (framesSinceLog >= 1000 / FRAME_MS) {

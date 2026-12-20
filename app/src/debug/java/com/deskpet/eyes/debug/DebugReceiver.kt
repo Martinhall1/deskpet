@@ -34,6 +34,8 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"opened":"settings"}"""
             }
 
+            cmd == "usage" -> com.deskpet.eyes.voice.ChatStore(context).usageSummaryJson()
+
             cmd == "db" -> """{"ok":true,"last":${ChatStore(context).lastSessionJson()}}"""
 
             // Phase 3 架构自检：迁移 / Repository / 墓碑 / 事件去重 / 同步契约
@@ -60,6 +62,8 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("mem ") || cmd == "mem" -> memoryResult(context, cmd)
 
             cmd.startsWith("wake ") -> wakeResult(context, cmd, voice)
+
+            cmd.startsWith("camera ") -> presenceResult(context, cmd)
 
             cmd.startsWith("presence") -> presenceResult(context, cmd)
 
@@ -94,6 +98,21 @@ class DebugReceiver : BroadcastReceiver() {
         // 命令可能把动画从停帧状态唤醒
         EngineHolder.view?.ensureRunning()
         Log.i(TAG, "DBG $result")
+        // 结果同时写入应用外部目录：自动化脚本用文件读取代替 logcat 解析，避免并发日志错行/超时
+        try {
+            val dir = context.getExternalFilesDir(null)
+            if (dir != null) {
+                val f = java.io.File(dir, "last_result.json")
+                f.writeText(
+                    org.json.JSONObject()
+                        .put("cmd", cmd)
+                        .put("ts", System.currentTimeMillis())
+                        .put("result", result)
+                        .toString()
+                )
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun voiceResult(
@@ -118,6 +137,32 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "audio state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
+            cmd == "audio diag" -> """{"ok":true,"diag":${voice.audioDiagJson()},"fx":${voice.audioFxJson()}}"""
+
+            cmd == "audio fx" -> """{"ok":true,"fx":${voice.audioFxJson()}}"""
+
+            cmd == "audio peak reset" -> {
+                voice.resetAudioPeak()
+                """{"ok":true,"peak":${voice.audioPeakJson()}}"""
+            }
+
+            cmd == "audio peak" -> """{"ok":true,"peak":${voice.audioPeakJson()}}"""
+
+            cmd == "audio profiles" -> {
+                val arr = org.json.JSONArray()
+                for (p in com.deskpet.eyes.voice.AudioProfile.entries) {
+                    arr.put(
+                        org.json.JSONObject()
+                            .put("id", p.id).put("label", p.label).put("source", p.source)
+                            .put("aec", p.useAec).put("ns", p.useNs).put("agc_max", p.agcMax)
+                            .put("agc_target", p.agcTarget).put("vad", p.vadThreshold)
+                            .put("half_duplex", p.forceHalfDuplex).put("desc", p.desc)
+                    )
+                }
+                """{"ok":true,"current":"${com.deskpet.eyes.voice.VoiceStore(context).load().audioProfile}","profiles":$arr}"""
+            }
+
+
             cmd.startsWith("audio profile ") -> {
                 val id = cmd.removePrefix("audio profile ").trim()
                 val prof = com.deskpet.eyes.voice.AudioProfile.from(id)
@@ -127,6 +172,15 @@ class DebugReceiver : BroadcastReceiver() {
                 store.save(s)
                 voice.onSettingsChanged()
                 """{"ok":true,"profile":"${prof.id}","label":${org.json.JSONObject.quote(prof.label)},"desc":${org.json.JSONObject.quote(prof.desc)},"force_half_duplex":${prof.forceHalfDuplex},"vad":${prof.vadThreshold},"agc_max":${prof.agcMax},"note":"重新开始会话后生效"}"""
+            }
+
+            cmd == "voice tools on" || cmd == "voice tools off" -> {
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.toolsEnabled = cmd.endsWith("on")
+                store.save(s)
+                voice.onSettingsChanged()
+                """{"ok":true,"tools_enabled":${s.toolsEnabled},"note":"下一次会话生效"}"""
             }
 
             cmd.startsWith("voice followup ") -> {
@@ -141,6 +195,19 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "voice wake mock" -> """{"ok":${voice.debugWakeMock()},"session":${voice.stateJson()}}"""
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
+
+            // 配置体检：只报告来源与长度，不输出 Key 明文
+            cmd == "voice cfg" -> {
+                val s = com.deskpet.eyes.voice.VoiceStore(context).load()
+                val secureLen = com.deskpet.eyes.voice.SecureStore.get(context).length
+                val bcLen = com.deskpet.eyes.BuildConfig.QWEN_API_KEY.trim().length
+                val src = when {
+                    secureLen > 0 -> "secure_store"
+                    bcLen > 0 -> "build_config"
+                    else -> "none"
+                }
+                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled}}"""
+            }
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
             cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
             cmd == "voice chat" -> """{"ok":true,"messages":${ChatStore(context).recentMessagesJson(6)}}"""
@@ -226,6 +293,13 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"result":${mm.processUserMessage(text)}}"""
             }
 
+            // 删除单个画像键（调试/测试数据清理用）
+            cmd.startsWith("mem unprofile ") -> {
+                val k = cmd.removePrefix("mem unprofile ").trim()
+                repos.profiles.remove(k)
+                """{"ok":true,"key":"$k"}"""
+            }
+
             cmd == "mem export" -> {
                 val json = mm.exportJson()
                 val dir = java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "export").apply { mkdirs() }
@@ -263,6 +337,37 @@ class DebugReceiver : BroadcastReceiver() {
     ): String {
         return when {
             cmd == "wake state" -> """{"ok":true,"session":${voice?.stateJson() ?: "null"}}"""
+
+            // 集中式唤醒测试：连续说多次、不进入云端会话、不产生费用
+            cmd == "wake test start" -> {
+                val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+                val ok = v.startWakeTest()
+                """{"ok":$ok,"stats":${v.wakeTestStatsJson()}}"""
+            }
+
+            cmd == "wake test stop" -> {
+                val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+                val ok = v.stopWakeTest()
+                """{"ok":$ok,"stats":${v.wakeTestStatsJson()}}"""
+            }
+
+            cmd == "wake test stats" || cmd == "wake test report" -> {
+                val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+                """{"ok":true,"stats":${v.wakeTestStatsJson()}}"""
+            }
+
+            cmd == "wake test reset" -> {
+                val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+                v.resetWakeTestStats()
+                """{"ok":true,"stats":${v.wakeTestStatsJson()}}"""
+            }
+
+            cmd.startsWith("wake params") -> {
+                val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+                val p = cmd.removePrefix("wake params").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                v.applyWakeParams(p.getOrNull(0)?.toFloatOrNull(), p.getOrNull(1)?.toFloatOrNull())
+            }
+
             cmd == "wake on" || cmd == "wake off" || cmd == "wake privacy on" || cmd == "wake privacy off" -> {
                 val store = com.deskpet.eyes.voice.VoiceStore(context)
                 val s = store.load()
@@ -295,6 +400,14 @@ class DebugReceiver : BroadcastReceiver() {
         val pc = EngineHolder.presence ?: return """{"ok":false,"error":"presence_not_ready"}"""
         return when {
             cmd == "presence" || cmd == "presence state" -> """{"ok":true,"presence":${pc.snapshotJson()}}"""
+
+            cmd == "camera diag" -> """{"ok":true,"diag":${pc.diagnosticsJson()}}"""
+
+            cmd == "camera debug on" || cmd == "camera debug off" -> {
+                pc.debugOverlay = cmd.endsWith("on")
+                """{"ok":true,"overlay":${pc.debugOverlay},"diag":${pc.diagnosticsJson()}}"""
+            }
+
             cmd.startsWith("presence feed ") -> {
                 val p = cmd.removePrefix("presence feed ").trim().split(Regex("\\s+"))
                 val present = p.getOrNull(0) == "1"

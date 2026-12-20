@@ -17,7 +17,7 @@ import kotlin.math.sin
  */
 object TonePlayer {
 
-    fun play(freq: Double = 600.0, ms: Int = 800, amplitude: Int = 8000): Boolean = try {
+    fun play(freq: Double = 600.0, ms: Int = 800, amplitude: Int = 14000): Boolean = try {
         val sr = 24000
         val n = sr * ms / 1000
         val buf = ByteArray(n * 2)

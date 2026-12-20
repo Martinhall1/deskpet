@@ -47,6 +47,7 @@ class SettingsActivity : Activity() {
     private lateinit var privacyCheck: CheckBox
     private lateinit var memoryCheck: CheckBox
     private lateinit var cameraCheck: CheckBox
+    private lateinit var toolsCheck: CheckBox
 
     private val bg = Color.parseColor("#0B0F14")
     private val fg = Color.parseColor("#DDF1F6")
@@ -137,6 +138,13 @@ class SettingsActivity : Activity() {
         }
         root.addView(cameraCheck)
 
+        toolsCheck = CheckBox(this).apply {
+            text = "允许云端模型自主选择表情/动作（Function Calling，仅 set_emotion/play_action，会略增首包延迟）"
+            isChecked = s.toolsEnabled
+            setTextColor(fg)
+        }
+        root.addView(toolsCheck)
+
         halfDuplexCheck = CheckBox(this).apply {
             text = "半双工后备（机器人说话时暂停上传麦克风，可彻底避免自问自答，但无法打断）"
             isChecked = s.halfDuplex
@@ -220,7 +228,7 @@ class SettingsActivity : Activity() {
             drowsySec = current.drowsySec,
             sleepSec = current.sleepSec,
             thermalLimitC = current.thermalLimitC,
-            toolsEnabled = current.toolsEnabled,
+            toolsEnabled = toolsCheck.isChecked,
         )
         store.save(settings)
         com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()

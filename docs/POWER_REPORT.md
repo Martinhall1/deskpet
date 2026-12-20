@@ -19,23 +19,39 @@
 
 结论仅用于确认采样脚本可用、待机无网络流量、内存稳定无明显增长。
 
-## 2. vivo 真机场景（待用户确认后采集）
+## 2. vivo 真机场景（Phase 3.9：脚本与场景入口已就绪）
 
-采集命令（每个场景独立采集 ≥10 分钟，人工切换场景，不调用付费 API 除非用户主动发起会话）：
+采集命令（每个场景独立 ≥10 分钟，人工切换场景；正式采集期间不录屏、不调付费 API）：
 
 ```
-python tools/power_probe.py --target vivo --duration 600 --interval 5 --output artifacts/phase3/power_vivo_<场景>.json
+python tools/real_device_validation.py --target vivo --power --power-scenario blackout --power-seconds 600
+python tools/real_device_validation.py --target vivo --power --power-scenario animation --power-seconds 600
+python tools/real_device_validation.py --target vivo --power --power-scenario wake --power-seconds 600
+python tools/real_device_validation.py --target vivo --power --power-scenario camera --power-seconds 600
+python tools/real_device_validation.py --target vivo --power --power-scenario camera_wake --power-seconds 600
+python tools/real_device_validation.py --target vivo --stability --hours 0.5   # 30 分钟
+python tools/real_device_validation.py --target vivo --stability --hours 2
+python tools/real_device_validation.py --target vivo --stability --hours 8
 ```
+
+场景与限制：
+- A（系统原始待机）：需退出 APP 后采基线，本脚本只采 APP 运行态，需人工记录手机自带电量统计。
+- H（实时语音会话）：仅在用户主动发起真实会话时采集，会产生费用。
+- USB 供电下看不到掉电速率，只能比较 CPU/PSS/温度/网络/WakeLock；电量结论需拔线测试。
+- 屏幕亮度、充电状态、环境温度需固定，否则数据不可横向比较。
 
 | 场景 | 状态 | CPU avg | PSS avg | 温度 avg/max | 电量变化 | 网络字节 | FPS | WakeLock |
 |---|---|---|---|---|---|---|---|---|
-| 原始待机基线 | NOT TESTED | — | — | — | — | — | — | — |
-| 模拟黑屏静态（SLEEP） | NOT TESTED | — | — | — | — | — | — | — |
-| 仅面部动画 | NOT TESTED | — | — | — | — | — | — | — |
-| 仅本地唤醒 | NOT TESTED | — | — | — | — | — | — | — |
-| 仅摄像头感知 | NOT TESTED | — | — | — | — | — | — | — |
-| 摄像头 + 本地唤醒 | NOT TESTED | — | — | — | — | — | — | — |
-| 实时语音会话（用户发起） | NOT TESTED | — | — | — | — | — | — | — |
+| A 系统原始待机 | NOT TESTED（需退出 APP 后人工采集） | — | — | — | — | — | — | — |
+| B 纯黑停帧（SLEEP） | NOT TESTED | — | — | — | — | — | — | — |
+| C 仅面部动画 | NOT TESTED | — | — | — | — | — | — | — |
+| D 仅本地唤醒 | NOT TESTED | — | — | — | — | — | — | — |
+| E 仅摄像头检测 | NOT TESTED | — | — | — | — | — | — | — |
+| F 摄像头 + 语音唤醒 | NOT TESTED | — | — | — | — | — | — | — |
+| G 完整日常陪伴 | NOT TESTED | — | — | — | — | — | — | — |
+| H 实时语音对话 | NOT TESTED | — | — | — | — | — | — | — |
+
+真机功能级实测（非功耗）：SLEEP 进入/黑屏/唤醒逻辑 PASS；摄像头无人时 1.2fps、单帧 25~35ms；唤醒常驻可正常加载模型。
 
 ## 3. 待确认问题
 

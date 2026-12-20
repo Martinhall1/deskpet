@@ -20,6 +20,8 @@ enum class AudioProfile(
     val vadThreshold: Float,
     val forceHalfDuplex: Boolean,
     val desc: String,
+    /** 无软件 AEC 时是否仍然强制半双工；实验性全双工配置可设为 false 做真实对照。 */
+    val fallbackHalfDuplex: Boolean = true,
 ) {
     BASELINE(
         "baseline", "稳定基线（半双工）",
@@ -48,6 +50,14 @@ enum class AudioProfile(
         useAec = false, useNs = false, agcMax = 4f, agcTarget = 5000f, vadThreshold = 0.4f,
         forceHalfDuplex = true,
         desc = "降低增益上限与目标电平，检查 8x 增益带来的削波/底噪放大/误触发问题",
+    ),
+    EXP_DUPLEX_VC(
+        "exp_duplex_vc", "实验：通话音源全双工（不开软件AEC开关）",
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        useAec = false, useNs = false, agcMax = 8f, agcTarget = 6000f, vadThreshold = 0.35f,
+        forceHalfDuplex = false,
+        desc = "VOICE_COMMUNICATION 自带回声抑制，不额外开启 AEC/NS，验证不依赖半双工的自然打断与全双工；回采电平需与 baseline 对照",
+        fallbackHalfDuplex = false,
     );
 
     companion object {

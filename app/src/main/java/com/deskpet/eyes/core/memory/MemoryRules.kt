@@ -253,6 +253,10 @@ class MemoryManager(private val ctx: Context) {
         for (m in hits) {
             if (repos.memories.softDelete(m.id)) {
                 n++
+                // 记忆被遗忘时，同步移除由它派生的画像，避免出现「记忆已删但画像还在」
+                for (f in repos.profiles.all()) {
+                    if (f.sourceMemoryId == m.id) repos.profiles.remove(f.key)
+                }
                 EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", m.id))
             }
         }

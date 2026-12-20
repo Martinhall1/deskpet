@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: android.widget.TextView
     private var voice: VoiceSession? = null
     private var presence: com.deskpet.eyes.platform.camera.PresenceController? = null
+    private var presenceOverlay: com.deskpet.eyes.platform.camera.PresenceOverlayView? = null
     private var power: com.deskpet.eyes.platform.power.PowerModeManager? = null
     private var pendingStart = false
 
@@ -74,6 +75,12 @@ class MainActivity : Activity() {
                 bottomMargin = (56 * resources.displayMetrics.density).toInt()
             })
         }
+        // Phase 3.9 摄像头 Debug 诊断叠层（默认关闭，正常模式不绘制）
+        val overlay = com.deskpet.eyes.platform.camera.PresenceOverlayView(this) { presence }
+        root.addView(overlay, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        presenceOverlay = overlay
         setContentView(root)
         // 必须在 setContentView 之后调用，否则 decorView 尚未创建会空指针
         hideSystemBars()

@@ -29,6 +29,8 @@ class QwenOmniProvider : RealtimeProvider {
     @Volatile private var responseActive = false
     @Volatile private var debug = false
     @Volatile private var firstDeltaLogged = false
+    /** 单轮内最多执行的工具调用次数，防止模型循环调用导致重复回答/卡顿。 */
+    @Volatile private var toolCallCount = 0
 
     /** 用户侧转录：text 是已确认前缀，stash 是未确认尾巴。 */
     private val userBuf = StringBuilder()
@@ -114,6 +116,11 @@ class QwenOmniProvider : RealtimeProvider {
                     put("threshold", com.deskpet.eyes.voice.AudioProfile.from(settings.audioProfile).vadThreshold)
                     put("silence_duration_ms", 600)
                 })
+                // Function Calling：只开放最小表情/动作集合，默认关闭（避免未验证链路与额外延迟）
+                if (settings.toolsEnabled) {
+                    put("tools", toolsPayload())
+                    put("tool_choice", "auto")
+                }
             }
             val payload = JSONObject().put("type", "session.update").put("session", session)
             webSocket.send(payload.toString())
@@ -143,8 +150,74 @@ class QwenOmniProvider : RealtimeProvider {
         }
     }
 
-    private fun handleEvent(o: JSONObject) {
-        val type = o.optString("type")
+    /** 工具执行回调（由 VoiceSession 注入本地 ToolExecutor）；为空时直接返回错误给模型。 */
+    var toolHandler: ((String, org.json.JSONObject) -> org.json.JSONObject)? = null
+
+    private fun toolsPayload(): org.json.JSONArray {
+        fun fn(name: String, desc: String, params: org.json.JSONObject) = org.json.JSONObject()
+            .put("type", "function")
+            .put("function", org.json.JSONObject().put("name", name).put("description", desc).put("parameters", params))
+
+        val emotionParams = org.json.JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                org.json.JSONObject()
+                    .put("emotion", org.json.JSONObject().put("type", "string").put("description", "情绪：neutral/happy/curious/confused/surprised/sad/sleepy/excited/shy/concerned/angry/playful/relaxed/touched"))
+                    .put("intensity", org.json.JSONObject().put("type", "number").put("description", "强度 0~1，默认 0.7"))
+                    .put("duration_ms", org.json.JSONObject().put("type", "integer").put("description", "持续毫秒 0~8000，0 表示保持")),
+            )
+            .put("required", org.json.JSONArray().apply { put("emotion") })
+        val actionParams = org.json.JSONObject()
+            .put("type", "object")
+            .put(
+                "properties",
+                org.json.JSONObject()
+                    .put("action", org.json.JSONObject().put("type", "string").put("description", "动作：tilt/happy/listen/hop/paw/sit，使用小写"))
+                    .put("duration_ms", org.json.JSONObject().put("type", "integer").put("description", "持续毫秒 300~2000，默认 800")),
+            )
+            .put("required", org.json.JSONArray().apply { put("action") })
+        return org.json.JSONArray()
+            .put(fn("set_emotion", "根据对话内容选择表情；想表达情绪时调用，一次对话最多调用一次", emotionParams))
+            .put(fn("play_action", "播放一次轻微头部/面部动作，可选", actionParams))
+    }
+
+    private fun handleFunctionCall(name: String, callId: String, argsText: String) {
+        if (toolCallCount >= MAX_TOOL_CALLS_PER_TURN) {
+            Log.w(TAG, "TOOL_SKIP name=$name reason=limit")
+            return
+        }
+        toolCallCount++
+        val args = try {
+            if (argsText.isBlank()) org.json.JSONObject() else org.json.JSONObject(argsText)
+        } catch (e: Exception) {
+            org.json.JSONObject()
+        }
+        val result = try {
+            toolHandler?.invoke(name, args) ?: org.json.JSONObject().put("ok", false).put("error", "tool_unavailable")
+        } catch (e: Exception) {
+            org.json.JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
+        }
+        Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} -> ${result.toString().take(120)}")
+        val socket = ws ?: return
+        try {
+            // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
+            val payload = org.json.JSONObject()
+                .put("type", "conversation.item.create")
+                .put(
+                    "item",
+                    org.json.JSONObject().put("type", "function_call_output")
+                        .put("call_id", callId).put("output", result.toString()),
+                )
+            socket.send(payload.toString())
+            socket.send(org.json.JSONObject().put("type", "response.create").toString())
+            Log.i(TAG, "TOOL_OUTPUT call_id=$callId")
+        } catch (e: Exception) {
+            Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun handleEvent(o: JSONObject) {        val type = o.optString("type")
         if (debug) Log.d(TAG, "EVT $type")
         when (type) {
             "session.created" -> {
@@ -208,6 +281,18 @@ class QwenOmniProvider : RealtimeProvider {
 
             "response.audio.done" -> listener?.onAudioDone()
 
+            "response.created" -> toolCallCount = 0
+
+            // ---- Function Calling（默认关闭；只执行本地白名单工具，不额外调用模型） ----
+            "response.function_call_arguments.done", "response.output_item.done" -> {
+                val item = o.optJSONObject("item")
+                val name = o.optString("name").ifEmpty { item?.optString("name") ?: "" }
+                val callId = o.optString("call_id").ifEmpty { item?.optString("call_id") ?: "" }
+                val argsText = o.optString("arguments").ifEmpty { item?.optString("arguments") ?: "" }
+                val isFunction = item == null || item.optString("type") == "function_call"
+                if (name.isNotBlank() && isFunction) handleFunctionCall(name, callId, argsText)
+            }
+
             "response.audio_transcript.delta", "response.text.delta" -> {
                 val d = o.optString("delta")
                 if (d.isNotEmpty()) listener?.onAssistantTranscript(d, false)
@@ -244,6 +329,7 @@ class QwenOmniProvider : RealtimeProvider {
 
     companion object {
         const val TAG = "DeskPetVoice"
+        private const val MAX_TOOL_CALLS_PER_TURN = 2
         private var client: OkHttpClient? = null
 
         /** 复用同一个 OkHttpClient，避免每次会话新建线程池。 */

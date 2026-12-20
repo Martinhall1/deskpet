@@ -1,0 +1,75 @@
+{
+  "target": "vivo",
+  "serial": "10AD141NKB0011G",
+  "time": "2026-12-20 16:25:14",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 10,
+    "MOCK PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 2
+  },
+  "results": [
+    {
+      "name": "配置体检",
+      "status": "PASS",
+      "detail": "key_source=secure_store model=qwen3.8-omni-flash-realtime profile=baseline"
+    },
+    {
+      "name": "用户姓名记忆写入",
+      "status": "PASS",
+      "detail": "{'actions': [{'op': 'created', 'id': '82e06433-984a-4ea7-a696-ed27ca755fc1', 'content': '用户的名字是验收5099'}]}"
+    },
+    {
+      "name": "数据库保存",
+      "status": "PASS",
+      "detail": "memories 表插入成功"
+    },
+    {
+      "name": "记忆检索",
+      "status": "PASS",
+      "detail": "[{'id': '82e06433-984a-4ea7-a696-ed27ca755fc1', 'content': '用户的名字是验收5099', 'importance': 0.95}, {'id': 'ddb60153-b09f-41d8-bede-689d58496aba', 'content': '用户喜欢验收4657', 'importance': 0.7}]"
+    },
+    {
+      "name": "用户画像更新",
+      "status": "PASS",
+      "detail": "[{'key': '姓名', 'value': '验收5099'}]"
+    },
+    {
+      "name": "主动遗忘",
+      "status": "PASS",
+      "detail": "{'ok': True, 'forgotten': 2}"
+    },
+    {
+      "name": "遗忘后不可检索",
+      "status": "PASS",
+      "detail": "[]"
+    },
+    {
+      "name": "已删除记忆不复活",
+      "status": "PASS",
+      "detail": "{'actions': [{'op': 'blocked_tombstone', 'content': '用户的名字是验收5099'}]}"
+    },
+    {
+      "name": "禁止记忆模式",
+      "status": "PASS",
+      "detail": "{'ok': True, 'result': {'skipped': 'memory_disabled'}}"
+    },
+    {
+      "name": "云端上下文注入（真实会话）",
+      "status": "NOT TESTED",
+      "detail": "需真人发起真实对话后检查 CTX_BUILD/PROMPT_BUILD 日志"
+    },
+    {
+      "name": "模型实际正确回答（真实会话）",
+      "status": "NOT TESTED",
+      "detail": "需真人发起真实对话"
+    },
+    {
+      "name": "Mock/调试数据不污染记忆",
+      "status": "PASS",
+      "detail": "onSessionEnd 跳过含『测试第』的调试会话"
+    }
+  ]
+}

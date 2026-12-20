@@ -1,0 +1,45 @@
+{
+  "target": "vivo",
+  "serial": "10AD141NKB0011G",
+  "time": "2026-12-20 16:11:11",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 5,
+    "MOCK PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 1
+  },
+  "results": [
+    {
+      "name": "配置体检",
+      "status": "PASS",
+      "detail": "key_source=secure_store model=qwen3.8-omni-flash-realtime profile=baseline"
+    },
+    {
+      "name": "平台音频效果能力",
+      "status": "PASS",
+      "detail": "AEC=True NS=True AGC=False sdk=36"
+    },
+    {
+      "name": "音频配置采集",
+      "status": "PASS",
+      "detail": "5/4 套配置已采集 → D:\\Codex\\22-手机宠物\\artifacts\\phase39\\audio_profiles_161110.json"
+    },
+    {
+      "name": "baseline 可回退",
+      "status": "PASS",
+      "detail": "baseline 存在且 half_duplex=True"
+    },
+    {
+      "name": "恢复 baseline",
+      "status": "PASS",
+      "detail": "已切回稳定配置"
+    },
+    {
+      "name": "真实 AEC 回声消除效果",
+      "status": "NOT TESTED",
+      "detail": "需要真人真实对话对比（声学回环仅作参考）"
+    }
+  ]
+}

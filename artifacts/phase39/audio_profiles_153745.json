@@ -1,0 +1,86 @@
+{
+  "fx": {
+    "aec": true,
+    "ns": true,
+    "agc": false,
+    "outputs": [
+      "1",
+      "2",
+      "18"
+    ],
+    "inputs": [
+      "15",
+      "18",
+      "15",
+      "25",
+      "16"
+    ],
+    "sdk": 36,
+    "device": "vivo V2232A"
+  },
+  "rows": [
+    {
+      "profile": "baseline",
+      "source": "VOICE_COMMUNICATION",
+      "mode": 0,
+      "in_rate": 16000,
+      "out_rate": 24000,
+      "route": "1,2,18,earpiece",
+      "aec_available": true,
+      "aec_enabled": false,
+      "ns_available": true,
+      "ns_enabled": false,
+      "agc_available": false,
+      "agc_enabled": false,
+      "soft_gain": 1.0,
+      "vad": 0.35,
+      "half_duplex": true,
+      "clip_pct": 0.0,
+      "peak_idle": 0,
+      "peak_echo": 0,
+      "echo_delta": 0
+    },
+    {
+      "profile": "exp_aec",
+      "source": null,
+      "mode": null,
+      "in_rate": null,
+      "out_rate": null,
+      "route": null,
+      "aec_available": null,
+      "aec_enabled": null,
+      "ns_available": null,
+      "ns_enabled": null,
+      "agc_available": null,
+      "agc_enabled": null,
+      "soft_gain": null,
+      "vad": null,
+      "half_duplex": null,
+      "clip_pct": null,
+      "peak_idle": null,
+      "peak_echo": null,
+      "echo_delta": 0
+    },
+    {
+      "profile": "exp_mic",
+      "source": "MIC",
+      "mode": 0,
+      "in_rate": 16000,
+      "out_rate": 24000,
+      "route": "1,2,18,earpiece",
+      "aec_available": true,
+      "aec_enabled": true,
+      "ns_available": true,
+      "ns_enabled": true,
+      "agc_available": false,
+      "agc_enabled": false,
+      "soft_gain": 1.0,
+      "vad": 0.5,
+      "half_duplex": false,
+      "clip_pct": 0.0,
+      "peak_idle": 64,
+      "peak_echo": null,
+      "echo_delta": -64
+    }
+  ]
+}

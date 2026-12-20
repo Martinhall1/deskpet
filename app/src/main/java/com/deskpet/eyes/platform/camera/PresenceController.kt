@@ -58,6 +58,46 @@ class PresenceController(
     private var lastSnapshot = PresenceTracker.Snapshot(false, 0f, 0f, 0f, false, "none")
     private var virtualNow = 0L
 
+    // ---- Debug 诊断叠层数据（只在本机显示，不上传；不保存画面） ----
+    /** 是否显示诊断叠层（默认关闭，命令/设置可开）。 */
+    @Volatile var debugOverlay = false
+    @Volatile var lastDetectMs: Long = 0
+        private set
+    @Volatile var detectFps: Float = 0f
+        private set
+    @Volatile var lastFaceCount: Int = 0
+        private set
+    @Volatile var lastBox: android.graphics.RectF? = null
+        private set
+    @Volatile var lastGazeTarget: String = ""
+        private set
+    @Volatile var lastFrameSize: String = ""
+        private set
+    private var lastDetectDoneAt = 0L
+
+    fun diagnosticsJson(): String = JSONObject().apply {
+        put("overlay", debugOverlay)
+        put("face_count", lastFaceCount)
+        put("detect_ms", lastDetectMs)
+        put("detect_fps", detectFps.toDouble())
+        put("frame", lastFrameSize)
+        put("gaze_target", lastGazeTarget)
+        put("present", lastSnapshot.present)
+        put("x", lastSnapshot.x.toDouble())
+        put("y", lastSnapshot.y.toDouble())
+        put("size", lastSnapshot.size.toDouble())
+        put("near", lastSnapshot.near)
+        put("event", lastSnapshot.event)
+        put("low_power", lowPower)
+        put("status", status)
+        val b = lastBox
+        if (b == null) put("box", JSONObject.NULL) else put(
+            "box",
+            JSONObject().put("l", b.left.toDouble()).put("t", b.top.toDouble())
+                .put("r", b.right.toDouble()).put("b", b.bottom.toDouble()),
+        )
+    }.toString()
+
     fun hasPermission(): Boolean =
         appCtx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
@@ -172,7 +212,17 @@ class PresenceController(
                 .build()
         ).also { detector = it }
         det.process(input)
-            .addOnSuccessListener { faces -> handleFaces(faces, input.width, input.height) }
+            .addOnSuccessListener { faces ->
+                val done = SystemClock.elapsedRealtime()
+                lastDetectMs = done - now
+                if (lastDetectDoneAt > 0 && done > lastDetectDoneAt) {
+                    val inst = 1000f / (done - lastDetectDoneAt)
+                    detectFps = if (detectFps <= 0f) inst else detectFps * 0.8f + inst * 0.2f
+                }
+                lastDetectDoneAt = done
+                lastFrameSize = "${input.width}x${input.height}"
+                handleFaces(faces, input.width, input.height)
+            }
             .addOnFailureListener { e -> Log.w(TAG, "FACE_FAIL ${e.javaClass.simpleName}") }
             .addOnCompleteListener { proxy.close() }
     }
@@ -181,6 +231,17 @@ class PresenceController(
         if (w <= 0 || h <= 0) return
         // 主要人物选择：面积最大的人脸，多人场景保持稳定
         val primary = faces.maxByOrNull { faceArea(it.boundingBox) }
+        lastFaceCount = faces.size
+        lastBox = primary?.let { f ->
+            val bb = f.boundingBox
+            // 前置镜像：换算成屏幕归一化坐标，直接用于叠层绘制
+            android.graphics.RectF(
+                (1f - bb.right.toFloat() / w).coerceIn(0f, 1f),
+                (bb.top.toFloat() / h).coerceIn(0f, 1f),
+                (1f - bb.left.toFloat() / w).coerceIn(0f, 1f),
+                (bb.bottom.toFloat() / h).coerceIn(0f, 1f),
+            )
+        }
         val now = SystemClock.elapsedRealtime()
         val snap = if (primary == null) {
             tracker.update(false, 0f, 0f, 0f, now)
@@ -230,6 +291,7 @@ class PresenceController(
         if (snap.present) {
             // 小幅移动：瞳孔优先（lookAt 内部先动瞳孔）；中/大幅：带动眼睛与面部轻微倾斜
             engine.lookAt(snap.x * 0.85f, snap.y * 0.65f)
+            lastGazeTarget = "%.2f,%.2f".format(snap.x * 0.85f, snap.y * 0.65f)
             if ((kotlin.math.abs(snap.x) > 0.45f || snap.size > 0.35f) && now - lastTiltAt > 4000L) {
                 lastTiltAt = now
                 engine.playPoseAction(PetPose.TILT, 800)
@@ -245,8 +307,13 @@ class PresenceController(
         return snapshotJson()
     }
 
-    fun snapshotJson(): String = JSONObject().apply {
-        put("running", running)
+    fun lastPresentNow(): Boolean = lastSnapshot.present
+    fun isLowPower(): Boolean = lowPower    fun lastNearNow(): Boolean = lastSnapshot.near
+    fun lastSnapshotX(): Float = lastSnapshot.x
+    fun lastSnapshotY(): Float = lastSnapshot.y
+    fun lastSnapshotSize(): Float = lastSnapshot.size
+
+    fun snapshotJson(): String = JSONObject().apply {        put("running", running)
         put("status", status)
         put("low_power", lowPower)
         put("present", lastSnapshot.present)

@@ -138,8 +138,21 @@ class ChatStore(ctx: Context) {
         var tout = 0
         var ttotal = 0
         var unknown = 0
+        var inAudio = 0
+        var inText = 0
+        var outAudio = 0
+        var outText = 0
+        var cost = 0.0
+        var todayCost = 0.0
+        var todaySessions = 0
+        val todayStart = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
         db.rawQuery(
-            "SELECT model, turns, uplink_ms, downlink_ms, tokens FROM sessions ORDER BY id DESC", null,
+            "SELECT model, turns, uplink_ms, downlink_ms, tokens, started_at FROM sessions ORDER BY id DESC", null,
         ).use { c ->
             while (c.moveToNext()) {
                 val model = c.getString(0) ?: ""
@@ -148,6 +161,8 @@ class ChatStore(ctx: Context) {
                 turns += c.getInt(1)
                 upMs += c.getLong(2)
                 downMs += c.getLong(3)
+                val isToday = c.getLong(5) >= todayStart
+                if (isToday) todaySessions++
                 val t = c.getString(4)
                 if (t.isNullOrBlank()) {
                     unknown++
@@ -157,15 +172,29 @@ class ChatStore(ctx: Context) {
                         tin += o.optInt("input")
                         tout += o.optInt("output")
                         ttotal += o.optInt("total")
+                        inAudio += o.optInt("in_audio")
+                        inText += o.optInt("in_text")
+                        outAudio += o.optInt("out_audio")
+                        outText += o.optInt("out_text")
+                        val sCost = o.optDouble("cost_est_cny", 0.0)
+                        cost += sCost
+                        if (isToday) todayCost += sCost
                     } catch (e: Exception) {
                         unknown++
                     }
                 }
             }
         }
+        // 历史总时长（分钟）用于「每分钟平均费用」
+        val totalMinutes = (upMs + downMs) / 60000.0
+        val perMinute = if (totalMinutes > 0.01) cost / totalMinutes else 0.0
         """{"sessions":$sessions,"turns":$turns,"uplink_ms":$upMs,"downlink_ms":$downMs,
-           "tokens":{"input":$tin,"output":$tout,"total":$ttotal},"tokens_unknown":$unknown,
-           "cost":"UNKNOWN"}"""
+           "tokens":{"input":$tin,"output":$tout,"total":$ttotal,"in_audio":$inAudio,"in_text":$inText,"out_audio":$outAudio,"out_text":$outText},
+           "tokens_unknown":$unknown,
+           "cost_est_cny":${"%.6f".format(cost)},"today_cost_est_cny":${"%.6f".format(todayCost)},
+           "today_sessions":$todaySessions,"cost_per_minute_cny":${"%.6f".format(perMinute)},
+           "price_source":"qwen3.8-omni-flash-realtime 华北2 原价 2026-12-17：音频入6/出12，文本入1.5/出4.5 元每百万Token",
+           "cost_note":"估算值；免费额度与折扣以百炼控制台账单为准","cost":"UNKNOWN"}"""
     } catch (e: Exception) {
         """{"error":"${e.javaClass.simpleName}"}"""
     }

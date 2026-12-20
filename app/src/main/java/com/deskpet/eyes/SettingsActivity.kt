@@ -44,6 +44,8 @@ class SettingsActivity : Activity() {
     private lateinit var halfDuplexCheck: CheckBox
     private lateinit var debugCheck: CheckBox
     private lateinit var wakeCheck: CheckBox
+    private lateinit var desktopCheck: CheckBox
+    private lateinit var desktopVadField: EditText
     private lateinit var privacyCheck: CheckBox
     private lateinit var memoryCheck: CheckBox
     private lateinit var cameraCheck: CheckBox
@@ -102,6 +104,21 @@ class SettingsActivity : Activity() {
 
         followUpField = field("回答结束后连续交流窗口秒数（期间无需重新唤醒）", s.followUpSec.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(followUpField)
+
+        root.addView(hint("P4.0 桌面模式：不用唤醒词、不用点击，直接说话就开始聊（本地轻量 VAD，待机音频不上传、不产生费用；开启后本地唤醒词暂停）"))
+        desktopCheck = CheckBox(this).apply {
+            text = "无唤醒词模式（DESKTOP：开口即对话，安静后自动恢复监听）"
+            isChecked = s.desktopMode
+            setTextColor(fg)
+        }
+        root.addView(desktopCheck)
+
+        desktopVadField = field(
+            "开口检测门限（0.02~0.6，默认 0.10；越小越灵敏、越大越抗噪）",
+            s.desktopVadThreshold.toString(),
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
+        )
+        root.addView(desktopVadField)
 
         root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
         wakeCheck = CheckBox(this).apply {
@@ -228,7 +245,13 @@ class SettingsActivity : Activity() {
             drowsySec = current.drowsySec,
             sleepSec = current.sleepSec,
             thermalLimitC = current.thermalLimitC,
+            nearEnter = current.nearEnter,
+            nearExit = current.nearExit,
+            nearConfirmFrames = current.nearConfirmFrames,
             toolsEnabled = toolsCheck.isChecked,
+            desktopMode = desktopCheck.isChecked,
+            desktopVadThreshold = desktopVadField.text.toString().toFloatOrNull() ?: 0.10f,
+            desktopPrerollMs = current.desktopPrerollMs,
         )
         store.save(settings)
         com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()

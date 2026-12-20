@@ -130,7 +130,7 @@ def run_wake(c, args):
     print("\n=== 唤醒测试（集中统计，不建立云端会话） ===")
     c.send("wake on", 1.0)
     c.send("wake params 0.25 1.5", 1.0)
-    r = c.send("wake test start", 1.5)
+    r = c.send(f"wake test start 0 {args.distance} quiet", 1.5)
     if not r.get("ok"):
         c.add(f"唤醒测试启动（{args.distance}）", "FAIL", r)
         return
@@ -143,7 +143,8 @@ def run_wake(c, args):
         s = c.send("wake test stats", 1.2).get("stats") or {}
         samples.append(s)
         print(f"  {int(time.time()-t0):3d}s hits={s.get('hits')} raw_peak_avg={s.get('raw_peak_avg')} "
-              f"raw_max={s.get('raw_peak_max')} clip={s.get('clip_pct')}% gain={s.get('gain_avg')}")
+              f"raw_max={s.get('raw_peak_max')} clip={s.get('clip_pct')}% gain={s.get('gain_avg')} "
+              f"kws_ms={(s.get('kws_infer') or {}).get('avg_ms')} lat={s.get('hit_latency_ms')}")
     r = c.send("wake test stop", 1.5)
     stats = r.get("stats") or (samples[-1] if samples else {})
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -183,8 +184,10 @@ def run_camera(c, args):
     while time.time() - t0 < max(args.camera_seconds, 10):
         time.sleep(5)
         d = c.send("camera diag", 1.0).get("diag") or {}
-        print(f"  faces={d.get('face_count')} fps={d.get('detect_fps')} det={d.get('detect_ms')}ms "
-              f"present={d.get('present')} x={d.get('x'):.2f} y={d.get('y'):.2f} size={d.get('size'):.2f}" if d.get("x") is not None
+        print(f"  faces={d.get('face_count')} target_fps={d.get('target_fps')} arrive_fps={d.get('arrive_fps')} "
+              f"proc_fps={d.get('process_fps')} det_fps={d.get('detect_fps')} det={d.get('detect_ms')}ms "
+              f"state={d.get('camera_state')} status={d.get('status')} "
+              f"present={d.get('present')} x={d.get('x'):.2f} y={d.get('y'):.2f} size={d.get('size'):.3f}" if d.get("x") is not None
               else f"  diag={d}")
     p = screenshot(c.adb, c.serial, "camera_overlay.png")
     if p:
@@ -294,63 +297,45 @@ def run_memory(c, args):
 
 # ---------------- 模块：功耗 / 稳定性 ----------------
 
+POWER_SCENARIO_MAP = {
+    "baseline": "baseline", "blackout": "black_stop", "black_stop": "black_stop",
+    "animation": "animation", "wake": "wake", "camera": "camera",
+    "camera_wake": "wake_camera", "wake_camera": "wake_camera",
+    "full": "full", "chat": "chat", "manual": "manual",
+}
+
+
 def run_power(c, args):
-    print("\n=== 功耗对照采集 ===")
-    scenario = args.power_scenario
+    print("\n=== 功耗对照采集（Phase 3.10 场景化，零付费） ===")
+    scenario = POWER_SCENARIO_MAP.get(args.power_scenario, args.power_scenario)
     secs = max(args.power_seconds, 30)
-    if scenario == "blackout":
-        c.send("power config 30 60", 1.0)
-        c.send("power idle 61000", 1.5)
-    elif scenario == "animation":
-        c.send("power wake", 1.0)
-        c.send("power toggle off", 1.0)
-    elif scenario == "wake":
-        c.send("wake test start", 1.5)
-    elif scenario == "camera":
-        c.send("presence on", 2.0)
-    elif scenario == "camera_wake":
-        c.send("presence on", 2.0)
-        c.send("wake test start", 1.5)
+    out_path = OUT_DIR / f"power_{scenario}_{time.strftime('%H%M%S')}.json"
     cmd = [sys.executable, str(TOOLS_DIR / "power_probe.py"), "--target", args.target,
-           "--duration", str(secs), "--interval", "5",
-           "--output", str(OUT_DIR / f"power_{scenario}_{time.strftime('%H%M%S')}.json")]
+           "--duration", str(secs), "--interval", "5", "--scenario", scenario,
+           "--output", str(out_path)]
+    if args.power_scenario == "manual":
+        cmd.append("--manual")
     print("  " + " ".join(cmd))
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=secs + 120, errors="replace")
-    print(r.stdout[-1200:])
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=secs + 180, errors="replace")
+    print(r.stdout[-1500:])
     if r.returncode == 0:
-        c.add(f"功耗采样（{scenario}）", "PASS", f"{secs}s 采样完成，见 artifacts/phase39")
+        c.add(f"功耗采样（{scenario}）", "PASS", f"{secs}s 采样完成 → {out_path}")
+    elif r.returncode == 3:
+        c.add(f"功耗采样（{scenario}）", "NOT TESTED", "需要人工先发起会话（H 场景）")
     else:
         c.add(f"功耗采样（{scenario}）", "FAIL", (r.stderr or r.stdout)[-300:])
-    c.send("wake test stop", 1.5)
-    c.send("power toggle on", 1.0)
 
 
 def run_stability(c, args):
-    print("\n=== 长时间稳定性（默认不调用付费 API） ===")
+    print("\n=== 长时间稳定性（委托 phase3_10_tests.py，零付费） ===")
     hours = args.hours or 0.5
-    secs = int(hours * 3600)
-    c.send("wake test start", 1.5)
-    mem = []
-    t0 = time.time()
-    while time.time() - t0 < secs:
-        time.sleep(60)
-        st = c.send("wake test stats", 1.2).get("stats") or {}
-        pss = adb_run(c.adb, c.serial, "shell", f"dumpsys meminfo {PKG} | grep 'TOTAL PSS'").stdout
-        m = re.search(r"(\d+)", pss or "")
-        mem.append({"t_min": round((time.time() - t0) / 60, 1), "pss_kb": int(m.group(1)) if m else None,
-                    "hits": st.get("hits"), "raw_peak_avg": st.get("raw_peak_avg")})
-        print(f"  {mem[-1]}")
-    c.send("wake test stop", 1.5)
-    logs = c.logs()
-    crashes = "FATAL EXCEPTION" in logs
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out = OUT_DIR / f"stability_{int(hours*60)}min_{time.strftime('%H%M%S')}.json"
-    out.write_text(json.dumps({"hours": hours, "samples": mem, "crashed": crashes}, ensure_ascii=False, indent=2), encoding="utf-8")
-    growth = None
-    if len(mem) >= 2 and mem[0]["pss_kb"] and mem[-1]["pss_kb"]:
-        growth = mem[-1]["pss_kb"] - mem[0]["pss_kb"]
-    c.add(f"稳定性 {hours}h", "PASS" if not crashes else "FAIL",
-          f"无崩溃，PSS 增长={growth}KB，样本 {len(mem)} → {out}")
+    minutes = max(int(round(hours * 60)), 1)
+    cmd = [sys.executable, str(TOOLS_DIR / "phase3_10_tests.py"), "--target", args.target,
+           "stability", "--minutes", str(minutes)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=minutes * 60 + 240, errors="replace")
+    print((r.stdout or "")[-2000:])
+    c.add(f"稳定性 {minutes} 分钟", "PASS" if r.returncode == 0 else "FAIL",
+          "见 artifacts/phase3_10/stability_*.json" if r.returncode == 0 else (r.stderr or r.stdout)[-300:])
 
 
 def main():
@@ -367,8 +352,9 @@ def main():
     ap.add_argument("--wake-minutes", type=float, default=1.0)
     ap.add_argument("--distance", default="1m", help="标注测试距离，如 30cm/1m/2m/3m")
     ap.add_argument("--camera-seconds", type=int, default=30)
-    ap.add_argument("--power-scenario", default="blackout",
-                    choices=["blackout", "animation", "wake", "camera", "camera_wake"])
+    ap.add_argument("--power-scenario", default="black_stop",
+                    choices=["baseline", "blackout", "black_stop", "animation", "wake", "camera",
+                             "camera_wake", "wake_camera", "full", "chat", "manual"])
     ap.add_argument("--power-seconds", type=int, default=120)
     ap.add_argument("--hours", type=float, default=0.5)
     args = ap.parse_args()

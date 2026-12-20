@@ -1,8 +1,38 @@
 # 项目进度
 
-更新时间：2026-12-20（Phase 3.9 vivo 真机验收：部署/迁移/配置/唤醒诊断/摄像头叠层/音频对照/记忆/真人唤醒/人脸检测 已真机通过；其余真人项暂停）
+更新时间：2026-12-20（Phase 3.10：Bug 修复/摄像头状态机/动态帧率/全双工声学探针/记忆与 FC 验证/功耗 A–G/30 分钟稳定性 已真机执行；真人集中项待测）
 
-## 当前阶段：Phase 3.9 vivo 真机综合验收（进行中：自动化部分 PASS，真人项待测）
+## 当前阶段：Phase 3.10 真机问题修复、参数标定及长期稳定性优化（自动化完成，真人集中清单待执行）
+
+### 本轮已完成（vivo 真机，v1.1 / versionCode 2）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| `wake test stop` 空统计修复（stop 前冻结快照） | PASS | `wake --selftest` 全 PASS，`artifacts/phase3_10/wake_20261220_200611.json` |
+| 摄像头真实状态机（CameraX cameraState + watchdog + 5 次退避重试 + 锁屏/后台/抢占恢复） | PASS | `artifacts/phase3_10/recovery_20261220_185458.json`（后台/锁屏解锁/系统相机占用返回/休眠唤醒/断网恢复/3 轮音频循环全 PASS） |
+| `size` 定义确认为 max(w,h)/frameWidth；阈值 0.15/0.12/3 帧 + 迟滞/EMA/速度 | PASS | `artifacts/phase3_10/logic_20261220_183605.json`；6 距离真人标定待批次一 |
+| 动态人脸检测频率（11/8/7/3/1/0.4fps）+ 视线解耦 | PASS | `camera fps_policy` 映射；vivo 实测 arrive ~21fps、detect 0.4~0.95fps、640×480 |
+| 全双工本地声学对照（baseline/exp_duplex_vc/exp_aec/exp_mic × 3 音量 + AEC 隔离 + 双讲） | PASS（本地） | `artifacts/phase3_10/audio_duplex_184823.json`；VC 源回采近静音、MIC 源回声 -46dB、系统 AEC 仅 ±1.5dB；真人云端待批次三 |
+| 记忆本地流水线（保存→提取→DB→检索→注入→重启持久→纠正→遗忘→禁记忆→不污染） | PASS | `artifacts/phase3_10/memory_20261220_183418.json`（10 项 PASS） |
+| Function Calling 工具执行/去重/单轮配额/延迟日志 + 开关回退 | PASS（本地） | `tool set_emotion/play_action` 实测；真实模型语义/延迟待批次三 |
+| 功耗自动测试 A–G（60s/场景，关闭叠层与录屏，零付费） | PASS（有限制） | `artifacts/phase3_10/power_*.json`；电流/按应用 CPU/流量/WakeLock 标 UNKNOWN；摄像头硬件流为主要 CPU 开销 |
+| 30 分钟稳定性（摄像头+唤醒测试+每 3 分钟 Mock 会话循环） | PASS | `artifacts/phase3_10/stability_30.0min_205237.json`：1800s/53 采样，无崩溃/ANR，PSS 390283→360679KB，fd 210→213，camera processed 99→797，wake frames 376→1461，KWS avg 12.47ms，温度 22.3→23.8°C；AUDIO_IN/RELEASED 因 logcat 轮转记 0，测试后补测 mock 1 轮配对=1/1 |
+| 集中真人测试清单 | 已产出 | `docs/PHASE3_10_HUMAN_CHECKLIST.md`（摄像头标定 / 唤醒批量 / 真实云端全双工+记忆+FC+H 功耗/充电耳机） |
+| 阶段报告 | 已产出 | `docs/PHASE3_10_REPORT.md` |
+
+### 本轮新增/修改代码
+- 摄像头：`PresenceController`（真实状态机/重试/标定/诊断/feed）、`PresenceTracker`（迟滞+确认+EMA+运动）、`CameraFpsPolicy`（动态帧率）、`GazeController`（目标平滑）；`VoiceSettings/SettingsActivity` near 参数持久化；`MainActivity` 生命周期改绑
+- 唤醒：`WakeWordEngine`（冻结快照/expected/mark/延迟新口径/推理耗时/原始峰值直方图）、`VoiceSession`（测试快照/麦克风重试）
+- 音频：`DuplexProbe`（真实 WAV 回采/AEC 隔离/双讲/20ms 时间线）、Debug `audio duplex`；`QwenOmniProvider` Function Calling 去重/配额/耗时日志；`ContextBuilder` 禁止编造规则
+- 工具：`tools/phase3_10_tests.py`（wake/logic/calib/duplex/memory/recovery/stability）、`tools/power_probe.py` 重写（A–H 场景+屏幕硬化+解析修复）、`real_device_validation.py` 适配
+- 版本：`app/build.gradle` versionCode 2 / versionName 1.1（保留数据库与密钥，未引入新依赖/WebRTC APM）
+
+### 已知限制/后续优化
+1. 摄像头推理降到 0.4fps 后整机 CPU 仍 ~45%（E 场景），主因是 CameraX 硬件流 ~21fps 持续回调；下一阶段可评估硬件采集帧率控制或长时无人解绑相机。
+2. 休眠时保留摄像头低帧率用于「有人靠近唤醒」，硬件流未断开（功耗权衡，见报告第 6 节）。
+3. 真机 6 距离标定、唤醒批量、真实云端全双工/记忆/FC、拔线放电与耳机切换需真人执行（集中清单）。
+
+## 历史阶段：Phase 3.9 vivo 真机综合验收（自动化部分 PASS，真人项待测）
 
 ### 本轮已完成（真机实测）
 

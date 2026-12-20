@@ -1,0 +1,75 @@
+{
+  "target": "vivo",
+  "serial": "vivo-redacted",
+  "time": "2026-12-20 18:48:23",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 11,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 1,
+    "WARN": 0
+  },
+  "results": [
+    {
+      "name": "测试语音准备",
+      "status": "PASS",
+      "detail": "speech_echo.wav / double_talk.wav（tools/output/ask1.wav + ask2.wav（真实中文语音））"
+    },
+    {
+      "name": "双讲用户声音保留（baseline）",
+      "status": "PASS",
+      "detail": "独白=-87.8dB 双讲=-93.2dB 差值=-5.4dB 静音占比=0.727；双讲段未检测到明显用户声能量增量（可能被抑制或为静音）"
+    },
+    {
+      "name": "双讲用户声音保留（exp_duplex_vc）",
+      "status": "PASS",
+      "detail": "独白=-91.7dB 双讲=-93.7dB 差值=-2.0dB 静音占比=0.81；双讲段未检测到明显用户声能量增量（可能被抑制或为静音）"
+    },
+    {
+      "name": "双讲用户声音保留（exp_aec）",
+      "status": "PASS",
+      "detail": "独白=-91.4dB 双讲=-93.1dB 差值=-1.7dB 静音占比=0.767；双讲段未检测到明显用户声能量增量（可能被抑制或为静音）"
+    },
+    {
+      "name": "双讲用户声音保留（exp_mic）",
+      "status": "PASS",
+      "detail": "独白=-45.6dB 双讲=-36.9dB 差值=8.7dB 静音占比=0.0；用户声段能量高于独白段，未见明显抑制（仅本地代理）"
+    },
+    {
+      "name": "AEC 开关回声对比 exp_duplex_vc v=0.4",
+      "status": "PASS",
+      "detail": "人声频段回声 off=-100.4dB → on=-97.9dB (差值 -2.5dB)；VAD代理 off=0.02 → on=0.102；静音占比 off=0.98 on=0.857"
+    },
+    {
+      "name": "AEC 开关回声对比 exp_duplex_vc v=0.7",
+      "status": "PASS",
+      "detail": "人声频段回声 off=-97.7dB → on=-99.6dB (差值 1.9dB)；VAD代理 off=0.095 → on=0.054；静音占比 off=0.777 on=0.946"
+    },
+    {
+      "name": "AEC 开关回声对比 exp_duplex_vc v=1.0",
+      "status": "PASS",
+      "detail": "人声频段回声 off=-100.5dB → on=-100.1dB (差值 -0.4dB)；VAD代理 off=0.101 → on=0.101；静音占比 off=0.872 on=0.818"
+    },
+    {
+      "name": "AEC 开关回声对比 exp_mic v=0.4",
+      "status": "PASS",
+      "detail": "人声频段回声 off=-51.5dB → on=-50.1dB (差值 -1.4dB)；VAD代理 off=0.615 → on=0.709；静音占比 off=0.0 on=0.0"
+    },
+    {
+      "name": "AEC 开关回声对比 exp_mic v=0.7",
+      "status": "PASS",
+      "detail": "人声频段回声 off=-50dB → on=-50.4dB (差值 0.4dB)；VAD代理 off=0.721 → on=0.682；静音占比 off=0.0 on=0.0"
+    },
+    {
+      "name": "AEC 开关回声对比 exp_mic v=1.0",
+      "status": "PASS",
+      "detail": "人声频段回声 off=-50.5dB → on=-49.9dB (差值 -0.6dB)；VAD代理 off=0.631 → on=0.72；静音占比 off=0.0 on=0.0"
+    },
+    {
+      "name": "真实云端打断/AEC 体验",
+      "status": "NOT TESTED",
+      "detail": "需真人发起真实会话做插话与自问自答验证（见集中清单）"
+    }
+  ]
+}

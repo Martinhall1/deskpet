@@ -1,0 +1,80 @@
+{
+  "target": "vivo",
+  "serial": "vivo-redacted",
+  "time": "2026-12-20 18:34:18",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 11,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 2,
+    "WARN": 0
+  },
+  "results": [
+    {
+      "name": "① user message 保存（Mock 会话）",
+      "status": "PASS",
+      "detail": "messages=6 user=['小七，测试第2轮', '小七，测试第1轮']"
+    },
+    {
+      "name": "② 记忆提取（本地规则）",
+      "status": "PASS",
+      "detail": "[{'op': 'created', 'id': 'b43b712f-44ce-42b0-ab34-4be8c569ea91', 'content': '测试甲62830a'}]"
+    },
+    {
+      "name": "③ 数据库存储",
+      "status": "PASS",
+      "detail": "memories=1"
+    },
+    {
+      "name": "④ 记忆检索",
+      "status": "PASS",
+      "detail": "hits=1"
+    },
+    {
+      "name": "⑤ 上下文注入（ContextBuilder）",
+      "status": "PASS",
+      "detail": "chars=298 has_profile=False has_memories=True has_guard=True has_no_fabricate=True"
+    },
+    {
+      "name": "⑤b 禁止编造规则注入",
+      "status": "PASS",
+      "detail": "参考数据区明确要求没有事实时不要编造"
+    },
+    {
+      "name": "⑥ APP 重启后检索仍在（本地存储）",
+      "status": "PASS",
+      "detail": "hits=1"
+    },
+    {
+      "name": "⑦ 信息纠正（刚才说错了）",
+      "status": "PASS",
+      "detail": "token2 hits=0"
+    },
+    {
+      "name": "⑧ 主动遗忘+已删不复活",
+      "status": "PASS",
+      "detail": "forgotten=1 rebound=True"
+    },
+    {
+      "name": "⑨ 禁止记忆模式",
+      "status": "PASS",
+      "detail": "{'ok': True, 'result': {'skipped': 'memory_disabled'}}"
+    },
+    {
+      "name": "测试数据不污染真实记忆",
+      "status": "PASS",
+      "detail": "before=0 after=0 leaked=0"
+    },
+    {
+      "name": "⑥b 跨会话真实模型正确回答",
+      "status": "NOT TESTED",
+      "detail": "需真人发起真实云端对话后检查 MEMORY_TURN / CTX_BUILD / 模型回答"
+    },
+    {
+      "name": "⑩ 不存在信息时拒绝编造（真实模型）",
+      "status": "NOT TESTED",
+      "detail": "需真人在真实会话中提问不存在的信息；注入规则已加入"
+    }
+  ]
+}

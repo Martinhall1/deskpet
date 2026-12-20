@@ -1,5 +1,6 @@
 package com.deskpet.eyes.voice
 
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import okhttp3.OkHttpClient
@@ -31,6 +32,9 @@ class QwenOmniProvider : RealtimeProvider {
     @Volatile private var firstDeltaLogged = false
     /** 单轮内最多执行的工具调用次数，防止模型循环调用导致重复回答/卡顿。 */
     @Volatile private var toolCallCount = 0
+    @Volatile private var lastToolCallAt = 0L
+    /** 同一次调用可能同时触发 arguments.done 与 output_item.done，按 call_id 去重避免重复执行/重复回答。 */
+    private val handledCallIds = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** 用户侧转录：text 是已确认前缀，stash 是未确认尾巴。 */
     private val userBuf = StringBuilder()
@@ -93,6 +97,9 @@ class QwenOmniProvider : RealtimeProvider {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             Log.i(TAG, "WS_OPEN")
+            toolCallCount = 0
+            lastToolCallAt = 0L
+            handledCallIds.clear()
             listener?.onOpen()
             val session = JSONObject().apply {
                 put("modalities", org.json.JSONArray().put("text").put("audio"))
@@ -183,11 +190,21 @@ class QwenOmniProvider : RealtimeProvider {
     }
 
     private fun handleFunctionCall(name: String, callId: String, argsText: String) {
+        val nowCall = SystemClock.elapsedRealtime()
+        if (callId.isNotBlank() && !handledCallIds.add(callId)) {
+            Log.i(TAG, "TOOL_DEDUP name=$name call_id=$callId")
+            return
+        }
+        // 新一轮用户说话或距离上次调用超过 15 秒，才重置单轮上限，避免模型连续自调用循环
+        if (toolCallCount > 0 && nowCall - lastToolCallAt > 15_000L) toolCallCount = 0
+        if (handledCallIds.size > 128) handledCallIds.clear()
         if (toolCallCount >= MAX_TOOL_CALLS_PER_TURN) {
             Log.w(TAG, "TOOL_SKIP name=$name reason=limit")
             return
         }
         toolCallCount++
+        lastToolCallAt = nowCall
+        val callAt = SystemClock.elapsedRealtime()
         val args = try {
             if (argsText.isBlank()) org.json.JSONObject() else org.json.JSONObject(argsText)
         } catch (e: Exception) {
@@ -198,7 +215,8 @@ class QwenOmniProvider : RealtimeProvider {
         } catch (e: Exception) {
             org.json.JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
         }
-        Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} -> ${result.toString().take(120)}")
+        val execMs = SystemClock.elapsedRealtime() - callAt
+        Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} exec_ms=$execMs call_id=$callId -> ${result.toString().take(120)}")
         val socket = ws ?: return
         try {
             // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
@@ -211,7 +229,7 @@ class QwenOmniProvider : RealtimeProvider {
                 )
             socket.send(payload.toString())
             socket.send(org.json.JSONObject().put("type", "response.create").toString())
-            Log.i(TAG, "TOOL_OUTPUT call_id=$callId")
+            Log.i(TAG, "TOOL_OUTPUT call_id=$callId total_ms=${SystemClock.elapsedRealtime() - callAt}")
         } catch (e: Exception) {
             Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName}")
         }
@@ -231,6 +249,9 @@ class QwenOmniProvider : RealtimeProvider {
             }
 
             "input_audio_buffer.speech_started" -> {
+                // 新的一轮用户说话：重置单轮工具调用配额与去重集合
+                toolCallCount = 0
+                handledCallIds.clear()
                 Log.i(TAG, "SRV_SPEECH_START")
                 listener?.onSpeechStarted()
             }
@@ -280,8 +301,6 @@ class QwenOmniProvider : RealtimeProvider {
             }
 
             "response.audio.done" -> listener?.onAudioDone()
-
-            "response.created" -> toolCallCount = 0
 
             // ---- Function Calling（默认关闭；只执行本地白名单工具，不额外调用模型） ----
             "response.function_call_arguments.done", "response.output_item.done" -> {

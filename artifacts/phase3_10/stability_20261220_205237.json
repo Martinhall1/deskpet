@@ -1,0 +1,50 @@
+{
+  "target": "vivo",
+  "serial": "vivo-redacted",
+  "time": "2026-12-20 20:52:37",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 6,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 0,
+    "WARN": 1
+  },
+  "results": [
+    {
+      "name": "稳定性 30.0 分钟：进程存活",
+      "status": "PASS",
+      "detail": "samples=53"
+    },
+    {
+      "name": "无崩溃/ANR",
+      "status": "PASS",
+      "detail": "fatal=False"
+    },
+    {
+      "name": "内存增长",
+      "status": "PASS",
+      "detail": "PSS 390283->360679KB growth=-29604KB"
+    },
+    {
+      "name": "文件描述符增长",
+      "status": "PASS",
+      "detail": "fd 210->213 growth=3"
+    },
+    {
+      "name": "摄像头未冻结",
+      "status": "PASS",
+      "detail": "processed count 53 次采样 99->797"
+    },
+    {
+      "name": "唤醒未失效",
+      "status": "PASS",
+      "detail": "frames 376->1461"
+    },
+    {
+      "name": "音频资源无泄漏（AUDIO_IN/RELEASED 配对）",
+      "status": "WARN",
+      "detail": "cycles=8 AUDIO_IN=0 AUDIO_RELEASED=0"
+    }
+  ]
+}

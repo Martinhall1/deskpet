@@ -1,0 +1,115 @@
+{
+  "target": "vivo",
+  "serial": "vivo-redacted",
+  "time": "2026-12-20 18:54:58",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 18,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 2,
+    "WARN": 0
+  },
+  "results": [
+    {
+      "name": "初始相机状态",
+      "status": "PASS",
+      "detail": "status=running state=OPEN processed=41"
+    },
+    {
+      "name": "恢复-后台恢复",
+      "status": "PASS",
+      "detail": "status=running state=OPEN retries=0 rebinds=16 processed=45 fps=0.33293113112449646@0.4000000059604645"
+    },
+    {
+      "name": "后台恢复后持续采集",
+      "status": "PASS",
+      "detail": "processed 41->45"
+    },
+    {
+      "name": "恢复-锁屏解锁",
+      "status": "PASS",
+      "detail": "status=running state=OPEN retries=0 rebinds=17 processed=47 fps=0.3188565969467163@0.4000000059604645"
+    },
+    {
+      "name": "锁屏解锁后持续采集",
+      "status": "PASS",
+      "detail": "processed 45->47"
+    },
+    {
+      "name": "锁屏解锁后唤醒监听",
+      "status": "PASS",
+      "detail": "state=LOCAL_LISTENING wake_listening=True"
+    },
+    {
+      "name": "恢复-相机被占用后返回",
+      "status": "PASS",
+      "detail": "status=running state=OPEN retries=0 rebinds=19 processed=52 fps=0.34864675998687744@0.4000000059604645"
+    },
+    {
+      "name": "相机抢占恢复",
+      "status": "PASS",
+      "detail": "resolved=com.android.camera/.GoogleAppTransitCameraActivity"
+    },
+    {
+      "name": "进入休眠（模拟黑屏）",
+      "status": "PASS",
+      "detail": "mode=SLEEP sleeping=True"
+    },
+    {
+      "name": "休眠后唤醒恢复",
+      "status": "PASS",
+      "detail": "mode=IDLE blackout=False"
+    },
+    {
+      "name": "休眠后唤醒监听仍在",
+      "status": "PASS",
+      "detail": "LOCAL_LISTENING"
+    },
+    {
+      "name": "音频资源循环释放（3 轮 Mock）",
+      "status": "PASS",
+      "detail": "cycles_ok=3 state=LOCAL_LISTENING wake_listening=True"
+    },
+    {
+      "name": "麦克风重获后 KWS 正常读帧",
+      "status": "PASS",
+      "detail": "frames=26 kws={'frames': 26, 'avg_ms': 11.5, 'max_ms': 47, 'p95_ms': 43}"
+    },
+    {
+      "name": "文件描述符无泄漏",
+      "status": "PASS",
+      "detail": "fd 212->216"
+    },
+    {
+      "name": "AUDIO_RELEASED 日志",
+      "status": "PASS",
+      "detail": "count=3"
+    },
+    {
+      "name": "网络断开时启动会话（不扣费）",
+      "status": "PASS",
+      "detail": "started=True"
+    },
+    {
+      "name": "断网连接失败并自动恢复待机",
+      "status": "PASS",
+      "detail": "WS_FAIL=True RECONNECT=True recovered=True"
+    },
+    {
+      "name": "飞行模式已关闭",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "音频设备切换（耳机/蓝牙）",
+      "status": "NOT TESTED",
+      "detail": "需真人插拔耳机/连接蓝牙音箱验证路由切换"
+    },
+    {
+      "name": "充电状态变化",
+      "status": "NOT TESTED",
+      "detail": "当前 plugged=?；需真人拔插充电器验证"
+    }
+  ]
+}

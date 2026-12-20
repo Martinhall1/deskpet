@@ -164,19 +164,24 @@ class MainActivity : Activity() {
     }
 
     /** 底部一行状态提示：让用户知道「它现在到底在干什么」。 */
-    private fun stateHint(st: VoiceSession.State): String = when (st) {
-        VoiceSession.State.IDLE -> "点一下屏幕，或说「小七小七」"
-        VoiceSession.State.LOCAL_LISTENING -> "说「小七小七」或「你好小七」就能唤醒我"
-        VoiceSession.State.WAKE_DETECTED -> "我在呢"
-        VoiceSession.State.CONNECTING -> "正在连接…"
-        VoiceSession.State.LISTENING -> "我在听，你说话就行"
-        VoiceSession.State.THINKING -> "我想想…"
-        VoiceSession.State.SPEAKING -> "小七在说话"
-        VoiceSession.State.FOLLOW_UP -> "我还在听，继续说或者点一下结束"
-        VoiceSession.State.DISCONNECTING -> "先这样啦"
-        VoiceSession.State.PRIVACY -> "隐私模式：麦克风已关闭"
-        VoiceSession.State.ERROR -> "连接出错了，点一下重试"
-        VoiceSession.State.SLEEPING -> "小七睡着了"
+    private fun stateHint(st: VoiceSession.State): String {
+        val desktop = voice?.desktopModeActive() == true
+        return when (st) {
+            VoiceSession.State.IDLE ->
+                if (desktop) "直接说话就行，我在听" else "点一下屏幕，或说「小七小七」"
+            VoiceSession.State.LOCAL_LISTENING ->
+                if (desktop) "直接说话就行，我在听" else "说「小七小七」或「你好小七」就能唤醒我"
+            VoiceSession.State.WAKE_DETECTED -> "我在呢"
+            VoiceSession.State.CONNECTING -> "正在连接…"
+            VoiceSession.State.LISTENING -> "我在听，你说话就行"
+            VoiceSession.State.THINKING -> "我想想…"
+            VoiceSession.State.SPEAKING -> "小七在说话"
+            VoiceSession.State.FOLLOW_UP -> "我还在听，继续说或者点一下结束"
+            VoiceSession.State.DISCONNECTING -> "先这样啦"
+            VoiceSession.State.PRIVACY -> "隐私模式：麦克风已关闭"
+            VoiceSession.State.ERROR -> "连接出错了，点一下重试"
+            VoiceSession.State.SLEEPING -> "小七睡着了"
+        }
     }
 
     private fun hasMicPermission(): Boolean =
@@ -231,25 +236,28 @@ class MainActivity : Activity() {
         // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式 / 摄像头感知 / 低功耗管理
         voice?.onForeground()
         val s = com.deskpet.eyes.voice.VoiceStore(this).load()
+        // 先应用开关（desired），再通知前前台：onForeground 会强制校验真实相机状态并重建绑定
         if (s.cameraEnabled && presence?.hasPermission() == true) {
             presence?.start()
         } else {
             presence?.stop()
         }
+        presence?.onForeground()
         power?.start()
     }
 
     override fun onPause() {
         super.onPause()
-        // 离开前台立即结束会话并关闭麦克风/摄像头：释放资源，避免后台偷听/偷看/上传
-        presence?.stop()
+        // 离开前台立即结束会话并释放麦克风/相机：释放资源，避免后台偷听/偷看/上传
+        // 摄像头只解绑不关闭开关：锁屏/回后台后回到前台自动重建
+        presence?.onBackground()
         power?.stop()
         voice?.onBackground()
         eyeView.onPause()
     }
 
     override fun onDestroy() {
-        presence?.stop()
+        presence?.release()
         power?.stop()
         voice?.release()
         presence = null

@@ -142,12 +142,16 @@ class PowerModeManager(
             }
         }
         if (thermal) {
+            presence?.setVoiceActive(voice.isActive)
             presence?.setLowPower(true)
             if (voice.isActive) noteInteraction("thermal_voice")
             setMode(Mode.THERMAL_LIMIT, "有点热，先休息一下")
             return
         }
-        presence?.setLowPower(sleeping || !present)
+        // 动态检测频率由 PresenceController 根据「是否有人/是否移动/是否聊天」决定；
+        // 这里只同步语音活跃状态（聊天保持 ~8fps）和休眠降频。
+        presence?.setVoiceActive(voice.isActive)
+        presence?.setLowPower(sleeping)
 
         if (voice.isActive) {
             lastInteractionAt = now

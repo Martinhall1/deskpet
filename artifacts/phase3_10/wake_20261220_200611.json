@@ -1,0 +1,40 @@
+{
+  "target": "vivo",
+  "serial": "vivo-redacted",
+  "time": "2026-12-20 20:06:11",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 5,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 0,
+    "WARN": 0
+  },
+  "results": [
+    {
+      "name": "测试启动后即时统计",
+      "status": "PASS",
+      "detail": "duration=2.8 frames=27 expected=2"
+    },
+    {
+      "name": "stop 返回非空统计（重启监听不丢失）",
+      "status": "PASS",
+      "detail": "hits=0 matched=0 missed=2 false=0 lat={'n': 0, 'unknown': 0} ui={'n': 0} kws_ms=10.38/40 peak_avg=2 peak_max=40 clip=0.0%"
+    },
+    {
+      "name": "延迟口径与分数限制标注",
+      "status": "PASS",
+      "detail": "acoustic_onset(800ms quiet gap + first frame peak>=900) -> kws_hit"
+    },
+    {
+      "name": "KWS 推理耗时统计",
+      "status": "PASS",
+      "detail": "{'frames': 39, 'avg_ms': 10.38, 'max_ms': 42, 'p95_ms': 40}"
+    },
+    {
+      "name": "停止后恢复待机监听",
+      "status": "PASS",
+      "detail": "state=LOCAL_LISTENING wake_listening=True"
+    }
+  ]
+}

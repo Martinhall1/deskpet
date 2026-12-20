@@ -81,8 +81,19 @@ data class VoiceSettings(
     var sleepSec: Int = 60,
     /** 电池温度达到该值进入 THERMAL_LIMIT，降回 3 度以下退出 */
     var thermalLimitC: Float = 43f,
+    /** 近距触发阈值（size = 人脸框长边/画面宽度，基于真机标定；带迟滞与连续帧确认） */
+    var nearEnter: Float = 0.15f,
+    var nearExit: Float = 0.12f,
+    var nearConfirmFrames: Int = 3,
     /** 是否允许云端实时模型调用本地工具（Function Calling，默认关闭，不影响已验证的语音链路） */
     var toolsEnabled: Boolean = false,
+    // ---- Phase 4.0 ----
+    /** DESKTOP 模式：无需唤醒词、无需点击，检测到用户开口即开始对话（本地轻量 VAD，待机音频不上传） */
+    var desktopMode: Boolean = false,
+    /** DESKTOP 模式开口门限（占满量程比例；越大越抗噪、越不灵敏） */
+    var desktopVadThreshold: Float = 0.10f,
+    /** DESKTOP 模式开口前预录时长（毫秒），用于首句不丢字 */
+    var desktopPrerollMs: Int = 800,
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -204,7 +215,13 @@ class VoiceStore(private val ctx: Context) {
         drowsySec = prefs.getInt("drowsy_sec", 30),
         sleepSec = prefs.getInt("sleep_sec", 60),
         thermalLimitC = prefs.getFloat("thermal_limit_c", 43f),
+        nearEnter = prefs.getFloat("near_enter", 0.15f),
+        nearExit = prefs.getFloat("near_exit", 0.12f),
+        nearConfirmFrames = prefs.getInt("near_confirm_frames", 3),
         toolsEnabled = prefs.getBoolean("tools_enabled", false),
+        desktopMode = prefs.getBoolean("desktop_mode", false),
+        desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.10f),
+        desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
     )
 
     fun save(s: VoiceSettings) {
@@ -231,7 +248,13 @@ class VoiceStore(private val ctx: Context) {
             .putInt("drowsy_sec", s.drowsySec.coerceIn(5, 600))
             .putInt("sleep_sec", s.sleepSec.coerceIn(10, 3600))
             .putFloat("thermal_limit_c", s.thermalLimitC.coerceIn(35f, 55f))
+            .putFloat("near_enter", s.nearEnter.coerceIn(0.02f, 0.9f))
+            .putFloat("near_exit", s.nearExit.coerceIn(0.01f, 0.85f))
+            .putInt("near_confirm_frames", s.nearConfirmFrames.coerceIn(1, 10))
             .putBoolean("tools_enabled", s.toolsEnabled)
+            .putBoolean("desktop_mode", s.desktopMode)
+            .putFloat("desktop_vad_threshold", s.desktopVadThreshold.coerceIn(0.02f, 0.6f))
+            .putInt("desktop_preroll_ms", s.desktopPrerollMs.coerceIn(200, 3000))
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())
     }

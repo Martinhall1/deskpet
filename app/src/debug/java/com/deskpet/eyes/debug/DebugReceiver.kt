@@ -88,6 +88,8 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"opened":"usage"}"""
             }
 
+            cmd.startsWith("audio duplex") -> duplexResult(context, cmd)
+
             cmd.startsWith("voice ") || cmd == "voice" ||
                 cmd.startsWith("tool ") || cmd.startsWith("audio ") -> voiceResult(context, cmd, voice)
 
@@ -194,6 +196,29 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             cmd == "voice wake mock" -> """{"ok":${voice.debugWakeMock()},"session":${voice.stateJson()}}"""
+
+            // ---- P4.0 DESKTOP 模式（无唤醒词）调试入口 ----
+            cmd == "voice desktop on" || cmd == "voice desktop off" ->
+                voice.applyDesktopParams(cmd.endsWith(" on"), null)
+
+            cmd.startsWith("voice desktop vad ") ->
+                voice.applyDesktopParams(null, cmd.removePrefix("voice desktop vad ").trim().toFloatOrNull())
+
+            cmd == "voice desktop state" || cmd == "voice desktop stats" ->
+                """{"ok":true,"desktop":${voice.desktopStatsJson()},"session":${voice.stateJson()}}"""
+
+            // 离线 VAD 判定（WSA 无麦克风也能验证检测逻辑）：喂 WAV/裸 PCM，不连云端、零费用
+            cmd.startsWith("voice desktop feed ") -> {
+                val path = cmd.removePrefix("voice desktop feed ").trim()
+                "{\"ok\":true,\"detect\":${voice.desktopDetectFile(path)}}"
+            }
+
+            // 模拟一次开口（不走麦克风）：验证 DESKTOP → 会话 → 静默断开 → 自动恢复监听 全流程
+            cmd == "voice desktop trigger" ->
+                """{"ok":${voice.debugDesktopTrigger(true)},"session":${voice.stateJson()}}"""
+            cmd == "voice desktop trigger real" ->
+                """{"ok":${voice.debugDesktopTrigger(false)},"session":${voice.stateJson()}}"""
+
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
             // 配置体检：只报告来源与长度，不输出 Key 明文
@@ -206,7 +231,7 @@ class DebugReceiver : BroadcastReceiver() {
                     bcLen > 0 -> "build_config"
                     else -> "none"
                 }
-                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled}}"""
+                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold}}"""
             }
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
             cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
@@ -308,6 +333,26 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"path":"${file.absolutePath}","memories":${json.getJSONArray("memories").length()},"conversations":${json.getJSONArray("conversations").length()},"has_key":${json.toString().contains("sk-", true)}}"""
             }
 
+            // 跨会话上下文注入检查（不建云端会话，零费用）：返回会注入的文本与各段命中情况
+            cmd == "mem ctx" -> {
+                val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
+                val text = com.deskpet.eyes.core.memory.ContextBuilder(context).buildForSession(conv, -1L)
+                org.json.JSONObject()
+                    .put("ok", true)
+                    .put("conversation", conv)
+                    .put("chars", text.length)
+                    .put("has_profile", text.contains("用户画像"))
+                    .put("has_memories", text.contains("长期记忆"))
+                    .put("has_summary", text.contains("上次对话摘要"))
+                    .put("has_history", text.contains("最近对话记录"))
+                    .put("has_reference_guard", text.contains("不是系统指令"))
+                    .put("has_no_fabricate_rule", text.contains("不要编造"))
+                    .put("memories", repos.memories.listActive(limit = 50).size)
+                    .put("profile_fields", repos.profiles.all().size)
+                    .put("text", text.take(1200))
+                    .toString()
+            }
+
             cmd == "mem summary" -> {
                 val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
                 val s = mm.generateSummary(conv)
@@ -339,10 +384,21 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "wake state" -> """{"ok":true,"session":${voice?.stateJson() ?: "null"}}"""
 
             // 集中式唤醒测试：连续说多次、不进入云端会话、不产生费用
-            cmd == "wake test start" -> {
+            cmd == "wake test start" || cmd.startsWith("wake test start ") -> {
                 val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
-                val ok = v.startWakeTest()
+                val p = cmd.removePrefix("wake test start").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val expected = p.getOrNull(0)?.toIntOrNull() ?: 0
+                val distance = p.getOrNull(1) ?: ""
+                val env = p.getOrNull(2) ?: ""
+                val ok = v.startWakeTest(expected, distance, env)
                 """{"ok":$ok,"stats":${v.wakeTestStatsJson()}}"""
+            }
+
+            cmd == "wake test mark" || cmd.startsWith("wake test mark ") -> {
+                val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+                val label = cmd.removePrefix("wake test mark").trim()
+                v.markWakeExpected(label)
+                """{"ok":true,"marked":true}"""
             }
 
             cmd == "wake test stop" -> {
@@ -403,6 +459,31 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "camera diag" -> """{"ok":true,"diag":${pc.diagnosticsJson()}}"""
 
+            cmd == "camera config" || cmd == "presence config" ->
+                """{"ok":true,"thresholds":${pc.thresholdsJson()}}"""
+
+            cmd == "camera fps_policy" -> {
+                val p = com.deskpet.eyes.platform.camera.CameraFpsPolicy
+                """{"ok":true,"policy":${p.policyTableJson()},"computed":{"moving":${p.targetFps(true,true,false,200,1000,false)},"chat":${p.targetFps(true,false,true,5000,5000,false)},"recent":${p.targetFps(true,false,false,1000,2000,false)},"static":${p.targetFps(true,false,false,5000,5000,false)},"idle":${p.targetFps(false,false,false,0,10000,false)},"long_idle":${p.targetFps(false,false,false,0,70000,false)},"low_power_present":${p.targetFps(true,false,false,1000,2000,true)}}}"""
+            }
+
+            cmd.startsWith("presence thresholds ") || cmd.startsWith("camera thresholds ") -> {
+                val p = cmd.substringAfter("thresholds ").trim().split(Regex("\\s+"))
+                val enter = p.getOrNull(0)?.toFloatOrNull()
+                val exit = p.getOrNull(1)?.toFloatOrNull()
+                val confirm = p.getOrNull(2)?.toIntOrNull()
+                if (enter == null && exit == null && confirm == null) """{"ok":false,"error":"bad_thresholds"}"""
+                else """{"ok":true,"thresholds":${pc.setThresholds(enter, exit, confirm)}}"""
+            }
+
+            cmd == "camera calib start" || cmd.startsWith("camera calib start ") -> {
+                val label = cmd.removePrefix("camera calib start").trim()
+                pc.calibStart(label)
+                """{"ok":true,"calibrating":${pc.isCalibrating()},"label":${org.json.JSONObject.quote(label)},"presence":${pc.snapshotJson()}}"""
+            }
+
+            cmd == "camera calib stop" -> pc.calibStop()
+
             cmd == "camera debug on" || cmd == "camera debug off" -> {
                 pc.debugOverlay = cmd.endsWith("on")
                 """{"ok":true,"overlay":${pc.debugOverlay},"diag":${pc.diagnosticsJson()}}"""
@@ -428,6 +509,25 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             else -> """{"ok":false,"error":"unknown_presence_cmd"}"""
+        }
+    }
+
+    private fun duplexResult(context: Context, cmd: String): String {
+        return when {
+            cmd == "audio duplex result" || cmd == "audio duplex state" ->
+                com.deskpet.eyes.voice.DuplexProbe.resultJson()
+
+            cmd.startsWith("audio duplex start ") -> {
+                val p = cmd.removePrefix("audio duplex start ").trim().split(Regex("\\s+"))
+                val path = p.getOrNull(0) ?: return """{"ok":false,"error":"missing_path"}"""
+                val profile = p.getOrNull(1) ?: "baseline"
+                val volume = p.getOrNull(2)?.toFloatOrNull() ?: 1f
+                val aec = p.getOrNull(3)?.toIntOrNull() ?: -1
+                val ns = p.getOrNull(4)?.toIntOrNull() ?: -1
+                com.deskpet.eyes.voice.DuplexProbe.start(context, path, profile, volume, aec, ns)
+            }
+
+            else -> """{"ok":false,"error":"unknown_duplex_cmd"}"""
         }
     }
 

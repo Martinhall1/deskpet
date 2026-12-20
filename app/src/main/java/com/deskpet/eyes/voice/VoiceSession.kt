@@ -63,6 +63,8 @@ class VoiceSession(
     private val audio = AudioEngine(ctx)
     private val store = ChatStore(ctx)
     private val wake = WakeWordEngine(ctx)
+    /** P4.0 DESKTOP 模式：本地轻量 VAD，检测开口后自动开云端会话（待机音频不上传）。 */
+    private val desktop = DesktopListener(ctx)
     private val conversationManager = ConversationManager(ctx)
     private val repos = SqliteRepositories.get(ctx)
     private val contextBuilder = ContextBuilder(ctx)
@@ -82,8 +84,16 @@ class VoiceSession(
     @Volatile private var fromWake = false
     @Volatile private var wakeListening = false
     @Volatile private var wakeTestActive = false
+    /** 唤醒测试停止后的统计快照：重启监听会清空引擎统计，必须提前保存。 */
+    @Volatile private var wakeTestSnapshot: String? = null
+    @Volatile private var wakeMicRetry = 0
     @Volatile private var fatalAuthError = false
     @Volatile private var endRequested = false
+    // ---- P4.0 DESKTOP 模式 ----
+    @Volatile private var desktopListening = false
+    @Volatile private var desktopMicRetry = 0
+    /** 开口前预录：会话就绪后立刻补发，保证首句不丢字。 */
+    @Volatile private var pendingPreroll: ByteArray = ByteArray(0)
 
     private var conversationId = ""
     private var sessionId = -1L
@@ -172,12 +182,15 @@ class VoiceSession(
     /** MainActivity onPause 调用：立即结束会话并关闭麦克风，避免后台偷听/上传。 */
     fun onBackground() {
         appForeground = false
+        val wasWakeTest = wakeTestActive
         if (wakeTestActive) {
             wakeTestActive = false
             Log.i(TAG, "WAKE_TEST_AUTO_STOP reason=background")
         }
         if (isActive) stop("app_background")
         stopWakeOnly()
+        stopDesktopOnly()
+        if (wasWakeTest) wakeTestSnapshot = wake.statsJson()
         if (state == State.LOCAL_LISTENING || state == State.PRIVACY || state == State.WAKE_DETECTED) setState(State.IDLE)
     }
 
@@ -190,19 +203,31 @@ class VoiceSession(
     fun release() {
         stop("destroy")
         wake.release()
+        desktop.stop()
     }
 
     private fun refreshWakeState() {
         if (!appForeground || isActive) return
         if (wakeTestActive) return
         if (settings.privacyMode) {
+            stopDesktopOnly()
             stopWakeOnly()
             setState(State.PRIVACY)
             Log.i(TAG, "PRIVACY_MODE on")
             return
         }
+        // P4.0 DESKTOP 模式优先：本地 VAD 常开，开口即连接（不跑 KWS，避免两个采集者抢麦克风）
+        if (settings.desktopMode) {
+            stopWakeOnly()
+            if (!desktopListening) startDesktopListening()
+            return
+        }
+        if (desktopListening) {
+            stopDesktopOnly()
+            if (state == State.LOCAL_LISTENING) setState(State.IDLE)
+        }
         if (settings.wakeEnabled) {
-            if (state != State.LOCAL_LISTENING) startWakeListening()
+            if (!wakeListening) startWakeListening()
         } else {
             stopWakeOnly()
             if (state == State.LOCAL_LISTENING || state == State.PRIVACY) setState(State.IDLE)
@@ -231,14 +256,37 @@ class VoiceSession(
                         setState(State.IDLE)
                         onNotice?.invoke("语音唤醒不可用，点一下屏幕也能聊")
                     }
+                    scheduleWakeRetry(message)
                 }
             }
         })
         if (ok) {
+            wakeMicRetry = 0
             wakeListening = true
             setState(State.LOCAL_LISTENING)
             Log.i(TAG, "WAKE_LISTENING")
+        } else {
+            scheduleWakeRetry("start_failed")
         }
+    }
+
+    /** 麦克风被抢占/暂时不可用时有限次数退避重试，恢复后自动回到待机监听。 */
+    private fun scheduleWakeRetry(reason: String) {
+        if (wakeMicRetry >= 4) {
+            Log.w(TAG, "WAKE_RETRY_EXHAUSTED reason=$reason")
+            return
+        }
+        if (!appForeground || settings.privacyMode || !settings.wakeEnabled || isActive || wakeTestActive) return
+        wakeMicRetry++
+        val delay = minOf(1500L shl (wakeMicRetry - 1), 8000L)
+        Log.i(TAG, "WAKE_RETRY_SCHEDULE attempt=$wakeMicRetry delay_ms=$delay reason=$reason")
+        main.postDelayed({
+            if (appForeground && !isActive && !wakeTestActive && settings.wakeEnabled && !settings.privacyMode &&
+                state != State.LOCAL_LISTENING && hasMicPermission()
+            ) {
+                startWakeListening()
+            }
+        }, delay)
     }
 
     private fun stopWakeOnly() {
@@ -249,10 +297,141 @@ class VoiceSession(
         }
     }
 
+    // ---------------- P4.0 DESKTOP 模式（无唤醒词、无点击） ----------------
+
+    fun desktopModeActive(): Boolean = settings.desktopMode
+
+    private fun startDesktopListening() {
+        if (!hasMicPermission()) {
+            setState(State.IDLE)
+            return
+        }
+        if (!settings.isConfigured()) {
+            // 没有 Key 时不要一直占着麦克风做无用检测，给一次提示后回到 IDLE
+            if (state == State.LOCAL_LISTENING) setState(State.IDLE)
+            onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
+            Log.w(TAG, "DESKTOP_NO_KEY")
+            return
+        }
+        desktop.threshold = settings.desktopVadThreshold
+        desktop.prerollMs = settings.desktopPrerollMs
+        val ok = desktop.start { preroll, peak, latency ->
+            main.post { handleDesktopSpeech(preroll, peak, latency, useMock = false) }
+        }
+        if (ok) {
+            desktopListening = true
+            desktopMicRetry = 0
+            setState(State.LOCAL_LISTENING)
+            Log.i(TAG, "DESKTOP_LISTENING threshold=${settings.desktopVadThreshold} preroll_ms=${settings.desktopPrerollMs}")
+        } else {
+            scheduleDesktopRetry("start_failed")
+        }
+    }
+
+    private fun scheduleDesktopRetry(reason: String) {
+        if (desktopMicRetry >= 4) {
+            Log.w(TAG, "DESKTOP_RETRY_EXHAUSTED reason=$reason")
+            onNotice?.invoke("麦克风被占用了，点一下屏幕重试")
+            return
+        }
+        if (!appForeground || settings.privacyMode || !settings.desktopMode || isActive || wakeTestActive) return
+        desktopMicRetry++
+        val delay = minOf(1500L shl (desktopMicRetry - 1), 8000L)
+        Log.i(TAG, "DESKTOP_RETRY_SCHEDULE attempt=$desktopMicRetry delay_ms=$delay reason=$reason")
+        main.postDelayed({
+            if (appForeground && !isActive && settings.desktopMode && !settings.privacyMode &&
+                !desktopListening && hasMicPermission()
+            ) {
+                startDesktopListening()
+            }
+        }, delay)
+    }
+
+    private fun stopDesktopOnly() {
+        desktopListening = false
+        try {
+            desktop.stop()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * 本地 VAD 判定用户开口：立刻抢占麦克风并建立云端会话，开口前预录随首包补发。
+     * 连接期间（约 1s）本地不再采集，但预录覆盖了这段时间之前的内容，首句不会丢。
+     */
+    private fun handleDesktopSpeech(preroll: ByteArray, peak: Int, latency: Int, useMock: Boolean) {
+        if (state != State.LOCAL_LISTENING && state != State.IDLE && state != State.FOLLOW_UP) return
+        settings = VoiceStore(appCtx).load()
+        if (settings.privacyMode) return
+        lastActivity = SystemClock.elapsedRealtime()
+        pendingPreroll = preroll
+        stopDesktopOnly()
+        stopWakeOnly()
+        Log.i(
+            TAG,
+            "DESKTOP_SPEECH_ON peak=$peak latency_ms=$latency preroll_ms=${preroll.size / 32} mock=$useMock",
+        )
+        EventBus.emit(EventBus.Types.VOICE_WAKE_DETECTED, JSONObject().put("keyword", "desktop_vad"))
+        setState(State.WAKE_DETECTED)
+        engine.setEmotion(Emotion.CURIOUS, 0.6f, 700)
+        if (useMock) {
+            startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = true)
+        } else if (!settings.isConfigured()) {
+            setState(State.IDLE)
+            onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
+            pendingPreroll = ByteArray(0)
+            refreshWakeState()
+        } else {
+            startWith({ QwenOmniProvider() }, settings.model, fromWake = true)
+        }
+    }
+
+    /** Debug：模拟一次 DESKTOP 开口（无麦克风环境验证状态机），默认走 Mock 供应商、零费用。 */
+    fun debugDesktopTrigger(useMock: Boolean = true): Boolean {
+        if (state != State.IDLE && state != State.LOCAL_LISTENING && state != State.FOLLOW_UP) return false
+        if (state != State.LOCAL_LISTENING) setState(State.LOCAL_LISTENING)
+        handleDesktopSpeech(ByteArray(0), 0, 0, useMock)
+        return true
+    }
+
+    fun desktopStatsJson(): String = desktop.statsJson()
+
+    /** 离线喂 WAV/裸 PCM 走同一套 VAD 判决，用于无麦克风环境（WSA）验证检测逻辑。 */
+    fun desktopDetectFile(path: String): String {
+        val file = java.io.File(path).let {
+            if (it.isAbsolute) it else java.io.File(ctx.filesDir, it.path)
+        }
+        if (!file.exists() || !file.canRead()) {
+            return """{"ok":false,"error":"file_not_found","path":${JSONObject.quote(path)}}"""
+        }
+        val pcm = PcmLoader.to16kMonoPcm16(file.readBytes())
+            ?: return """{"ok":false,"error":"format_unsupported"}"""
+        desktop.threshold = VoiceStore(appCtx).load().desktopVadThreshold
+        desktop.prerollMs = VoiceStore(appCtx).load().desktopPrerollMs
+        val r = desktop.detectOffline(pcm)
+        Log.i(TAG, "DESKTOP_DETECT_FILE ${file.name} $r")
+        return r
+    }
+
+    fun applyDesktopParams(enabled: Boolean?, threshold: Float?): String {
+        val s = VoiceStore(appCtx).load()
+        if (enabled != null) s.desktopMode = enabled
+        if (threshold != null) s.desktopVadThreshold = threshold.coerceIn(0.02f, 0.6f)
+        VoiceStore(appCtx).save(s)
+        settings = s
+        onSettingsChanged()
+        return """{"ok":true,"desktop_mode":${s.desktopMode},"vad_threshold":${s.desktopVadThreshold},"session":${stateJson()}}"""
+    }
+
     // ---------------- 集中式唤醒测试模式（不建立云端会话、不产生费用） ----------------
 
-    /** 启动唤醒测试模式：连续监听并累计命中/音量/增益/削波/延迟，命中不会开启会话。 */
-    fun startWakeTest(): Boolean {
+    /**
+     * 启动唤醒测试模式：连续监听并累计命中/音量/增益/削波/延迟，命中不会开启会话。
+     * @param expected 预计呼叫次数（用于命中率/漏唤醒/多命中统计）
+     * @param distance 测试距离标签（如 30cm/1m/2m）
+     * @param env 环境噪声标签（quiet/keyboard/music/tv/chat）
+     */
+    fun startWakeTest(expected: Int = 0, distance: String = "", env: String = ""): Boolean {
         if (isActive) return false
         if (!hasMicPermission()) {
             onNotice?.invoke("需要麦克风权限才能测试唤醒")
@@ -260,32 +439,42 @@ class VoiceSession(
         }
         settings = VoiceStore(appCtx).load()
         stopWakeOnly()
+        wakeTestSnapshot = null
+        wakeMicRetry = 0
         wake.keywordsPinyin = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
         wake.threshold = settings.wakeThreshold
         wake.score = settings.wakeScore
         val ok = wake.start(object : WakeWordEngine.Callback {
             override fun onWake(keyword: String) {
                 // 测试模式只统计，不进入会话；给一个轻微视觉反馈便于确认命中
-                engine.setEmotion(Emotion.CURIOUS, 0.35f, 400)
+                val hitAt = SystemClock.elapsedRealtime()
+                main.post {
+                    engine.setEmotion(Emotion.CURIOUS, 0.35f, 400)
+                    wake.noteUiResponse(SystemClock.elapsedRealtime() - hitAt)
+                }
             }
 
             override fun onError(message: String) {
                 Log.w(TAG, "WAKE_TEST_ERROR $message")
             }
-        }, test = true)
+        }, test = true, expected = expected, distance = distance, env = env)
         if (ok) {
             wakeTestActive = true
             setState(State.LOCAL_LISTENING)
-            Log.i(TAG, "WAKE_TEST_START threshold=${settings.wakeThreshold} score=${settings.wakeScore}")
+            Log.i(TAG, "WAKE_TEST_START threshold=${settings.wakeThreshold} score=${settings.wakeScore} expected=$expected distance=$distance env=$env")
         }
         return ok
     }
 
+    fun markWakeExpected(label: String = "") = wake.markExpected(label)
+
     fun stopWakeTest(): Boolean {
         if (!wakeTestActive) return false
+        // 关键：停止后立刻取引擎冻结快照（引擎 stop 时先冻结统计），再重启监听（重启会清空引擎内统计）
         wakeTestActive = false
         stopWakeOnly()
-        Log.i(TAG, "WAKE_TEST_STOP ${wake.statsJson()}")
+        wakeTestSnapshot = wake.statsJson()
+        Log.i(TAG, "WAKE_TEST_STOP ${wakeTestSnapshot ?: "{}"}")
         if (appForeground && !settings.privacyMode && settings.wakeEnabled) {
             startWakeListening()
         } else {
@@ -294,14 +483,18 @@ class VoiceSession(
         return true
     }
 
-    fun wakeTestStatsJson(): String = wake.statsJson()
+    fun wakeTestStatsJson(): String =
+        if (wakeTestActive) wake.statsJson() else (wakeTestSnapshot ?: wake.statsJson())
 
     // ---- 音频诊断 ----
     fun audioDiagJson(): String = audio.diagnosticsJson()
     fun audioFxJson(): String = audio.platformFxJson()
     fun audioPeakJson(): String = """{"peak_hold":${audio.peakHold},"peak_now":${audio.lastRawPeak},"gain":${audio.captureGain},"playing":${audio.isPlaying}}"""
     fun resetAudioPeak() = audio.resetPeakHold()
-    fun resetWakeTestStats() = wake.resetStats()
+    fun resetWakeTestStats() {
+        wakeTestSnapshot = null
+        wake.resetStats()
+    }
 
     fun wakeThresholdNow(): Float = wake.threshold
 
@@ -385,8 +578,11 @@ class VoiceSession(
         fatalAuthError = false
         endRequested = false
         wakeListening = false
+        // 本地采集（KWS / DESKTOP VAD）与云端会话共用麦克风，进入会话前必须全部让出
+        stopDesktopOnly()
         // 唤醒测试模式独占麦克风：开始真实会话前必须先退出测试
         if (wakeTestActive) {
+            wakeTestSnapshot = wake.statsJson()
             wakeTestActive = false
             Log.i(TAG, "WAKE_TEST_AUTO_STOP reason=session_start")
         }
@@ -449,6 +645,7 @@ class VoiceSession(
         if (state == State.IDLE) return
         if (state == State.LOCAL_LISTENING) {
             stopWakeOnly()
+            stopDesktopOnly()
             setState(State.IDLE)
             return
         }
@@ -499,10 +696,12 @@ class VoiceSession(
         turns = 0
         closing = false
         fromWake = false
+        pendingPreroll = ByteArray(0)
 
-        if (appForeground && !settings.privacyMode && settings.wakeEnabled) {
+        // 会话结束后自动恢复本地监听：DESKTOP 模式下用户下次开口仍可直接对话
+        if (appForeground && !settings.privacyMode && (settings.desktopMode || settings.wakeEnabled)) {
             setState(State.IDLE)
-            startWakeListening()
+            refreshWakeState()
         } else if (settings.privacyMode) {
             setState(State.PRIVACY)
         } else {
@@ -513,7 +712,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"audio_profile":"${settings.audioProfile}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId"}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"audio_profile":"${settings.audioProfile}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled}}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -595,12 +794,18 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
-                    // 唤醒衔接：先停本地唤醒引擎（独占麦克风），取出唤醒后缓存的 PCM
+                    // 唤醒 / DESKTOP 开口衔接：先停本地采集（独占麦克风），取出开口后的缓存 PCM
                     var pre: ByteArray = ByteArray(0)
                     if (fromWake) {
                         stopWakeOnly()
-                        pre = wake.drainPending()
-                        Log.i(TAG, "WAKE_PREBUFFER bytes=${pre.size} ms=${pre.size / 32}")
+                        stopDesktopOnly()
+                        pre = pendingPreroll
+                        pendingPreroll = ByteArray(0)
+                        if (pre.isEmpty()) pre = wake.drainPending()
+                        // 上限 2s，避免异常情况下一次性灌入过多上行音频
+                        val maxBytes = 64 * 1024
+                        if (pre.size > maxBytes) pre = pre.copyOfRange(pre.size - maxBytes, pre.size)
+                        Log.i(TAG, "PREBUFFER bytes=${pre.size} ms=${pre.size / 32}")
                     }
                     if (!audioStarted) {
                         val prof = AudioProfile.from(settings.audioProfile)

@@ -1,0 +1,418 @@
+{
+  "summary": {
+    "target": "vivo",
+    "serial": "vivo-redacted",
+    "package": "com.deskpet.eyes",
+    "scenario": "camera",
+    "paid_api_called": false,
+    "duration_s": 60,
+    "interval_s": 5,
+    "samples": 8,
+    "screen_controlled": true,
+    "battery_plugged": 2,
+    "battery_status": 5,
+    "battery_level_start": 100,
+    "battery_level_end": 100,
+    "battery_drain_pct": 0,
+    "battery_temp_c_avg": 22.3,
+    "battery_temp_c_max": 22.3,
+    "battery_temp_c_start": 22.3,
+    "voltage_mv_avg": 4322.0,
+    "current_ma_avg": null,
+    "current_ma_max": null,
+    "current_source": null,
+    "cpu_pct_avg": 45.27,
+    "cpu_pct_max": 48.8,
+    "app_cpu_pct_avg": null,
+    "app_cpu_pct_max": null,
+    "pss_kb_start": 330163,
+    "pss_kb_end": 359578,
+    "pss_kb_avg": 352550.5,
+    "pss_growth_kb": 29415,
+    "net_bytes_per_min": 311035.0,
+    "net_scope": "device_wide(所有网卡,含系统流量)",
+    "fps_avg": 26.3,
+    "camera_detect_fps_avg": 0.4,
+    "camera_arrive_fps_avg": 21.01,
+    "camera_process_fps_avg": 0.4,
+    "kws_infer_ms_avg": 21.12,
+    "kws_frames_per_sec_avg": 0.0,
+    "wake_lock_lines_avg": 0.0,
+    "unknown_fields": [
+      "battery_current_ma",
+      "app_cpu_pct",
+      "app_network_bytes(仅整机,无按应用统计)"
+    ],
+    "note": "电量/温度需结合屏幕亮度与充电状态解释；WSA 数据仅作相对参考；NULL/UNKNOWN 表示本机无法准确测量"
+  },
+  "samples": [
+    {
+      "t": 5.4,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4303,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 43.5,
+      "app_cpu_pct": null,
+      "pss_kb": 330163,
+      "net_bytes_delta": 49903,
+      "fps": 25.3,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.39587002992630005,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 20.61357879638672,
+          "process_fps": 0.39324286580085754,
+          "arrived": 167,
+          "processed": 4,
+          "dropped": 163,
+          "frame": "640x480",
+          "detect_ms": 37
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": null
+    },
+    {
+      "t": 13.4,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4303,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 48.8,
+      "app_cpu_pct": null,
+      "pss_kb": 338257,
+      "net_bytes_delta": 27647,
+      "fps": 38.1,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.397038996219635,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 20.112585067749023,
+          "process_fps": 0.3955545127391815,
+          "arrived": 326,
+          "processed": 7,
+          "dropped": 319,
+          "frame": "640x480",
+          "detect_ms": 30
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    },
+    {
+      "t": 21.3,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4328,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 44.2,
+      "app_cpu_pct": null,
+      "pss_kb": 383507,
+      "net_bytes_delta": 31788,
+      "fps": 20.5,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.39493387937545776,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 21.19498062133789,
+          "process_fps": 0.3940470516681671,
+          "arrived": 484,
+          "processed": 10,
+          "dropped": 474,
+          "frame": "640x480",
+          "detect_ms": 26
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    },
+    {
+      "t": 29.2,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4328,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 46.5,
+      "app_cpu_pct": null,
+      "pss_kb": 310437,
+      "net_bytes_delta": 34005,
+      "fps": 30.3,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.39484351873397827,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 20.42357063293457,
+          "process_fps": 0.3947482109069824,
+          "arrived": 645,
+          "processed": 13,
+          "dropped": 632,
+          "frame": "640x480",
+          "detect_ms": 38
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    },
+    {
+      "t": 37.2,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4328,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 42.4,
+      "app_cpu_pct": null,
+      "pss_kb": 313506,
+      "net_bytes_delta": 74948,
+      "fps": 12.9,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.39557766914367676,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 20.182775497436523,
+          "process_fps": 0.3951231837272644,
+          "arrived": 805,
+          "processed": 16,
+          "dropped": 789,
+          "frame": "640x480",
+          "detect_ms": 23
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    },
+    {
+      "t": 45.2,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4328,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 47.7,
+      "app_cpu_pct": null,
+      "pss_kb": 414450,
+      "net_bytes_delta": 40951,
+      "fps": 34.6,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.3959808647632599,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 24.647348403930664,
+          "process_fps": 0.39623114466667175,
+          "arrived": 964,
+          "processed": 20,
+          "dropped": 944,
+          "frame": "640x480",
+          "detect_ms": 39
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    },
+    {
+      "t": 53.2,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4329,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 45.0,
+      "app_cpu_pct": null,
+      "pss_kb": 370506,
+      "net_bytes_delta": 49345,
+      "fps": 26.6,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.3962588906288147,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 21.251373291015625,
+          "process_fps": 0.3959469795227051,
+          "arrived": 1126,
+          "processed": 23,
+          "dropped": 1103,
+          "frame": "640x480",
+          "detect_ms": 24
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    },
+    {
+      "t": 61.2,
+      "battery": {
+        "level": 100,
+        "temp_c": 22.3,
+        "voltage_mv": 4329,
+        "charge_counter_ua_h": 2133000,
+        "status": 5,
+        "plugged": 2
+      },
+      "current_ma": null,
+      "current_source": null,
+      "cpu_pct": 44.1,
+      "app_cpu_pct": null,
+      "pss_kb": 359578,
+      "net_bytes_delta": 2448,
+      "fps": 22.1,
+      "wake_lock_lines": 0,
+      "wake_lock_raw": "mWakefulness=Awake | ",
+      "diag": {
+        "camera": {
+          "status": "running",
+          "state": "OPEN",
+          "open": true,
+          "present": false,
+          "moving": false,
+          "detect_fps": 0.39680418372154236,
+          "target_fps": 0.4000000059604645,
+          "arrive_fps": 19.689632415771484,
+          "process_fps": 0.3966295123100281,
+          "arrived": 1285,
+          "processed": 26,
+          "dropped": 1259,
+          "frame": "640x480",
+          "detect_ms": 26
+        },
+        "wake": {
+          "running": false,
+          "frames": 652,
+          "hits": 0,
+          "kws_avg_ms": 21.12,
+          "kws_max_ms": 83
+        }
+      },
+      "kws_frames_per_sec": 0.0
+    }
+  ]
+}

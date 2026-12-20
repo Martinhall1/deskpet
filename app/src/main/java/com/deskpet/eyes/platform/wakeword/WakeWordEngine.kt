@@ -24,6 +24,14 @@ import kotlin.math.abs
  *   用于衔接云端会话建立期间的等待时间，避免首句被截断。
  * - 所有 PCM 采集由本引擎独占；云端会话就绪前会先 stop 本引擎再启动 AudioEngine，
  *   避免两个 AudioRecord 同时抢占麦克风。
+ *
+ * Phase 3.10 统计口径：
+ * - 声学起点：连续静音 >= 800ms 后的第一个原始峰值 >= 900 的 100ms 帧；
+ * - 模型命中：KeywordSpotter 返回非空关键词的时刻；
+ * - 界面响应：命中回调投递到主线程完成所需时间（单列统计）；
+ * - 延迟 = 模型命中 - 声学起点。超出 50~5000ms 的样本标记为未知，不参与分位数。
+ * - sherpa-onnx KeywordSpotterResult 只暴露 keyword/tokens/timestamps，不暴露路径分数，
+ *   因此「唤醒分数分布」标记为 UNKNOWN，不伪造数据。
  */
 class WakeWordEngine(private val ctx: Context) {
     private val appCtx: Context = ctx.applicationContext
@@ -48,19 +56,31 @@ class WakeWordEngine(private val ctx: Context) {
     private val pendingLock = Object()
     private var lastWakeAt = 0L
     private var gain = 1f
+    /** 停止后的统计快照：重启监听清空统计后仍能取到上一轮测试结果。 */
+    @Volatile private var frozenStats: String? = null
 
-    // ---- 唤醒诊断统计（原始麦克风/增益/削波/命中/延迟） ----
+    // ---- 唤醒诊断统计（原始麦克风/增益/削波/命中/延迟/推理耗时） ----
     private val statsLock = Any()
-    private data class Hit(
+    private class Hit(
         val keyword: String,
         val atMs: Long,
         val latencyMs: Long,
         val rawPeak: Int,
         val gain: Float,
         val clipPct: Float,
-    )
+        val kwDurMs: Long,
+        val matched: Boolean,
+        val hadMarkers: Boolean,
+    ) {
+        var uiMs: Long = -1
+    }
 
     private val hits = ArrayList<Hit>()
+    private val markers = ArrayList<Long>()
+    private val markerHit = ArrayList<Boolean>()
+    private var testExpected = 0
+    private var testDistance = ""
+    private var testEnv = ""
     private var frames = 0L
     private var samplesTotal = 0L
     private var clipSamples = 0L
@@ -69,6 +89,13 @@ class WakeWordEngine(private val ctx: Context) {
     private var gainSum = 0.0
     private var startedAt = 0L
     private var speechOnsetAt = 0L
+    private var lastLoudAt = 0L
+    private var speechActive = false
+    private val peakHistogram = IntArray(8)
+    private val inferMs = ArrayDeque<Long>()
+    private var inferSumMs = 0.0
+    private var inferCount = 0L
+    private var inferMaxMs = 0L
 
     /** 默认唤醒词（拼音格式与模型 tokens 一致；显示文本在 @ 后面）。 */
     var keywordsPinyin: String = DEFAULT_KEYWORDS_PINYIN
@@ -77,13 +104,25 @@ class WakeWordEngine(private val ctx: Context) {
 
     fun isLoaded(): Boolean = spotter != null
 
-    fun start(cb: Callback, test: Boolean = false): Boolean {
+    fun start(
+        cb: Callback,
+        test: Boolean = false,
+        expected: Int = 0,
+        distance: String = "",
+        env: String = "",
+    ): Boolean {
         if (running) return true
         callback = cb
         testMode = test
+        frozenStats = null
         synchronized(pendingLock) { pending.clear() }
         synchronized(statsLock) {
             hits.clear()
+            markers.clear()
+            markerHit.clear()
+            testExpected = if (expected > 0) expected else 0
+            testDistance = distance
+            testEnv = env
             frames = 0
             clipSamples = 0
             samplesTotal = 0
@@ -92,12 +131,19 @@ class WakeWordEngine(private val ctx: Context) {
             gainSum = 0.0
             startedAt = 0L
             speechOnsetAt = 0L
+            lastLoudAt = 0L
+            speechActive = false
+            peakHistogram.fill(0)
+            inferMs.clear()
+            inferSumMs = 0.0
+            inferCount = 0
+            inferMaxMs = 0
         }
         handoff = false
         lastWakeAt = 0L
         running = true
         thread = Thread({ loop() }, "deskpet-wake").apply { isDaemon = true; start() }
-        Log.i(TAG, "WAKE_START threshold=$threshold score=$score test=$test words=${keywordsPinyin.take(60)}")
+        Log.i(TAG, "WAKE_START threshold=$threshold score=$score test=$test expected=$expected words=${keywordsPinyin.take(60)}")
         return true
     }
 
@@ -122,36 +168,107 @@ class WakeWordEngine(private val ctx: Context) {
         }
     }
 
-    private fun recordHit(keyword: String, now: Long, rawPeak: Int, g: Float) {
+    /** 集中式批次测试：调用方标记一次「预计呼叫」，命中落在后续窗口内算命中，否则算漏唤醒。 */
+    fun markExpected(label: String = "") {
         synchronized(statsLock) {
-            val clipPct = if (samplesTotal > 0) (clipSamples * 100.0 / samplesTotal).toFloat() else 0f
-            val latency = if (speechOnsetAt > 0) now - speechOnsetAt else 0L
-            hits.add(Hit(keyword, now, latency, rawPeak, g, clipPct))
-            Log.i(TAG, "WAKE_TEST_HIT keyword=$keyword idx=${hits.size} latency_ms=$latency raw_peak=$rawPeak gain=${"%.2f".format(g)} clip_pct=${"%.2f".format(clipPct)}")
+            markers.add(SystemClock.elapsedRealtime())
+            markerHit.add(false)
+            if (testExpected < markers.size) testExpected = markers.size
+            Log.i(TAG, "WAKE_TEST_MARK #${markers.size} label=$label")
         }
     }
 
-    /** 集中式唤醒测试统计（不含任何音频，仅电平与命中数据）。 */
+    private fun recordHit(keyword: String, now: Long, rawPeak: Int, g: Float, kwDurMs: Long) {
+        synchronized(statsLock) {
+            val clipPct = if (samplesTotal > 0) (clipSamples * 100.0 / samplesTotal).toFloat() else 0f
+            // 延迟口径：声学起点（连续静音 >= 800ms 后第一帧高能量）→ 模型命中
+            val rawLatency = if (speechOnsetAt > 0L) now - speechOnsetAt else -1L
+            val latency = if (rawLatency in 50L..5000L) rawLatency else -1L
+            var matched = false
+            for (i in markers.indices.reversed()) {
+                if (!markerHit[i] && now - markers[i] in 0L..MARK_WINDOW_MS) {
+                    markerHit[i] = true
+                    matched = true
+                    break
+                }
+            }
+            val h = Hit(keyword, now, latency, rawPeak, g, clipPct, kwDurMs, matched, markers.isNotEmpty())
+            hits.add(h)
+            Log.i(
+                TAG,
+                "WAKE_TEST_HIT keyword=$keyword idx=${hits.size} latency_ms=$latency raw_peak=$rawPeak " +
+                    "gain=${"%.2f".format(g)} clip_pct=${"%.2f".format(clipPct)} kw_dur_ms=$kwDurMs matched=$matched",
+            )
+        }
+    }
+
+    /** 界面响应延迟：命中回调投递到主线程完成后再回填，与模型延迟分开统计。 */
+    fun noteUiResponse(delayMs: Long) {
+        synchronized(statsLock) {
+            hits.lastOrNull()?.uiMs = delayMs.coerceAtLeast(0L)
+        }
+    }
+
+    /** 集中式唤醒测试统计（不含任何音频，仅电平、耗时与命中数据）。 */
     fun statsJson(): String {
+        if (!running) {
+            frozenStats?.let { return it }
+        }
+        return buildStatsJson(running)
+    }
+
+    private fun buildStatsJson(runningFlag: Boolean): String {
         synchronized(statsLock) {
             val durationS = if (startedAt > 0) (SystemClock.elapsedRealtime() - startedAt) / 1000.0 else 0.0
             val byKeyword = LinkedHashMap<String, Int>()
             for (h in hits) byKeyword[h.keyword] = (byKeyword[h.keyword] ?: 0) + 1
             val latencies = hits.map { it.latencyMs }.filter { it > 0 }
+            val unknownLatency = hits.count { it.latencyMs <= 0 }
             val rawPeaks = hits.map { it.rawPeak }
             val gains = hits.map { it.gain }
+            val ui = hits.map { it.uiMs }.filter { it >= 0 }
+            val kwDurs = hits.map { it.kwDurMs }.filter { it > 0 }
+            val usedMarkers = markers.isNotEmpty()
+            val expected = maxOf(if (usedMarkers) markers.size else 0, testExpected.coerceAtLeast(0))
+            val matched = if (usedMarkers) markerHit.count { it } else minOf(hits.size, expected)
+            val missed = if (usedMarkers) (expected - matched).coerceAtLeast(0) else (expected - hits.size).coerceAtLeast(0)
+            val falseWakes = if (usedMarkers) hits.count { h -> h.hadMarkers && !h.matched } else (hits.size - expected).coerceAtLeast(0)
             val sb = StringBuilder()
             sb.append('{')
             sb.append("\"mode\":\"").append(if (testMode) "test" else "normal").append("\",")
-            sb.append("\"running\":").append(running).append(',')
+            sb.append("\"running\":").append(runningFlag).append(',')
             sb.append("\"threshold\":").append(threshold).append(',')
             sb.append("\"score\":").append(score).append(',')
+            sb.append("\"distance\":").append(org.json.JSONObject.quote(testDistance)).append(',')
+            sb.append("\"environment\":").append(org.json.JSONObject.quote(testEnv)).append(',')
+            sb.append("\"expected\":").append(expected).append(',')
+            sb.append("\"matched\":").append(matched).append(',')
+            sb.append("\"missed\":").append(missed).append(',')
+            sb.append("\"false_wakes\":").append(falseWakes).append(',')
             sb.append("\"duration_s\":").append("%.1f".format(durationS)).append(',')
             sb.append("\"frames\":").append(frames).append(',')
             sb.append("\"raw_peak_avg\":").append(if (frames > 0) (peakSum / frames).toInt() else 0).append(',')
             sb.append("\"raw_peak_max\":").append(peakMax).append(',')
             sb.append("\"gain_avg\":").append("%.2f".format(if (frames > 0) gainSum / frames else 1.0)).append(',')
             sb.append("\"clip_pct\":").append("%.3f".format(if (samplesTotal > 0) clipSamples * 100.0 / samplesTotal else 0.0)).append(',')
+            sb.append("\"raw_peak_hist\":[")
+            for (i in peakHistogram.indices) {
+                if (i > 0) sb.append(',')
+                sb.append(peakHistogram[i])
+            }
+            sb.append("],")
+            sb.append("\"kws_infer\":{")
+            sb.append("\"frames\":").append(inferCount)
+            sb.append(",\"avg_ms\":").append("%.2f".format(if (inferCount > 0) inferSumMs / inferCount else 0.0))
+            sb.append(",\"max_ms\":").append(inferMaxMs)
+            if (inferMs.isNotEmpty()) {
+                val sorted = inferMs.sorted()
+                sb.append(",\"p95_ms\":").append(sorted[((sorted.size - 1) * 0.95).toInt().coerceIn(0, sorted.size - 1)])
+            }
+            sb.append("},")
+            sb.append("\"score_distribution\":\"UNKNOWN\",")
+            sb.append("\"score_note\":\"sherpa-onnx KeywordSpotterResult 不暴露路径分数，无法统计分数分布\",")
+            sb.append("\"latency_def\":\"acoustic_onset(800ms quiet gap + first frame peak>=900) -> kws_hit\",")
             sb.append("\"hits\":").append(hits.size).append(',')
             sb.append("\"hits_by_keyword\":{")
             var first = true
@@ -163,13 +280,19 @@ class WakeWordEngine(private val ctx: Context) {
             sb.append("},")
             sb.append("\"hit_latency_ms\":{")
             sb.append("\"n\":").append(latencies.size)
+            sb.append(",\"unknown\":").append(unknownLatency)
             if (latencies.isNotEmpty()) {
                 val sorted = latencies.sorted()
                 sb.append(",\"avg\":").append(sorted.average().toInt())
                 sb.append(",\"min\":").append(sorted.first())
                 sb.append(",\"max\":").append(sorted.last())
                 sb.append(",\"p50\":").append(sorted[sorted.size / 2])
+                sb.append(",\"p95\":").append(sorted[((sorted.size - 1) * 0.95).toInt().coerceIn(0, sorted.size - 1)])
             }
+            sb.append("},")
+            sb.append("\"hit_ui_ms\":{")
+            sb.append("\"n\":").append(ui.size)
+            if (ui.isNotEmpty()) sb.append(",\"avg\":").append(ui.average().toInt()).append(",\"max\":").append(ui.max())
             sb.append("},")
             sb.append("\"hit_raw_peak\":{")
             sb.append("\"n\":").append(rawPeaks.size)
@@ -181,6 +304,10 @@ class WakeWordEngine(private val ctx: Context) {
             sb.append("\"n\":").append(gains.size)
             if (gains.isNotEmpty()) sb.append(",\"avg\":").append("%.2f".format(gains.average()))
             sb.append("},")
+            sb.append("\"hit_keyword_duration_ms\":{")
+            sb.append("\"n\":").append(kwDurs.size)
+            if (kwDurs.isNotEmpty()) sb.append(",\"avg\":").append(kwDurs.average().toInt())
+            sb.append("},")
             sb.append("\"timeline\":[")
             val base = if (startedAt > 0) startedAt else 0L
             hits.forEachIndexed { i, h ->
@@ -188,8 +315,10 @@ class WakeWordEngine(private val ctx: Context) {
                 sb.append("{\"t_s\":").append("%.1f".format((h.atMs - base) / 1000.0))
                     .append(",\"kw\":").append(org.json.JSONObject.quote(h.keyword))
                     .append(",\"latency_ms\":").append(h.latencyMs)
+                    .append(",\"ui_ms\":").append(h.uiMs)
                     .append(",\"raw_peak\":").append(h.rawPeak)
                     .append(",\"gain\":").append("%.2f".format(h.gain))
+                    .append(",\"matched\":").append(h.matched)
                     .append('}')
             }
             sb.append("]}")
@@ -200,6 +329,9 @@ class WakeWordEngine(private val ctx: Context) {
     fun resetStats() {
         synchronized(statsLock) {
             hits.clear()
+            markers.clear()
+            markerHit.clear()
+            testExpected = 0
             frames = 0
             samplesTotal = 0
             clipSamples = 0
@@ -208,12 +340,24 @@ class WakeWordEngine(private val ctx: Context) {
             gainSum = 0.0
             startedAt = SystemClock.elapsedRealtime()
             speechOnsetAt = 0L
+            lastLoudAt = 0L
+            speechActive = false
+            peakHistogram.fill(0)
+            inferMs.clear()
+            inferSumMs = 0.0
+            inferCount = 0
+            inferMaxMs = 0
         }
+        frozenStats = null
         Log.i(TAG, "WAKE_STATS_RESET")
     }
 
     fun stop() {
         if (!running && thread == null) return
+        if (running) {
+            // 先冻结统计快照，避免停止/重启监听后调用方读到空统计
+            frozenStats = buildStatsJson(false)
+        }
         running = false
         handoff = false
         val t = thread
@@ -347,6 +491,7 @@ class WakeWordEngine(private val ctx: Context) {
                 -1
             }
             if (n <= 0) continue
+            val frameAt = SystemClock.elapsedRealtime()
             var peak = 0
             for (i in 0 until n) {
                 val a = abs(buf[i].toInt())
@@ -369,31 +514,65 @@ class WakeWordEngine(private val ctx: Context) {
                 peakSum += peak
                 gainSum += g
                 if (peak > peakMax) peakMax = peak
-                // 语音起点：原始峰值超过阈值即视为开始说话，用于计算命中延迟
-                if (peak >= SPEECH_ONSET_PEAK) speechOnsetAt = SystemClock.elapsedRealtime()
+                peakHistogram[histBucket(peak)]++
+                // 声学起点：连续静音 >= 800ms 后第一帧高能量；短停顿不清零，避免句中被重算成极低延迟
+                if (peak >= SPEECH_ONSET_PEAK) {
+                    if (!speechActive) {
+                        if (frameAt - lastLoudAt > ONSET_GAP_MS) speechOnsetAt = frameAt
+                        speechActive = true
+                    }
+                    lastLoudAt = frameAt
+                } else if (speechActive && frameAt - lastLoudAt > ONSET_GAP_MS) {
+                    speechActive = false
+                }
             }
             if (handoff) {
                 appendPending(floats, n, g)
                 continue
             }
             try {
+                val inferStartNs = System.nanoTime()
                 st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
+                var hitKeyword = ""
+                var hitKwDurMs = 0L
                 while (kws.isReady(st)) {
                     kws.decode(st)
-                    val keyword = kws.getResult(st).keyword
+                    val res = kws.getResult(st)
+                    val keyword = res.keyword
                     if (keyword.isNotBlank()) {
+                        val ts = res.timestamps
+                        if (ts != null && ts.size >= 2) {
+                            hitKwDurMs = ((ts.last() - ts.first()) * 1000f).toLong().coerceAtLeast(0L)
+                        }
                         kws.reset(st)
-                        val now = SystemClock.elapsedRealtime()
-                        val cooldown = if (testMode) TEST_COOLDOWN_MS else COOLDOWN_MS
-                        if (now - lastWakeAt < cooldown) continue
+                        hitKeyword = keyword
+                        break
+                    }
+                }
+                val inferCostMs = (System.nanoTime() - inferStartNs) / 1_000_000L
+                synchronized(statsLock) {
+                    inferCount++
+                    inferSumMs += inferCostMs
+                    if (inferCostMs > inferMaxMs) inferMaxMs = inferCostMs
+                    inferMs.addLast(inferCostMs)
+                    while (inferMs.size > MAX_INFER_SAMPLES) inferMs.removeFirst()
+                }
+                if (hitKeyword.isNotBlank()) {
+                    val now = SystemClock.elapsedRealtime()
+                    val cooldown = if (testMode) TEST_COOLDOWN_MS else COOLDOWN_MS
+                    if (now - lastWakeAt < cooldown) {
+                        // 冷却期内忽略重复命中
+                    } else {
                         lastWakeAt = now
-                        recordHit(keyword, now, peak, g)
+                        recordHit(hitKeyword, now, peak, g, hitKwDurMs)
                         if (!testMode) handoff = true
                         Log.i(
                             TAG,
-                            "WAKE_DETECTED keyword=$keyword test=$testMode latency_ms=${now - (if (speechOnsetAt > 0) speechOnsetAt else now)} raw_peak=$peak gain=${"%.2f".format(g)}",
+                            "WAKE_DETECTED keyword=$hitKeyword test=$testMode " +
+                                "latency_ms=${now - (if (speechOnsetAt > 0) speechOnsetAt else now)} " +
+                                "raw_peak=$peak gain=${"%.2f".format(g)}",
                         )
-                        callback?.onWake(keyword)
+                        callback?.onWake(hitKeyword)
                     }
                 }
             } catch (e: Throwable) {
@@ -407,6 +586,17 @@ class WakeWordEngine(private val ctx: Context) {
         } catch (_: Exception) {
         }
         Log.i(TAG, "WAKE_LOOP_EXIT")
+    }
+
+    private fun histBucket(peak: Int): Int = when {
+        peak < 120 -> 0
+        peak < 300 -> 1
+        peak < 900 -> 2
+        peak < 2000 -> 3
+        peak < 6000 -> 4
+        peak < 12000 -> 5
+        peak < 20000 -> 6
+        else -> 7
     }
 
     private fun appendPending(floats: FloatArray, n: Int, g: Float) {
@@ -480,6 +670,9 @@ class WakeWordEngine(private val ctx: Context) {
         private const val COOLDOWN_MS = 1500L
         private const val TEST_COOLDOWN_MS = 900L
         private const val SPEECH_ONSET_PEAK = 900
+        private const val ONSET_GAP_MS = 800L
+        private const val MARK_WINDOW_MS = 3500L
+        private const val MAX_INFER_SAMPLES = 3000
 
         const val DEFAULT_KEYWORDS_PINYIN =
             "x iǎo q ī x iǎo q ī @小七小七/n ǐ h ǎo x iǎo q ī @你好小七"

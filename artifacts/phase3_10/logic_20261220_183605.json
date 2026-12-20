@@ -1,0 +1,45 @@
+{
+  "target": "vivo",
+  "serial": "vivo-redacted",
+  "time": "2026-12-20 18:36:05",
+  "paid_api_called": false,
+  "summary": {
+    "PASS": 6,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT TESTED": 0,
+    "WARN": 0
+  },
+  "results": [
+    {
+      "name": "30cm(size=0.18) 连续帧进入 present+near",
+      "status": "PASS",
+      "detail": "[(False, False, 'none'), (False, False, 'none'), (False, False, 'none'), (False, False, 'none'), (False, False, 'none'), (False, False, 'none'), (True, True, 'entered'), (True, True, 'none')]"
+    },
+    {
+      "name": "迟滞区间 size=0.13 保持 near",
+      "status": "PASS",
+      "detail": "enter=0.15 exit=0.12 实测 near=True size=0.131"
+    },
+    {
+      "name": "50cm(size=0.10) 连续帧退出 near",
+      "status": "PASS",
+      "detail": "near=False size=0.1"
+    },
+    {
+      "name": "单帧 size 尖峰不立即触发 near",
+      "status": "PASS",
+      "detail": "after_spike near=False"
+    },
+    {
+      "name": "运动检测 moving=true（动态帧率依据）",
+      "status": "PASS",
+      "detail": "moving=True"
+    },
+    {
+      "name": "连续无脸离开事件",
+      "status": "PASS",
+      "detail": "present=False event=none"
+    }
+  ]
+}

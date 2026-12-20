@@ -300,6 +300,8 @@ class VoiceSession(
         fatalAuthError = false
         endRequested = false
         wakeListening = false
+        val prof = AudioProfile.from(settings.audioProfile)
+        audio.profile = prof
         if (!fromWake) {
             if (!audio.start()) {
                 onNotice?.invoke("麦克风初始化失败")
@@ -310,9 +312,9 @@ class VoiceSession(
         } else {
             audioStarted = false
         }
-        // 回声策略：系统没有 AEC 时自动退化为半双工，避免机器人自问自答（baseline 已验证配置）
-        audio.halfDuplex = settings.halfDuplex || !audio.aecEnabled
-        Log.i(TAG, "ECHO halfDuplex=${audio.halfDuplex} aec=${audio.aecEnabled} profile=${settings.audioProfile}")
+        // 回声策略：baseline 强制半双工；实验配置在没有系统 AEC 时自动退化半双工，避免机器人自问自答
+        audio.halfDuplex = prof.forceHalfDuplex || settings.halfDuplex || !audio.aecEnabled
+        Log.i(TAG, "ECHO halfDuplex=${audio.halfDuplex} aec=${audio.aecEnabled} ns=${audio.nsEnabled} profile=${prof.id}")
         audio.onInput = { buf, len ->
             val p = provider
             if (p != null) {
@@ -416,7 +418,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId"}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"audio_profile":"${settings.audioProfile}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId"}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -500,13 +502,15 @@ class VoiceSession(
                         Log.i(TAG, "WAKE_PREBUFFER bytes=${pre.size} ms=${pre.size / 32}")
                     }
                     if (!audioStarted) {
+                        val prof = AudioProfile.from(settings.audioProfile)
+                        audio.profile = prof
                         if (!audio.start()) {
                             onNotice?.invoke("麦克风初始化失败")
                             stop("audio_init_failed")
                             return@post
                         }
                         audioStarted = true
-                        audio.halfDuplex = settings.halfDuplex || !audio.aecEnabled
+                        audio.halfDuplex = prof.forceHalfDuplex || settings.halfDuplex || !audio.aecEnabled
                     }
                     connectedAt = SystemClock.elapsedRealtime()
                     lastActivity = connectedAt

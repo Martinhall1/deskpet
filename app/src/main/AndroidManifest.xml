@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Phase 3.5 摄像头环境感知：仅本地人脸检测，不保存/不上传画面；未开启时不会访问摄像头 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -36,6 +40,12 @@
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:exported="false"
             android:label="DeskPet 使用统计"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name=".MemoryActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="DeskPet 记忆与历史"
             android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 

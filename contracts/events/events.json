@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpet.local/contracts/events/pet-event.schema.json",
+  "title": "PetEvent",
+  "type": "object",
+  "required": ["event_id", "event_type", "timestamp", "schema_version"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "device.online", "device.offline", "device.state_changed", "device.mode_changed",
+        "user.arrived", "user.left",
+        "voice.wake_detected", "voice.speech_started", "voice.speech_ended",
+        "conversation.started", "conversation.ended", "message.created",
+        "memory.created", "memory.updated", "memory.deleted",
+        "emotion.changed",
+        "task.created", "task.completed", "reminder.triggered"
+      ]
+    },
+    "source_device_id": { "type": "string" },
+    "target_device_id": { "type": "string" },
+    "user_id": { "type": "string" },
+    "assistant_id": { "type": "string" },
+    "timestamp": { "type": "integer", "format": "int64", "description": "UTC 毫秒" },
+    "payload": { "type": "object" },
+    "schema_version": { "type": "integer", "const": 2 },
+    "correlation_id": { "type": "string" }
+  },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "event_id": "0b6f1e5a-6a0e-4f4e-9f0e-3f2a1c9d7b11",
+      "event_type": "voice.wake_detected",
+      "source_device_id": "ef65d64d-7d3c-4167-9364-30f07b9ea678",
+      "target_device_id": "",
+      "user_id": "local-user",
+      "assistant_id": "xiaoqi",
+      "timestamp": 1797740000000,
+      "payload": { "keyword": "小七小七" },
+      "schema_version": 2,
+      "correlation_id": ""
+    },
+    {
+      "event_id": "1c7a2f6b-7b1f-4a5f-8a1f-4a3b2d0e8c22",
+      "event_type": "user.arrived",
+      "source_device_id": "ef65d64d-7d3c-4167-9364-30f07b9ea678",
+      "target_device_id": "",
+      "user_id": "local-user",
+      "assistant_id": "xiaoqi",
+      "timestamp": 1797740001000,
+      "payload": { "x": 0.12, "y": -0.03, "size": 0.26 },
+      "schema_version": 2,
+      "correlation_id": ""
+    }
+  ]
+}

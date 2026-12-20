@@ -36,9 +36,17 @@ class SettingsActivity : Activity() {
     private lateinit var voiceField: EditText
     private lateinit var promptField: EditText
     private lateinit var idleField: EditText
+    private lateinit var followUpField: EditText
+    private lateinit var thresholdField: EditText
+    private lateinit var scoreField: EditText
     private lateinit var regionSpinner: Spinner
+    private lateinit var audioProfileSpinner: Spinner
     private lateinit var halfDuplexCheck: CheckBox
     private lateinit var debugCheck: CheckBox
+    private lateinit var wakeCheck: CheckBox
+    private lateinit var privacyCheck: CheckBox
+    private lateinit var memoryCheck: CheckBox
+    private lateinit var cameraCheck: CheckBox
 
     private val bg = Color.parseColor("#0B0F14")
     private val fg = Color.parseColor("#DDF1F6")
@@ -71,6 +79,17 @@ class SettingsActivity : Activity() {
         }
         root.addView(regionSpinner)
 
+        root.addView(hint("音频实验配置（baseline 为已验证稳定配置；切换后重新开始会话生效）"))
+        audioProfileSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                com.deskpet.eyes.voice.AudioProfile.entries.map { "${it.label} · ${it.id}" },
+            )
+            val idx = com.deskpet.eyes.voice.AudioProfile.entries.indexOfFirst { it.id == s.audioProfile }
+            setSelection(if (idx >= 0) idx else 0)
+        }
+        root.addView(audioProfileSpinner)
+
         workspaceField = field("业务空间 ID（新模型必填，如 ws-xxxx；留空走通用域名）", s.workspaceId, InputType.TYPE_CLASS_TEXT)
         root.addView(workspaceField)
 
@@ -79,6 +98,44 @@ class SettingsActivity : Activity() {
 
         idleField = field("无交互自动断开秒数", s.idleTimeoutSec.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(idleField)
+
+        followUpField = field("回答结束后连续交流窗口秒数（期间无需重新唤醒）", s.followUpSec.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(followUpField)
+
+        root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
+        wakeCheck = CheckBox(this).apply {
+            text = "开启离线语音唤醒（「小七小七」/「你好小七」）"
+            isChecked = s.wakeEnabled
+            setTextColor(fg)
+        }
+        root.addView(wakeCheck)
+
+        privacyCheck = CheckBox(this).apply {
+            text = "隐私模式：完全关闭麦克风（唤醒与语音聊天都不可用）"
+            isChecked = s.privacyMode
+            setTextColor(fg)
+        }
+        root.addView(privacyCheck)
+
+        thresholdField = field("唤醒阈值（0.05~0.95，越低越灵敏；默认 0.25）", s.wakeThreshold.toString(), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        root.addView(thresholdField)
+
+        scoreField = field("唤醒关键词得分（0.5~5，默认 1.5）", s.wakeScore.toString(), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        root.addView(scoreField)
+
+        memoryCheck = CheckBox(this).apply {
+            text = "允许提取与使用长期记忆（仅本地规则，不发送给额外模型）"
+            isChecked = s.memoryEnabled
+            setTextColor(fg)
+        }
+        root.addView(memoryCheck)
+
+        cameraCheck = CheckBox(this).apply {
+            text = "开启摄像头环境感知（仅本地人脸检测/眼神跟随，不保存、不上传画面）"
+            isChecked = s.cameraEnabled
+            setTextColor(fg)
+        }
+        root.addView(cameraCheck)
 
         halfDuplexCheck = CheckBox(this).apply {
             text = "半双工后备（机器人说话时暂停上传麦克风，可彻底避免自问自答，但无法打断）"
@@ -111,6 +168,13 @@ class SettingsActivity : Activity() {
         root.addView(button("使用统计") {
             startActivity(android.content.Intent(this, UsageActivity::class.java))
         })
+        root.addView(button("记忆与历史管理（聊天/画像/长期记忆/导出）") {
+            startActivity(android.content.Intent(this, MemoryActivity::class.java))
+        })
+        root.addView(button("开启全新对话（不再注入旧对话记录）") {
+            com.deskpet.eyes.core.conversation.ConversationManager(this).newConversation()
+            Toast.makeText(this, "已开启全新对话", Toast.LENGTH_SHORT).show()
+        })
         root.addView(button("关闭") { finish() })
 
         setContentView(ScrollView(this).apply {
@@ -142,8 +206,28 @@ class SettingsActivity : Activity() {
             idleTimeoutSec = idleField.text.toString().toIntOrNull() ?: 60,
             halfDuplex = halfDuplexCheck.isChecked,
             audioDebug = debugCheck.isChecked,
+            followUpSec = followUpField.text.toString().toIntOrNull() ?: 30,
+            wakeEnabled = wakeCheck.isChecked,
+            privacyMode = privacyCheck.isChecked,
+            wakeThreshold = thresholdField.text.toString().toFloatOrNull() ?: 0.25f,
+            wakeScore = scoreField.text.toString().toFloatOrNull() ?: 1.5f,
+            memoryEnabled = memoryCheck.isChecked,
+            reconnectMax = current.reconnectMax,
+            audioProfile = com.deskpet.eyes.voice.AudioProfile.entries.getOrNull(audioProfileSpinner.selectedItemPosition)?.id ?: "baseline",
+            summaryEnabled = current.summaryEnabled,
+            cameraEnabled = cameraCheck.isChecked,
+            powerEnabled = current.powerEnabled,
+            drowsySec = current.drowsySec,
+            sleepSec = current.sleepSec,
+            thermalLimitC = current.thermalLimitC,
+            toolsEnabled = current.toolsEnabled,
         )
         store.save(settings)
+        com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()
+        com.deskpet.eyes.core.memory.MemoryManager(this).setMemoryAllowed(settings.memoryEnabled)
+        if (settings.cameraEnabled && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2002)
+        }
         val msg = if (settings.apiKey.isBlank()) "已保存（还没填 API Key）" else "已保存"
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         finish()

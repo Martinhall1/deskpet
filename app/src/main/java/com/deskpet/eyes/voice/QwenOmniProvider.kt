@@ -110,8 +110,8 @@ class QwenOmniProvider : RealtimeProvider {
                 put("input_audio_transcription", JSONObject().put("model", "qwen3-asr-flash-realtime"))
                 put("turn_detection", JSONObject().apply {
                     put("type", "server_vad")
-                    // 手机外放/手持场景输入电平偏低，阈值放宽到 0.35，尾部静音 600ms
-                    put("threshold", 0.35)
+                    // 手机外放/手持场景输入电平偏低，baseline 阈值 0.35（不同 AudioProfile 可独立调整），尾部静音 600ms
+                    put("threshold", com.deskpet.eyes.voice.AudioProfile.from(settings.audioProfile).vadThreshold)
                     put("silence_duration_ms", 600)
                 })
             }

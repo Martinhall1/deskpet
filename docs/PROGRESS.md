@@ -1,8 +1,41 @@
 # 项目进度
 
-更新时间：2026-12-20（Phase 2.1 真实云端语音：WSA 单轮/多轮已跑通，vivo 真机麦克风无输入待修）
+更新时间：2026-12-20（Phase 3 平台底座与长期能力：WSA 自动化回归 30/30 PASS，真机项待验收）
 
-## 当前阶段：Phase 2.1 真实云端语音接入（WSA PASS / vivo 阻塞中）
+## 当前阶段：Phase 3 平台底座与长期能力（WSA PASS / 真机项 NOT TESTED）
+
+### 已完成（WSA 实测证据）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| P3.0 架构整理：统一领域模型/DB v2 无损迁移/Repository/设备身份/事件总线/同步契约 | PASS | `selftest`：`db_version_2=true`、19 张表、旧 sessions/messages 保留、墓碑/画像/事件去重/同步幂等冲突全 true；`DB_UPGRADE` 日志；迁移备份 `deskpet_chat.db.v1.bak` |
+| P3.1 本地离线唤醒（sherpa-onnx KWS 中文 3.3M int8） | PASS（模型推理/衔接流程） | 官方测试 wav 命中「法国/女儿/见面会」；TTS 合成「小七小七」「你好小七」均命中；`WAKE_PREBUFFER 1400ms` 首句衔接；真机真人唤醒 NOT TESTED |
+| P3.2 持续对话状态机（唤醒→连接→听说→FOLLOW_UP 30s→自动断开→恢复监听；退避重连；鉴权不重试） | PASS（Mock） | `voice wake mock`：完整状态序列 + `FOLLOWUP_TIMEOUT` + 恢复 `WAKE_LISTENING` |
+| P3.3 跨会话上下文恢复（画像/记忆/摘要/最近对话，预算 1800 字，排除当前连接） | PASS（注入逻辑） | `CTX_BUILD conv=... profile=2 memories=3 history=... chars=164`；真实云端效果 NOT TESTED |
+| P3.4 长期记忆与画像（本地规则抽取/去重/遗忘/墓碑防复活/敏感拒绝/纠错/摘要/保留期/禁止记忆/导出/管理界面） | PASS（WSA） | 回归 10 项全 PASS；`mem export has_key=false`；`artifacts/phase3/memory_ui.png` 截图正常 |
+| P3.5 摄像头环境感知（CameraX+ML Kit 本地人脸检测、存在跟踪、眼神跟随、隐私开关） | PARTIAL（逻辑 PASS / 真机 NOT TESTED） | `presence feed` 验证进入/滤波/离开；WSA 无摄像头；真机需授权验收 |
+| P3.6 自动休眠与低功耗（ACTIVE/COMPANION/IDLE/SLEEP/PRIVACY/THERMAL_LIMIT、模拟黑屏、唤醒恢复、温度监听） | PASS（逻辑）/ 真机功耗 NOT TESTED | 31s 困倦、61s SLEEP+blackout、唤醒恢复；`power_probe.py` WSA 相对采样 15s（CPU ~20-25%，PSS ~107MB，仅参考） |
+| P3.7 音频实验配置 + 打断/重连 + 本地情绪/动作/记忆工具接口 | PASS（配置与参数校验）/ 真机音频对比 NOT TESTED | `audio profile baseline|exp_aec|exp_mic|exp_low_gain`；工具合法/非法校验全 PASS；云端 Function Calling 评估支持但默认关闭、未做付费验证 |
+| P3.8 自动化回归 + 文档 + 契约 | PASS | `tools/phase3_regression.py` 30 PASS / 0 FAIL / 0 SKIP；`docs/TEST_REPORT_PHASE3.md`、`REAL_DEVICE_CHECKLIST.md`、`contracts/openapi.yaml`、`contracts/events/events.json` 等 |
+
+### Phase 3 新增代码/资源
+
+- `core/domain/Models.kt`、`core/data/DeskPetDb.kt`、`core/data/Repositories.kt`、`core/data/SqliteRepositories.kt`、`core/device/DeviceIdentity.kt`、`core/conversation/ConversationManager.kt`
+- `core/event/EventBus.kt`、`core/sync/SyncContracts.kt`、`core/selftest/CoreSelfTest.kt`、`core/CoreBootstrap.kt`
+- `core/memory/MemoryRules.kt`（MemoryManager/规则抽取/摘要/导出）、`core/memory/ContextBuilder.kt`、`core/tools/ToolExecutor.kt`
+- `platform/wakeword/WakeWordEngine.kt` + `assets/kws/`（3 个 int8 onnx、tokens、keywords）+ `jniLibs/{arm64-v8a,x86_64}` + `libs/sherpa-onnx-classes.jar`
+- `platform/camera/PresenceTracker.kt`、`PresenceController.kt`；`platform/power/PowerModeManager.kt`
+- `voice/AudioProfile.kt`、`MemoryActivity.kt`；`VoiceSession` 重写为完整状态机（唤醒/连续交流/重连/上下文/记忆收尾）
+- 调试命令：`selftest`、`device`、`events`、`conv [new]`、`mem ...`、`wake ...`、`presence ...`、`power ...`、`audio ...`、`tool ...`、`memui`、`voice followup <sec>`、`voice wake mock`
+- 脚本：`tools/phase3_regression.py`、`tools/power_probe.py`
+
+### 下一步（需用户确认/真机）
+
+1. 用户确认后集中部署 vivo：按 `docs/REAL_DEVICE_CHECKLIST.md` 验收真实唤醒、摄像头、AEC 对比、跨会话记忆、功耗与稳定性。
+2. 真实云端会话（付费，由用户主动发起）：验证跨会话上下文/长期记忆注入效果与真实 Function Calling 延迟。
+3. NAS 阶段：按 `contracts/openapi.yaml` 实现服务端，接入 `SyncOutbox` 与多设备。
+
+## 历史阶段：Phase 2.1 真实云端语音接入（WSA PASS / vivo 阻塞中）
 
 ### 已完成（有实测证据）
 

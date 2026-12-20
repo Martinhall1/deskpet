@@ -1,0 +1,395 @@
+openapi: 3.0.3
+info:
+  title: DeskPet NAS API
+  version: 1.0.0-phase3-contract
+  description: >
+    DeskPet 家庭 AI 小伙伴 NAS 服务契约（Phase 3 规划，尚未实现）。
+    所有实体使用全局 UUID 主键、UTC 毫秒时间、version 乐观并发、deleted_at 墓碑软删除。
+servers:
+  - url: http://nas.local:8787
+    description: 家庭局域网 NAS（TLS 由反向代理提供）
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      security: []
+      summary: 健康检查
+      responses:
+        '200': { description: ok, content: { application/json: { schema: { type: object, properties: { status: { type: string, example: ok }, version: { type: string } } } } } }
+  /api/v1/auth/token:
+    post:
+      security: []
+      summary: 设备/用户换取 access token 与 refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type, device_id]
+              properties:
+                grant_type: { type: string, enum: [device_code, password, refresh_token] }
+                device_id: { type: string, format: uuid }
+                username: { type: string }
+                password: { type: string, format: password }
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: token pair
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  refresh_token: { type: string }
+                  expires_in: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/devices/register:
+    post:
+      summary: 注册设备（幂等，按 device_id upsert）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Device' }
+      responses:
+        '200': { description: registered, content: { application/json: { schema: { $ref: '#/components/schemas/Device' } } } }
+  /api/v1/devices:
+    get:
+      summary: 列出当前家庭设备
+      responses:
+        '200': { description: devices, content: { application/json: { schema: { type: object, properties: { devices: { type: array, items: { $ref: '#/components/schemas/Device' } } } } } } }
+  /api/v1/devices/{device_id}/heartbeat:
+    post:
+      summary: 设备心跳（在线状态、电量、温度、模式）
+      parameters:
+        - { name: device_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                online: { type: boolean }
+                mode: { type: string }
+                battery: { type: number }
+                temperature_c: { type: number }
+                capabilities: { type: object }
+      responses:
+        '200': { description: ok }
+  /api/v1/conversations:
+    get:
+      summary: 列出对话（按 updated_at 倒序）
+      responses:
+        '200': { description: conversations, content: { application/json: { schema: { type: object, properties: { conversations: { type: array, items: { $ref: '#/components/schemas/Conversation' } } } } } } }
+    post:
+      summary: 创建对话
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Conversation' }
+      responses:
+        '201': { description: created, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
+  /api/v1/conversations/{conversation_id}/messages:
+    get:
+      summary: 查询对话消息
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, default: 100 } }
+      responses:
+        '200': { description: messages, content: { application/json: { schema: { type: object, properties: { messages: { type: array, items: { $ref: '#/components/schemas/Message' } } } } } } }
+  /api/v1/conversations/{conversation_id}/summaries:
+    post:
+      summary: 保存会话摘要
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConversationSummary' }
+      responses:
+        '201': { description: created }
+  /api/v1/memories:
+    get:
+      summary: 列出记忆（支持 type/status/visibility 过滤，过滤墓碑除非 include_deleted=true）
+      parameters:
+        - { name: type, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, ARCHIVED, DELETED] } }
+        - { name: visibility, in: query, schema: { type: string, enum: [LOCAL_ONLY, USER_SHARED, HOUSEHOLD_SHARED] } }
+        - { name: include_deleted, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200': { description: memories, content: { application/json: { schema: { type: object, properties: { memories: { type: array, items: { $ref: '#/components/schemas/Memory' } } } } } } }
+    post:
+      summary: 创建记忆（幂等按 id）
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Memory' }
+      responses:
+        '201': { description: created, content: { application/json: { schema: { $ref: '#/components/schemas/Memory' } } } }
+  /api/v1/memories/search:
+    get:
+      summary: 本地/服务端关键词检索（排除墓碑、过期、未确认）
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 12 } }
+      responses:
+        '200': { description: hits, content: { application/json: { schema: { type: object, properties: { hits: { type: array, items: { $ref: '#/components/schemas/Memory' } } } } } } }
+  /api/v1/memories/{memory_id}:
+    get:
+      summary: 获取单条记忆
+      parameters:
+        - { name: memory_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: memory, content: { application/json: { schema: { $ref: '#/components/schemas/Memory' } } } }
+        '404': { description: not found }
+    patch:
+      summary: 修改记忆（必须带当前 version，冲突返回 409）
+      parameters:
+        - { name: memory_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Memory' }
+      responses:
+        '200': { description: updated, content: { application/json: { schema: { $ref: '#/components/schemas/Memory' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      summary: 软删除记忆（写墓碑 deleted_at + status=DELETED，version+1）
+      parameters:
+        - { name: memory_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: tombstoned }
+  /api/v1/memories/{memory_id}/confirm:
+    post:
+      summary: 用户确认记忆（confirmed=true，confidence=1）
+      parameters:
+        - { name: memory_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: confirmed }
+  /api/v1/profile:
+    get:
+      summary: 列出用户画像
+      responses:
+        '200': { description: profile, content: { application/json: { schema: { type: object, properties: { facts: { type: array, items: { $ref: '#/components/schemas/ProfileFact' } } } } } } }
+  /api/v1/profile/{key}:
+    put:
+      summary: 设置画像键值（覆盖旧值，version+1）
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileFact' }
+      responses:
+        '200': { description: saved }
+    delete:
+      summary: 删除画像键（墓碑）
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: deleted }
+  /api/v1/sync/push:
+    post:
+      summary: 幂等批量推送本地变更（同 entity+version 重复推送不重复写入；墓碑不可复活）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncPushRequest' }
+      responses:
+        '200': { description: result, content: { application/json: { schema: { $ref: '#/components/schemas/SyncPushResult' } } } }
+        '422': { description: validation error }
+  /api/v1/sync/pull:
+    get:
+      summary: 按 server_seq 游标增量拉取（包含墓碑）
+      parameters:
+        - { name: cursor, in: query, schema: { type: integer, format: int64, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 500 } }
+      responses:
+        '200': { description: page, content: { application/json: { schema: { $ref: '#/components/schemas/SyncPullResult' } } } }
+  /api/v1/events/batch:
+    post:
+      summary: 批量上报事件（按 event_id 幂等）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events: { type: array, items: { $ref: '#/components/schemas/Event' } }
+      responses:
+        '200': { description: accepted, content: { application/json: { schema: { type: object, properties: { accepted: { type: integer }, rejected: { type: integer } } } } } }
+  /api/v1/tasks:
+    get:
+      summary: 列出待办
+      responses:
+        '200': { description: tasks }
+    post:
+      summary: 创建待办
+      responses:
+        '201': { description: created }
+  /api/v1/reminders:
+    get:
+      summary: 列出提醒
+      responses:
+        '200': { description: reminders }
+    post:
+      summary: 创建提醒
+      responses:
+        '201': { description: created }
+  /api/v1/export:
+    get:
+      summary: 导出当前用户全部业务数据（JSON，不含 API Key/音频/画面）
+      responses:
+        '200': { description: export, content: { application/json: { schema: { type: object } } } }
+  /api/v1/users/me/data:
+    delete:
+      summary: 全量删除当前用户数据（owner 权限，写审计事件）
+      responses:
+        '202': { description: accepted }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: 未认证或 token 过期
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: 版本冲突或墓碑冲突
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        message: { type: string }
+    Device:
+      type: object
+      required: [id, role, name]
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string, enum: [desktop_pet, mobile_app, smart_speaker, desktop_computer, web_client, robot, iot_device] }
+        name: { type: string }
+        capabilities: { type: object }
+        version: { type: integer }
+        created_at: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
+        deleted_at: { type: integer, format: int64, nullable: true }
+    Conversation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string }
+        assistant_id: { type: string }
+        household_id: { type: string }
+        title: { type: string }
+        status: { type: string }
+        created_at: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
+        version: { type: integer }
+        deleted_at: { type: integer, format: int64, nullable: true }
+    Message:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        session_id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string }
+        created_at: { type: integer, format: int64 }
+    ConversationSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        summary: { type: string }
+        keywords: { type: string }
+        covered_until_message_id: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
+        version: { type: integer }
+    Memory:
+      type: object
+      required: [id, content, type]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string }
+        assistant_id: { type: string }
+        source_device_id: { type: string }
+        type: { type: string, enum: [BASIC_INFO, PREFERENCE, HABIT, INTEREST, RELATIONSHIP, PROJECT, EVENT, GOAL, EXPLICIT_MEMORY] }
+        content: { type: string }
+        keywords: { type: string }
+        importance: { type: number, minimum: 0, maximum: 1 }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        confirmed: { type: boolean }
+        status: { type: string, enum: [ACTIVE, ARCHIVED, DELETED] }
+        visibility: { type: string, enum: [LOCAL_ONLY, USER_SHARED, HOUSEHOLD_SHARED] }
+        created_at: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
+        last_used_at: { type: integer, format: int64 }
+        expires_at: { type: integer, format: int64, nullable: true }
+        version: { type: integer }
+        deleted_at: { type: integer, format: int64, nullable: true }
+        schema_version: { type: integer }
+    ProfileFact:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string }
+        key: { type: string }
+        value: { type: string }
+        confidence: { type: number }
+        confirmed: { type: boolean }
+        source_memory_id: { type: string, nullable: true }
+        updated_at: { type: integer, format: int64 }
+        version: { type: integer }
+        deleted_at: { type: integer, format: int64, nullable: true }
+    Event:
+      type: object
+      required: [event_id, event_type, timestamp]
+      properties:
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        source_device_id: { type: string }
+        target_device_id: { type: string }
+        user_id: { type: string }
+        assistant_id: { type: string }
+        timestamp: { type: integer, format: int64 }
+        payload: { type: object }
+        schema_version: { type: integer }
+        correlation_id: { type: string }
+    SyncRecord:
+      type: object
+      required: [entity_type, entity_id, version, deleted, updated_at, payload]
+      properties:
+        entity_type: { type: string, enum: [memory, profile, conversation, summary, task, reminder, device] }
+        entity_id: { type: string, format: uuid }
+        version: { type: integer }
+        deleted: { type: boolean }
+        updated_at: { type: integer, format: int64 }
+        payload: { type: string, description: JSON 字符串，内容随 entity_type 而定 }
+        server_seq: { type: integer, format: int64, readOnly: true }
+    SyncPushRequest:
+      type: object
+      required: [device_id, records]
+      properties:
+        device_id: { type: string, format: uuid }
+        records: { type: array, items: { $ref: '#/components/schemas/SyncRecord' } }
+    SyncPushResult:
+      type: object
+      properties:
+        accepted: { type: integer }
+        rejected: { type: integer }
+        conflicts: { type: integer }
+        server_cursor: { type: integer, format: int64 }
+    SyncPullResult:
+      type: object
+      properties:
+        records: { type: array, items: { $ref: '#/components/schemas/SyncRecord' } }
+        cursor: { type: integer, format: int64 }
+        has_more: { type: boolean }

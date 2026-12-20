@@ -61,6 +61,18 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd.startsWith("wake ") -> wakeResult(context, cmd, voice)
 
+            cmd.startsWith("presence") -> presenceResult(context, cmd)
+
+            cmd.startsWith("power") -> powerResult(context, cmd)
+
+            cmd == "memui" -> {
+                context.startActivity(
+                    android.content.Intent(context, com.deskpet.eyes.MemoryActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                """{"ok":true}"""
+            }
+
             // 本地测试音：声学回环自测拾音电平时用（放一声，看 MIC_PEAK 是否跳动）
             cmd == "tone" -> """{"ok":${com.deskpet.eyes.voice.TonePlayer.play()}}"""
 
@@ -72,7 +84,8 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"opened":"usage"}"""
             }
 
-            cmd.startsWith("voice ") || cmd == "voice" -> voiceResult(context, cmd, voice)
+            cmd.startsWith("voice ") || cmd == "voice" ||
+                cmd.startsWith("tool ") || cmd.startsWith("audio ") -> voiceResult(context, cmd, voice)
 
             engine == null -> """{"ok":false,"error":"engine_not_ready"}"""
 
@@ -90,6 +103,42 @@ class DebugReceiver : BroadcastReceiver() {
     ): String {
         if (voice == null) return """{"ok":false,"error":"voice_not_ready"}"""
         return when {
+            cmd.startsWith("tool ") -> {
+                val rest = cmd.removePrefix("tool ").trim()
+                val name = rest.substringBefore(" ").trim()
+                val argsStr = rest.substringAfter(" ", "").trim()
+                val args = try {
+                    if (argsStr.isEmpty()) org.json.JSONObject() else org.json.JSONObject(argsStr)
+                } catch (e: Exception) {
+                    return """{"ok":false,"error":"bad_json_args"}"""
+                }
+                val eng = EngineHolder.engine ?: return """{"ok":false,"error":"engine_not_ready"}"""
+                com.deskpet.eyes.core.tools.ToolExecutor(context, eng).execute(name, args).toString()
+            }
+
+            cmd == "audio state" -> """{"ok":true,"session":${voice.stateJson()}}"""
+
+            cmd.startsWith("audio profile ") -> {
+                val id = cmd.removePrefix("audio profile ").trim()
+                val prof = com.deskpet.eyes.voice.AudioProfile.from(id)
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.audioProfile = prof.id
+                store.save(s)
+                voice.onSettingsChanged()
+                """{"ok":true,"profile":"${prof.id}","label":${org.json.JSONObject.quote(prof.label)},"desc":${org.json.JSONObject.quote(prof.desc)},"force_half_duplex":${prof.forceHalfDuplex},"vad":${prof.vadThreshold},"agc_max":${prof.agcMax},"note":"重新开始会话后生效"}"""
+            }
+
+            cmd.startsWith("voice followup ") -> {
+                val sec = cmd.removePrefix("voice followup ").trim().toIntOrNull() ?: 30
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.followUpSec = sec.coerceIn(5, 180)
+                store.save(s)
+                voice.onSettingsChanged()
+                """{"ok":true,"follow_up_sec":${s.followUpSec}}"""
+            }
+
             cmd == "voice wake mock" -> """{"ok":${voice.debugWakeMock()},"session":${voice.stateJson()}}"""
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
@@ -239,6 +288,69 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             else -> """{"ok":false,"error":"unknown_wake_cmd"}"""
+        }
+    }
+
+    private fun presenceResult(context: Context, cmd: String): String {
+        val pc = EngineHolder.presence ?: return """{"ok":false,"error":"presence_not_ready"}"""
+        return when {
+            cmd == "presence" || cmd == "presence state" -> """{"ok":true,"presence":${pc.snapshotJson()}}"""
+            cmd.startsWith("presence feed ") -> {
+                val p = cmd.removePrefix("presence feed ").trim().split(Regex("\\s+"))
+                val present = p.getOrNull(0) == "1"
+                val x = p.getOrNull(1)?.toFloatOrNull() ?: 0f
+                val y = p.getOrNull(2)?.toFloatOrNull() ?: 0f
+                val size = p.getOrNull(3)?.toFloatOrNull() ?: 0f
+                val dt = p.getOrNull(4)?.toLongOrNull() ?: 100L
+                """{"ok":true,"presence":${pc.feedForTest(present, x, y, size, dt)}}"""
+            }
+
+            cmd == "presence on" || cmd == "presence off" -> {
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.cameraEnabled = cmd == "presence on"
+                store.save(s)
+                val started = if (s.cameraEnabled) pc.start() else { pc.stop(); false }
+                """{"ok":true,"camera_enabled":${s.cameraEnabled},"started":$started,"presence":${pc.snapshotJson()}}"""
+            }
+
+            else -> """{"ok":false,"error":"unknown_presence_cmd"}"""
+        }
+    }
+
+    private fun powerResult(context: Context, cmd: String): String {
+        val pm = EngineHolder.power ?: return """{"ok":false,"error":"power_not_ready"}"""
+        return when {
+            cmd == "power" || cmd == "power state" -> """{"ok":true,"power":${pm.stateJson()}}"""
+            cmd.startsWith("power idle ") -> {
+                val ms = cmd.removePrefix("power idle ").trim().toLongOrNull() ?: 0L
+                """{"ok":true,"power":${pm.debugSimulateIdle(ms)}}"""
+            }
+
+            cmd == "power wake" -> {
+                pm.noteInteraction("debug_wake")
+                """{"ok":true,"power":${pm.stateJson()}}"""
+            }
+
+            cmd.startsWith("power config ") -> {
+                val p = cmd.removePrefix("power config ").trim().split(Regex("\\s+"))
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                p.getOrNull(0)?.toIntOrNull()?.let { s.drowsySec = it }
+                p.getOrNull(1)?.toIntOrNull()?.let { s.sleepSec = it }
+                store.save(s)
+                """{"ok":true,"power":${pm.stateJson()}}"""
+            }
+
+            cmd == "power toggle on" || cmd == "power toggle off" -> {
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.powerEnabled = cmd.endsWith("on")
+                store.save(s)
+                """{"ok":true,"power_enabled":${s.powerEnabled}}"""
+            }
+
+            else -> """{"ok":false,"error":"unknown_power_cmd"}"""
         }
     }
 

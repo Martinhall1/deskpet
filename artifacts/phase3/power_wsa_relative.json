@@ -1,0 +1,66 @@
+{
+  "summary": {
+    "target": "wsa",
+    "serial": "emulator-5558",
+    "package": "com.deskpet.eyes",
+    "duration_s": 15,
+    "interval_s": 3,
+    "samples": 3,
+    "battery_level_start": 100,
+    "battery_level_end": 100,
+    "battery_temp_c_avg": 25.0,
+    "battery_temp_c_max": 25.0,
+    "cpu_pct_avg": 22.23,
+    "pss_kb_avg": 107741.67,
+    "net_bytes_total": 0,
+    "fps_avg": 0.0,
+    "note": "功耗解释需结合场景与屏幕状态；vivo 真机数据才可作为结论，WSA 仅作相对参考"
+  },
+  "samples": [
+    {
+      "t": 4.5,
+      "battery": {
+        "level": 100,
+        "temp_c": 25.0,
+        "voltage_mv": 5000000,
+        "charge_counter": 10000
+      },
+      "cpu_pct": 25.1,
+      "pss_kb": 108077,
+      "net_bytes_delta": 0,
+      "fps": 0.0,
+      "wake_lock_lines": 2,
+      "wake_lock_raw": "mWakefulness=Awake\n  mWakefulnessChanging=false\nWake Locks: size=1\nWake Lock Log"
+    },
+    {
+      "t": 10.5,
+      "battery": {
+        "level": 100,
+        "temp_c": 25.0,
+        "voltage_mv": 5000000,
+        "charge_counter": 10000
+      },
+      "cpu_pct": 21.2,
+      "pss_kb": 107594,
+      "net_bytes_delta": 0,
+      "fps": 0.0,
+      "wake_lock_lines": 2,
+      "wake_lock_raw": "mWakefulness=Awake\n  mWakefulnessChanging=false\nWake Locks: size=1\nWake Lock Log"
+    },
+    {
+      "t": 15.1,
+      "battery": {
+        "level": 100,
+        "temp_c": 25.0,
+        "voltage_mv": 5000000,
+        "charge_counter": 10000
+      },
+      "cpu_pct": 20.4,
+      "pss_kb": 107554,
+      "net_bytes_delta": 0,
+      "fps": 0.0,
+      "wake_lock_lines": 2,
+      "wake_lock_raw": "mWakefulness=Awake\n  mWakefulnessChanging=false\nWake Locks: size=1\nWake Lock Log"
+    }
+  ]
+}

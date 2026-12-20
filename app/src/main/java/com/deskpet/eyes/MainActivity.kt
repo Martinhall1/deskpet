@@ -29,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var eyeView: EyeView
     private lateinit var statusText: android.widget.TextView
     private var voice: VoiceSession? = null
+    private var presence: com.deskpet.eyes.platform.camera.PresenceController? = null
+    private var power: com.deskpet.eyes.platform.power.PowerModeManager? = null
     private var pendingStart = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,9 +88,43 @@ class MainActivity : Activity() {
         voice = session
         EngineHolder.voice = session
 
+        // Phase 3.5 摄像头环境感知（默认关闭；只做本地人脸检测，不保存/不上传画面）
+        val pc = com.deskpet.eyes.platform.camera.PresenceController(this, eyeView.engine) { present ->
+            power?.notePresence(present)
+        }
+        presence = pc
+        EngineHolder.presence = pc
+
+        // Phase 3.6 自动休眠与低功耗模式
+        val pm = com.deskpet.eyes.platform.power.PowerModeManager(this, eyeView.engine, session, pc)
+        pm.listener = object : com.deskpet.eyes.platform.power.PowerModeManager.Listener {
+            override fun onModeChanged(mode: com.deskpet.eyes.platform.power.PowerModeManager.Mode, hint: String?) {
+                statusText.text = hint ?: stateHint(session.state)
+            }
+
+            override fun onBlackout(on: Boolean) {
+                // 模拟黑屏：隐藏画面并停止动画帧（不强制关闭系统显示屏）
+                if (on) {
+                    eyeView.visibility = View.INVISIBLE
+                    statusText.visibility = View.INVISIBLE
+                    eyeView.onPause()
+                } else {
+                    eyeView.visibility = View.VISIBLE
+                    statusText.visibility = View.VISIBLE
+                    eyeView.onResume()
+                }
+            }
+        }
+        power = pm
+        EngineHolder.power = pm
+
         eyeView.onDoubleTap = { toggleVoice() }
         eyeView.onTapEmpty = { toggleVoice() }
-        session.onStateChanged = { st -> statusText.text = stateHint(st) }
+        eyeView.onInteraction = { power?.noteInteraction("touch") }
+        session.onStateChanged = { st ->
+            statusText.text = stateHint(st)
+            pm.noteVoiceState(st)
+        }
         eyeView.onCornerLongPress = {
             startActivity(Intent(this, SettingsActivity::class.java))
             Toast.makeText(this, "设置", Toast.LENGTH_SHORT).show()
@@ -185,20 +221,35 @@ class MainActivity : Activity() {
         super.onResume()
         eyeView.onResume()
         hideSystemBars()
-        // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式
+        // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式 / 摄像头感知 / 低功耗管理
         voice?.onForeground()
+        val s = com.deskpet.eyes.voice.VoiceStore(this).load()
+        if (s.cameraEnabled && presence?.hasPermission() == true) {
+            presence?.start()
+        } else {
+            presence?.stop()
+        }
+        power?.start()
     }
 
     override fun onPause() {
         super.onPause()
-        // 离开前台立即结束会话并关闭麦克风：释放麦克风 / 扬声器 / 网络，避免后台偷偷上传音频
+        // 离开前台立即结束会话并关闭麦克风/摄像头：释放资源，避免后台偷听/偷看/上传
+        presence?.stop()
+        power?.stop()
         voice?.onBackground()
         eyeView.onPause()
     }
 
     override fun onDestroy() {
+        presence?.stop()
+        power?.stop()
         voice?.release()
+        presence = null
+        power = null
         voice = null
+        EngineHolder.presence = null
+        EngineHolder.power = null
         EngineHolder.voice = null
         EngineHolder.engine = null
         EngineHolder.view = null

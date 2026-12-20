@@ -39,6 +39,9 @@ class EyeView(context: Context) : View(context) {
     /** 长按屏幕左下角：打开隐藏设置页（由 MainActivity 注入）。 */
     var onCornerLongPress: (() -> Unit)? = null
 
+    /** 任意触摸：用于低功耗管理重置无人计时并唤醒（由 MainActivity 注入）。 */
+    var onInteraction: (() -> Unit)? = null
+
     private val anim = AnimationEngine(
         this,
         { dt -> engine.tick(dt) },
@@ -124,6 +127,7 @@ class EyeView(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         anim.start()
+        onInteraction?.invoke()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x

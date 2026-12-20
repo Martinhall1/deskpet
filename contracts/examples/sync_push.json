@@ -1,0 +1,21 @@
+{
+  "device_id": "ef65d64d-7d3c-4167-9364-30f07b9ea678",
+  "records": [
+    {
+      "entity_type": "memory",
+      "entity_id": "bca7b381-fdc2-4049-a461-5bbbe9a7f169",
+      "version": 1,
+      "deleted": false,
+      "updated_at": 1797740000000,
+      "payload": "{\"content\":\"用户喜欢喝拿铁\",\"type\":\"PREFERENCE\",\"importance\":0.7,\"visibility\":\"USER_SHARED\",\"status\":\"ACTIVE\"}"
+    },
+    {
+      "entity_type": "memory",
+      "entity_id": "c1111111-2222-4333-8444-555555555555",
+      "version": 3,
+      "deleted": true,
+      "updated_at": 1797740005000,
+      "payload": "{\"deleted_at\":1797740005000}"
+    }
+  ]
+}

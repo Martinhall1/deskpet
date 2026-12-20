@@ -16,4 +16,10 @@ object EngineHolder {
 
     @Volatile
     var voice: VoiceSession? = null
+
+    @Volatile
+    var presence: com.deskpet.eyes.platform.camera.PresenceController? = null
+
+    @Volatile
+    var power: com.deskpet.eyes.platform.power.PowerModeManager? = null
 }

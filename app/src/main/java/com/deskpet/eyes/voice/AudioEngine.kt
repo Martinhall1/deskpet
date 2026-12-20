@@ -48,6 +48,10 @@ class AudioEngine(private val ctx: Context) {
         private set
     @Volatile private var uploading = false
     @Volatile private var running = false
+    /** 当前音频实验配置（开始会话前设置，start 时生效）。 */
+    @Volatile var profile: AudioProfile = AudioProfile.BASELINE
+    @Volatile var lastGain: Float = 1f
+        private set
 
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
@@ -73,12 +77,12 @@ class AudioEngine(private val ctx: Context) {
         val minIn = AudioRecord.getMinBufferSize(
             SAMPLE_RATE_IN, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
+        val p = profile
         val rec = try {
             AudioRecord(
-                // vivo/OriginOS 上 VOICE_COMMUNICATION + AEC + NS 会把上行压到 -34dBFS 左右，
-                // 云端 VAD 完全感知不到人声（实测 MIC_PEAK 仅 0~700）。
-                // 这里保留通话音源（VOICE_RECOGNITION 在本机返回恒近零），但关闭 AEC/NS 并加软件增益。
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                // baseline 沿用 Phase 2.1 已验证配置：VOICE_COMMUNICATION + 关闭 AEC/NS + 软件增益。
+                // 其它实验配置（系统 AEC/NS、MIC 音源）由 AudioProfile 独立控制，不覆盖基线。
+                p.source,
                 SAMPLE_RATE_IN,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -96,13 +100,37 @@ class AudioEngine(private val ctx: Context) {
         }
         record = rec
 
-        // 系统回声消除 / 降噪：默认关闭。
-        // vivo 实测开启后上行被压制到几乎无声（VAD 不触发），先用裸音源 + 软件增益跑通拾音。
+        // 系统回声消除 / 降噪：按 AudioProfile 独立开关，默认 baseline 关闭。
+        // vivo 实测开启后上行被压制到几乎无声（VAD 不触发），因此只作为实验配置，需真机对比验证。
         aec = null
         ns = null
         aecEnabled = false
         nsEnabled = false
-        Log.i(TAG, "AUDIO_IN session=${rec.audioSessionId} aec=false ns=false source=VOICE_COMMUNICATION")
+        if (p.useAec) {
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(rec.audioSessionId)?.also {
+                        it.enabled = true
+                        aecEnabled = it.enabled
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "AEC_ENABLE_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+        if (p.useNs) {
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = NoiseSuppressor.create(rec.audioSessionId)?.also {
+                        it.enabled = true
+                        nsEnabled = it.enabled
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "NS_ENABLE_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+        Log.i(TAG, "AUDIO_IN session=${rec.audioSessionId} profile=${p.id} aec=$aecEnabled ns=$nsEnabled source=${p.source} agcMax=${p.agcMax}")
 
         val minOut = AudioTrack.getMinBufferSize(
             SAMPLE_RATE_OUT, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -218,14 +246,17 @@ class AudioEngine(private val ctx: Context) {
                 // 每秒输出一次采集峰值：用于判断「麦克风是否真的有声音」，
                 // 0 表示硬件/隐私开关层面就是静音，非 0 但服务端不响应则是格式或灵敏度问题。
                 val rawPeak = updateInputLevel(buf, n)
-                // 软件增益：把过小的输入拉回云端 VAD 能感知的电平（上限 8 倍，避免噪声被放大到误触发）
-                val want = if (rawPeak in 150..6000) (6000f / rawPeak).coerceIn(1f, 8f) else 1f
+                // 软件增益：按当前 AudioProfile 的上限/目标电平把过小输入拉回云端 VAD 能感知的电平
+                val agcMax = profile.agcMax
+                val agcTarget = profile.agcTarget
+                val want = if (rawPeak in 150..6000) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
                 agcGain += (want - agcGain) * 0.25f
+                lastGain = agcGain
                 if (agcGain > 1.05f) applyGain(buf, n, agcGain)
                 peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
                 framesSinceLog++
                 if (framesSinceLog >= 1000 / FRAME_MS) {
-                    Log.i(TAG, "MIC_PEAK raw=$rawPeak gain=${"%.1f".format(agcGain)} out=$peakSinceLog")
+                    Log.i(TAG, "MIC_PEAK raw=$rawPeak gain=${"%.1f".format(agcGain)} out=$peakSinceLog profile=${profile.id}")
                     if (peakSinceLog < 120) {
                         silentRuns++
                         if (silentRuns == 3) Log.w(TAG, "MIC_SILENT 连续 3 秒几乎无输入")

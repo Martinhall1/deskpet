@@ -70,6 +70,19 @@ data class VoiceSettings(
     var memoryEnabled: Boolean = true,
     /** 聊天结束后自动生成会话摘要（本地规则） */
     var summaryEnabled: Boolean = true,
+    // ---- Phase 3.5 / 3.6 ----
+    /** 摄像头本地环境感知开关（默认关闭；只做人脸检测，不保存/不上传画面） */
+    var cameraEnabled: Boolean = false,
+    /** 自动休眠与低功耗总开关 */
+    var powerEnabled: Boolean = true,
+    /** 无人/无交互多少秒后开始困倦 */
+    var drowsySec: Int = 30,
+    /** 无人/无交互多少秒后进入睡眠（模拟黑屏） */
+    var sleepSec: Int = 60,
+    /** 电池温度达到该值进入 THERMAL_LIMIT，降回 3 度以下退出 */
+    var thermalLimitC: Float = 43f,
+    /** 是否允许云端实时模型调用本地工具（Function Calling，默认关闭，不影响已验证的语音链路） */
+    var toolsEnabled: Boolean = false,
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -186,6 +199,12 @@ class VoiceStore(private val ctx: Context) {
         audioProfile = prefs.getString("audio_profile", "baseline") ?: "baseline",
         memoryEnabled = prefs.getBoolean("memory_enabled", true),
         summaryEnabled = prefs.getBoolean("summary_enabled", true),
+        cameraEnabled = prefs.getBoolean("camera_enabled", false),
+        powerEnabled = prefs.getBoolean("power_enabled", true),
+        drowsySec = prefs.getInt("drowsy_sec", 30),
+        sleepSec = prefs.getInt("sleep_sec", 60),
+        thermalLimitC = prefs.getFloat("thermal_limit_c", 43f),
+        toolsEnabled = prefs.getBoolean("tools_enabled", false),
     )
 
     fun save(s: VoiceSettings) {
@@ -207,6 +226,12 @@ class VoiceStore(private val ctx: Context) {
             .putString("audio_profile", s.audioProfile)
             .putBoolean("memory_enabled", s.memoryEnabled)
             .putBoolean("summary_enabled", s.summaryEnabled)
+            .putBoolean("camera_enabled", s.cameraEnabled)
+            .putBoolean("power_enabled", s.powerEnabled)
+            .putInt("drowsy_sec", s.drowsySec.coerceIn(5, 600))
+            .putInt("sleep_sec", s.sleepSec.coerceIn(10, 3600))
+            .putFloat("thermal_limit_c", s.thermalLimitC.coerceIn(35f, 55f))
+            .putBoolean("tools_enabled", s.toolsEnabled)
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())
     }

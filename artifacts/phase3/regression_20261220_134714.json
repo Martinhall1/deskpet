@@ -1,0 +1,162 @@
+{
+  "target": "wsa",
+  "serial": "emulator-5558",
+  "time": "2026-12-20 13:47:14",
+  "passed": 30,
+  "failed": 0,
+  "skipped": 0,
+  "paid_api_called": false,
+  "results": [
+    {
+      "name": "P3.0 selftest",
+      "pass": true,
+      "detail": "{\"ok\": true, \"checks\": {\"db_version_2\": true, \"tables_present\": true, \"legacy_sessions\": 22, \"legacy_messages\": 48, \"memory_insert\": true, \"memory_search_hit\": true, \"memory_dedupe_lookup\": true, \"memory_sources\": true, \"memory_update\": true, \"memory_soft_delete\": true, \"memory_deleted_hidden\": true"
+    },
+    {
+      "name": "P3.1 KWS 小七小七",
+      "pass": true,
+      "detail": "{\"ok\": true, \"keyword\": \"小七小七\", \"path\": \"xiaoqi.wav\", \"test_words\": false}"
+    },
+    {
+      "name": "P3.1 KWS 你好小七",
+      "pass": true,
+      "detail": "{\"ok\": true, \"keyword\": \"你好小七\", \"path\": \"nihaoxiaoqi.wav\", \"test_words\": false}"
+    },
+    {
+      "name": "P3.4 记忆抽取",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"created\", \"id\": \"c1ba6e33-e25c-40c6-8738-e88d3abc780c\", \"content\": \"用户喜欢喝回归77f90c咖啡\"}]}}"
+    },
+    {
+      "name": "P3.4 记忆检索",
+      "pass": true,
+      "detail": "{\"ok\": true, \"query\": \"回归77f90c\", \"hits\": [{\"id\": \"c1ba6e33-e25c-40c6-8738-e88d3abc780c\", \"content\": \"用户喜欢喝回归77f90c咖啡\", \"importance\": 0.7}]}"
+    },
+    {
+      "name": "P3.4 重复去重",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"duplicate\", \"id\": \"c1ba6e33-e25c-40c6-8738-e88d3abc780c\"}]}}"
+    },
+    {
+      "name": "P3.4 遗忘",
+      "pass": true,
+      "detail": "{\"ok\": true, \"forgotten\": 1}"
+    },
+    {
+      "name": "P3.4 遗忘后不可检索",
+      "pass": true,
+      "detail": "{\"ok\": true, \"query\": \"回归77f90c\", \"hits\": []}"
+    },
+    {
+      "name": "P3.4 已删除记忆不复活",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"blocked_tombstone\", \"content\": \"用户喜欢喝回归77f90c咖啡\"}]}}"
+    },
+    {
+      "name": "P3.4 敏感信息拒绝",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"rejected\": \"sensitive\"}}"
+    },
+    {
+      "name": "P3.4 显式记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"created\", \"id\": \"b3144a74-cbc2-4262-9351-b42773aee9bf\", \"content\": \"回归77f90c例会\"}]}}"
+    },
+    {
+      "name": "P3.4 纠错遗忘最近记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"correction\", \"forgotten\": 1}]}}"
+    },
+    {
+      "name": "P3.4 导出不含密钥",
+      "pass": true,
+      "detail": "{\"ok\": true, \"path\": \"/storage/emulated/0/Android/data/com.deskpet.eyes/files/export/xiaoqi_export_1797745597426.json\", \"memories\": 4, \"conversations\": 1, \"has_key\": false}"
+    },
+    {
+      "name": "P3.5 人物进入",
+      "pass": true,
+      "detail": "{\"ok\": true, \"presence\": {\"running\": false, \"status\": \"stopped\", \"low_power\": true, \"present\": true, \"x\": 0.125, \"y\": -0.02500000037252903, \"size\": 0.26249998807907104, \"near\": false, \"event\": \"entered\"}}"
+    },
+    {
+      "name": "P3.5 人物离开（容错后）",
+      "pass": true,
+      "detail": "{\"ok\": true, \"presence\": {\"running\": false, \"status\": \"stopped\", \"low_power\": false, \"present\": false, \"x\": 0.125, \"y\": -0.02500000037252903, \"size\": 0.26249998807907104, \"near\": false, \"event\": \"left\"}}"
+    },
+    {
+      "name": "P3.6 60s进入睡眠+模拟黑屏",
+      "pass": true,
+      "detail": "{\"ok\": true, \"power\": {\"mode\": \"SLEEP\", \"running\": true, \"sleeping\": true, \"drowsy\": false, \"present\": false, \"blackout\": true, \"battery_temp\": 25, \"thermal\": false, \"idle_ms\": 61336, \"drowsy_sec\": 30, \"sleep_sec\": 60}}"
+    },
+    {
+      "name": "P3.6 唤醒恢复显示",
+      "pass": true,
+      "detail": "{\"ok\": true, \"power\": {\"mode\": \"IDLE\", \"running\": true, \"sleeping\": false, \"drowsy\": false, \"present\": false, \"blackout\": false, \"battery_temp\": 25, \"thermal\": false, \"idle_ms\": 253, \"drowsy_sec\": 30, \"sleep_sec\": 60}}"
+    },
+    {
+      "name": "P3.7 音频配置切换",
+      "pass": true,
+      "detail": "{\"ok\": true, \"profile\": \"baseline\", \"label\": \"稳定基线（半双工）\", \"desc\": \"已验证稳定配置：VOICE_COMMUNICATION + 关闭AEC/NS + 自适应增益上限8x + 半双工 + VAD 0.35\", \"force_half_duplex\": true, \"vad\": 0.35, \"agc_max\": 8.0, \"note\": \"重新开始会话后生效\"}"
+    },
+    {
+      "name": "P3.7 set_emotion 合法",
+      "pass": true,
+      "detail": "{\"ok\": true, \"emotion\": \"happy\", \"intensity\": 0.8, \"duration_ms\": 1200}"
+    },
+    {
+      "name": "P3.7 set_emotion 非法拒绝",
+      "pass": true,
+      "detail": "{\"ok\": false, \"error\": \"invalid_emotion\"}"
+    },
+    {
+      "name": "P3.7 look_at 越界拒绝",
+      "pass": true,
+      "detail": "{\"ok\": false, \"error\": \"coordinate_out_of_range\"}"
+    },
+    {
+      "name": "P3.7 play_action 合法",
+      "pass": true,
+      "detail": "{\"ok\": true, \"action\": \"TILT\", \"duration_ms\": 800}"
+    },
+    {
+      "name": "P3.7 play_action 非法拒绝",
+      "pass": true,
+      "detail": "{\"ok\": false, \"error\": \"invalid_action\"}"
+    },
+    {
+      "name": "P3.7 remember",
+      "pass": true,
+      "detail": "{\"ok\": true, \"actions\": [{\"op\": \"created\", \"id\": \"0327bd7d-40dd-4e21-a2d1-4fc310046874\", \"content\": \"回归77f90c工具记忆\"}]}"
+    },
+    {
+      "name": "P3.7 recall",
+      "pass": true,
+      "detail": "{\"ok\": true, \"hits\": [{\"id\": \"0327bd7d-40dd-4e21-a2d1-4fc310046874\", \"content\": \"回归77f90c工具记忆\"}]}"
+    },
+    {
+      "name": "P3.2 唤醒模拟进入会话",
+      "pass": true,
+      "detail": "{\"ok\": true, \"session\": {\"state\": \"LOCAL_LISTENING\", \"wake_listening\": true, \"wake_loaded\": true, \"privacy\": false, \"audio_profile\": \"baseline\", \"aec\": false, \"ns\": false, \"half_duplex\": false, \"gain\": 1.0, \"playing\": false, \"uplink_ms\": 0, \"downlink_ms\": 0, \"turns\": 0, \"follow_up_sec\": 8, \"reconnec"
+    },
+    {
+      "name": "P3.2 状态机包含唤醒/连接/听说/连续交流",
+      "pass": true,
+      "detail": "[\"WAKE_DETECTED\", \"CONNECTING\", \"LISTENING\", \"THINKING\", \"SPEAKING\", \"FOLLOW_UP\", \"LISTENING\", \"THINKING\", \"SPEAKING\", \"FOLLOW_UP\", \"DISCONNECTING\", \"IDLE\", \"LOCAL_LISTENING\"]"
+    },
+    {
+      "name": "P3.2 连续交流窗口超时断开并恢复本地监听",
+      "pass": true,
+      "detail": "[\"FOLLOW_UP\", \"LISTENING\", \"THINKING\", \"SPEAKING\", \"FOLLOW_UP\", \"DISCONNECTING\", \"IDLE\", \"LOCAL_LISTENING\"]"
+    },
+    {
+      "name": "P3.2 唤醒后音频缓存衔接（不截断首句）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "P3.3 上下文注入日志",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "raw_log": "D:\\Codex\\22-手机宠物\\tools\\output\\raw\\phase3_regression_77f90c.log"
+}

@@ -1,8 +1,58 @@
 # 项目进度
 
-更新时间：2026-12-21（Phase 4.0：DESKTOP 无唤醒词模式 WSA + vivo 真机首轮实测 PASS）
+更新时间：2026-12-21（Phase 4.1～4.5：小七家庭助手核心服务器 + Android 桌宠接入 + Web 管理页 + 模拟设备测试）
 
-## 当前阶段：Phase 4.0 无唤醒词持续对话（DESKTOP 模式）
+## 当前阶段：Phase 4.1～4.5 小七家庭智能助手核心服务（已交付，待真机/真实云端集中验证）
+
+### 交付内容
+
+| 模块 | 状态 | 位置/说明 |
+|---|---|---|
+| 独立服务器工程 xiaoqi-core | PASS（本地 + xubuntu 部署） | `xiaoqi-core/`：Python 3.13 + FastAPI + Pydantic v2 + SQLite WAL + 自研 DB 驱动调度循环(0.2s tick) + WebSocket + systemd user service |
+| 设备配对/认证/心跳/能力上报/在线状态 | PASS | 一次性 8 位配对码 → 独立 `device_id` + `device_token`（DB 只存 sha256，绝不复用百炼 Key）；REST Bearer + X-Device-Id；WS 同 header；跨家庭越权 403/404 |
+| WebSocket 自动重连/消息去重/回执/断线状态同步 | PASS | 单设备发送、设备组广播、ack 幂等、重复投递保护、重连补发 pending notification + `state.sync` + `active_preplans` |
+| 统一工具与时间感知（12 工具） | PASS（Mock 搜索） | get_datetime/calculate_date/create_task/update_task/cancel_task/list_tasks/snooze_task/stop_alarm/get_weather/search_information/search_memory/save_memory；Schema 紧凑；时间确定性计算；默认 Asia/Shanghai |
+| 中心化任务与调度系统 | PASS | ALARM/TIMER/REMINDER/RECURRING；预留 CONDITION/EVENT/AUTOMATION；task/trigger/delivery/preplan 四层数据；幂等键；周期任务确认不取消后续；本地备用计划共享 trigger_id 去重；修改/取消清理旧备用计划并记录未送达 |
+| 天气与公开信息查询 | PASS（Mock 链路；真实百炼搜索 NOT TESTED） | SearchProvider 抽象；QwenSearchProvider 按官方 DashScope 文本生成+enable_search/search_options 实现；TTL 天气600s/新闻300s/行情60s/稳定86400s；单飞合并、过期缓存降级、无来源拒绝编造、网页内容视为不可信数据；未授权付费调用 |
+| 个人关键信息查询 | PASS（本地同步 + 服务器检索） | MemoryProvider 协议 + SqliteMemoryProvider（中文 bigram 检索、敏感信息拒绝、墓碑不复活、幂等同步）；个人问题不默认走公网搜索 |
+| Android 桌宠接入 | PASS（WSA 编译/配对/连接/工具/闹钟/贪睡/任务页/设置页逻辑；真机 NOT TESTED） | 新增 server/ServerSettings、ServerClient、AlarmController、AlarmReceiver、TaskActivity；修改 MainActivity/SettingsActivity/ToolExecutor/QwenOmniProvider/VoiceSession/DebugReceiver/Manifest |
+| Web 管理页面 | PASS（接口 + 静态页；浏览器手工验收 NOT TESTED） | `/admin`：token 登录；设备/能力/服务器状态/任务/触发/投递/工具耗时/用量/备用计划/广播/清缓存；5s 自动刷新 |
+| 模拟设备客户端 | PASS | `xiaoqi-core/simulated_devices.py`：deskpet_01 / phone_01 / speaker_01 同时在线，自动配对/回执/确认/贪睡 |
+| 自动化测试套件 | PASS 36 项 | `xiaoqi-core/tests/`：可控 FakeClock、3 模拟设备、Mock 搜索；覆盖 22 项验收场景中服务器可测项 |
+| 文档 | PASS | PROGRESS/ARCHITECTURE/API_CONTRACT/DEVICE_PROTOCOL/TASK_SYSTEM/DEPLOYMENT/TEST_REPORT_PHASE4/PERFORMANCE_REPORT/COST_REPORT/KNOWN_ISSUES/DECISIONS |
+
+### 实测验证证据（2026-12-21）
+
+1. **服务器自动化测试**：本机 `xiaoqi-core/.venv` 运行 `pytest -q` → `36 passed in 11.10s`；xubuntu 远端同样 `36 passed`（部署时）。
+2. **xubuntu 真实服务**：systemd user unit `xiaoqi-core.service` 运行于 `127.0.0.1:8787`；`/healthz` 正常；三模拟设备 WS 端到端（管理端创建 all_devices 闹钟 → 三设备收到通知并自动 ack）PASS。远端 `.env` 中 `XIAOQI_QWEN_API_KEY` 为空（安全层拒绝从 secrets.properties 提取写入），当前自动回落 MockSearchProvider；填写方式见 DEPLOYMENT.md。
+3. **WSA（emulator-5558，Android 14）真实链路**：
+   - 安装 APK、启动 MainActivity、Debug 配对：`server pair http://127.0.0.1:8787 <一次性码> deskpet-wsa study` → 返回 device_id；`server status` 显示 `connected:true`，缓存 12 个工具。
+   - 工具转发：`tool get_datetime {}` 返回服务器时间；`server city Shanghai` 后 `tool get_weather {}` 返回 Mock 天气（含来源/时间/缓存 TTL，`mock:true`）；`tool save_memory` → `tool search_memory` 命中；`tool search_information` 返回 Mock 来源。
+   - 任务与闹钟：`tool create_task {"title":"WSA Tool Alarm","task_type":"ALARM","in_seconds":15,...}` → 服务器保存；提前 15s 设备收到 `alarm.preplan`；到点本地备用计划先响铃（`ALARM_RING source=local_backup`），随后服务器通知到达被去重（`ALARM_DEDUP reason=ringing`）；停止后 `ACK_SEND status=acknowledged sent=true`；服务器 trigger 状态 `acknowledged`、delivery `acked`、task `completed`。
+   - 贪睡：`WSA Snooze Test 2` 响铃后 `server alarm snooze 2` → 原 trigger `snoozed`，服务器新建贪睡任务（parent_task_id 指向原任务、metadata.snooze_of/snooze_minutes、trigger_time=+2min），随后通过 `server cancel` 取消，preplan `invalidated`。
+   - 离线/失败分支：一次 WSA adb reverse 断开期间创建立即触发任务，服务器返回 `warning: target_offline`，到点投递记录为 `offline` 且未标记成功（随后设备重连补发并最终 ack，delivery attempts=1）。说明：adb reverse 仅为本机 WSA 调试链路，断开是 adb daemon 重启导致的环境现象。
+   - 本地响铃叠层：截图 `tools/output/wsa_alarm_overlay.png` 显示标题、内容、停止/稍后 5 分钟/语音控制按钮；`ALARM_VOICE_SUPPRESS on/off` 日志证明响铃期间抑制本地监听。
+   - Phase 3/P4.0 回归：`selftest` 19 项检查全部 true；`voice mock` 手动链路 turns=2，日志包含 `AUDIO_IN`/`MOCK_ROUND 1 done`/`STATE LISTENING/THINKING/SPEAKING`/`DB_MSG role=user/assistant`/`SESSION_STOP`/`AUDIO_RELEASED`。
+4. **WSA 标准冒烟 `python tools/run_tests.py --smoke --target wsa`**：编译/安装/启动/截图/SQLite/结束截图/停止 PASS；双击手势与随后的 Mock 会话 FAIL。根因证据：`InputDispatcher: Not sending touch gesture ... NO_INPUT_CHANNEL`、`mCurrentFocus=null`（WSA 无 Windows 前台窗口，触摸注入未送达，非代码崩溃/异常）；冒烟脚本在双击失败后发送 BACK 使 MainActivity 结束，导致后续 `voice_not_ready`。手动无触摸路径验证 Mock 会话完整通过（见上）。**WSA 冒烟结果如实记为 FAIL（环境项），不伪造 PASS。**
+5. **vivo 真机**：本阶段未安装/未验证（规则：WSA 优先，vivo 最后集中验证且禁止自动安装），标 **NOT TESTED**。
+6. **真实百炼搜索 / 真实 Qwen Realtime Function Calling**：未授权付费调用，标 **NOT TESTED**；协议与代码路径已按官方文档实现并保留。
+
+### 已知限制（详见 KNOWN_ISSUES.md）
+- 远端服务器 `.env` 未填百炼 Key，真实联网搜索需用户手动填写并重启服务；当前为 Mock 模式。
+- Android 服务器连接随 MainActivity 生命周期，无常驻前台 Service；App 被系统杀死后依赖本地备用计划（AlarmManager + Handler）响铃，锁屏/后台省电策略下是否可靠需 vivo 真机验证。
+- TTS 播报尽力而为（依赖系统 TTS 引擎中文语音包）；响铃本地备用计划未申请精确闹钟权限，Android 12+ 可能被延迟。
+- 无节假日/调休数据：仅支持周一至周五，不混同法定工作日。
+- ESCALATION/PRIMARY_PHONE/CONDITION/EVENT/AUTOMATION 仅预留，未完整实现。
+- 真实天气/新闻来源与费用未验证；当前搜索结果均标记 `provider:"mock"` 且不计用量。
+
+### 下一步
+1. 用户在 xubuntu `.env` 填入百炼 Key（或本机）后，发起少量真实付费验证：Qwen Realtime Function Calling 端到端、联网搜索/天气真实来源与耗时/费用。
+2. vivo 真机集中验证（需用户确认安装）：配对/局域网连接、真实语音工具调用（创建闹钟/天气/记忆）、响铃/TTS/语音停止/稍后提醒/触摸停止、锁屏与后台备用闹钟、普通聊天首帧延迟回归。
+3. 下一阶段：小爱音箱接入（通过 DeviceAdapter 适配层，不改核心调度与业务系统）。
+
+---
+
+## 历史阶段：Phase 4.0 无唤醒词持续对话（DESKTOP 模式）
 
 ### 真机首轮实测（vivo 10AD141NKB0011G，2026-12-21 08:36，真实云端）
 

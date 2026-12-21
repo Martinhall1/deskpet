@@ -13,6 +13,7 @@
         android:allowBackup="false"
         android:label="DeskPet"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
 
         <activity
@@ -47,6 +48,21 @@
             android:exported="false"
             android:label="DeskPet 记忆与历史"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- P4.5 任务管理页：查看/取消服务器上的闹钟、提醒、周期任务 -->
+        <activity
+            android:name=".TaskActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="DeskPet 任务管理"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- P4.5 本地备用闹钟广播（仅应用内 PendingIntent 触发，不对外导出） -->
+        <receiver
+            android:name=".server.AlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.deskpet.eyes.LOCAL_ALARM" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

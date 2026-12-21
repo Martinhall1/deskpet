@@ -27,7 +27,10 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
 
     fun execute(name: String, args: JSONObject): JSONObject {
         val res = try {
-            when (name) {
+            if (name in SERVER_TOOLS) {
+                // P4.2：统一业务工具由服务器执行（时间/任务/天气/搜索/记忆），手机只做转发与结果回填
+                com.deskpet.eyes.server.ServerClient.get(appCtx).executeTool(name, args)
+            } else when (name) {
                 "set_emotion" -> setEmotion(args)
                 "look_at" -> lookAt(args)
                 "play_action" -> playAction(args)
@@ -114,5 +117,9 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
 
     companion object {
         private const val TAG = "DeskPetVoice"
+        private val SERVER_TOOLS = setOf(
+            "get_datetime", "calculate_date", "create_task", "update_task", "cancel_task", "list_tasks",
+            "snooze_task", "stop_alarm", "get_weather", "search_information", "search_memory", "save_memory",
+        )
     }
 }

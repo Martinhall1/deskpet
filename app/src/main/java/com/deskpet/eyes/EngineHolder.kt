@@ -22,4 +22,7 @@ object EngineHolder {
 
     @Volatile
     var power: com.deskpet.eyes.platform.power.PowerModeManager? = null
+
+    @Volatile
+    var alarm: com.deskpet.eyes.server.AlarmController? = null
 }

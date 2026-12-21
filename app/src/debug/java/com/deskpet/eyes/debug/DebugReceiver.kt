@@ -90,6 +90,8 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd.startsWith("audio duplex") -> duplexResult(context, cmd)
 
+            cmd.startsWith("server") -> serverResult(context, cmd)
+
             cmd.startsWith("voice ") || cmd == "voice" ||
                 cmd.startsWith("tool ") || cmd.startsWith("audio ") -> voiceResult(context, cmd, voice)
 
@@ -114,6 +116,130 @@ class DebugReceiver : BroadcastReceiver() {
                 )
             }
         } catch (_: Exception) {
+        }
+    }
+
+    /** P4 服务器接入调试命令：adb 广播即可配对、查看状态、转发工具、触发/停止本地闹钟。 */
+    private fun serverResult(context: Context, cmd: String): String {
+        val sc = com.deskpet.eyes.server.ServerClient.get(context)
+        val store = com.deskpet.eyes.server.ServerStore(context)
+        val rest = cmd.removePrefix("server").trim()
+        return try {
+            when {
+                rest.isEmpty() || rest == "status" -> sc.statusJson().toString()
+
+                rest == "connect" -> {
+                    sc.start()
+                    sc.statusJson().toString()
+                }
+
+                rest == "disconnect" -> {
+                    sc.stop()
+                    sc.statusJson().toString()
+                }
+
+                rest == "reconnect" -> {
+                    sc.reconnect()
+                    sc.statusJson().toString()
+                }
+
+                rest.startsWith("pair ") -> {
+                    val parts = rest.removePrefix("pair ").trim().split(Regex("\\s+"))
+                    if (parts.size < 2) {
+                        """{"ok":false,"error":"usage: server pair <url> <code> [name] [room]"}"""
+                    } else {
+                        val name = parts.getOrNull(2) ?: store.load().deviceName
+                        val room = parts.getOrNull(3) ?: store.load().room
+                        sc.pairSync(parts[0], parts[1], name, room).toString()
+                    }
+                }
+
+                rest == "tools" -> org.json.JSONObject()
+                    .put("ok", true)
+                    .put("web_search_enabled", store.load().webSearchEnabled)
+                    .put("tools", sc.cachedTools(store.load().webSearchEnabled))
+                    .toString()
+
+                rest == "fetch-tools" -> {
+                    val arr = sc.fetchManifestSync()
+                    org.json.JSONObject().put("ok", arr != null).put("count", arr?.length() ?: 0).toString()
+                }
+
+                rest == "tasks" -> sc.fetchTasksSync("all").toString()
+
+                rest.startsWith("cancel ") -> sc.cancelTaskSync(rest.removePrefix("cancel ").trim()).toString()
+
+                rest == "sync" -> sc.syncMemoriesSync().toString()
+
+                rest == "state" -> {
+                    sc.requestStateSync()
+                    """{"ok":true}"""
+                }
+
+                rest.startsWith("city ") -> {
+                    val cur = store.load()
+                    store.save(cur.copy(defaultCity = rest.removePrefix("city ").trim()))
+                    sc.onSettingsChanged()
+                    sc.statusJson().toString()
+                }
+
+                rest.startsWith("volume ") -> {
+                    val v = rest.removePrefix("volume ").trim().toIntOrNull()?.coerceIn(0, 100) ?: 70
+                    val cur = store.load()
+                    store.save(cur.copy(reminderVolume = v))
+                    sc.onSettingsChanged()
+                    sc.statusJson().toString()
+                }
+
+                rest.startsWith("websearch ") -> {
+                    val on = rest.removePrefix("websearch ").trim().lowercase() != "off"
+                    val cur = store.load()
+                    store.save(cur.copy(webSearchEnabled = on))
+                    sc.onSettingsChanged()
+                    sc.statusJson().toString()
+                }
+
+                rest == "alarm status" -> EngineHolder.alarm?.activeJson()?.toString()
+                    ?: """{"ok":false,"error":"alarm_not_ready"}"""
+
+                rest.startsWith("alarm ring") -> {
+                    val title = rest.removePrefix("alarm ring").trim().ifBlank { "测试闹钟" }
+                    val ac = EngineHolder.alarm ?: return """{"ok":false,"error":"alarm_not_ready"}"""
+                    ac.debugRing(title, "这是本地测试提醒").toString()
+                }
+
+                rest == "alarm stop" -> {
+                    val ac = EngineHolder.alarm ?: return """{"ok":false,"error":"alarm_not_ready"}"""
+                    ac.debugStop().toString()
+                }
+
+                rest.startsWith("alarm snooze") -> {
+                    val min = rest.removePrefix("alarm snooze").trim().toIntOrNull() ?: 5
+                    val ac = EngineHolder.alarm ?: return """{"ok":false,"error":"alarm_not_ready"}"""
+                    ac.snooze(min)
+                    """{"ok":true,"minutes":$min}"""
+                }
+
+                rest == "ui" -> {
+                    context.startActivity(
+                        Intent(context, com.deskpet.eyes.TaskActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    """{"ok":true,"opened":"tasks"}"""
+                }
+
+                rest == "settings" -> {
+                    context.startActivity(
+                        Intent(context, SettingsActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    """{"ok":true,"opened":"settings"}"""
+                }
+
+                else -> """{"ok":false,"error":"unknown_server_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
         }
     }
 

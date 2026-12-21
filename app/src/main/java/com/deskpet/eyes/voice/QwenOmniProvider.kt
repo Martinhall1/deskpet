@@ -159,6 +159,10 @@ class QwenOmniProvider : RealtimeProvider {
 
     /** 工具执行回调（由 VoiceSession 注入本地 ToolExecutor）；为空时直接返回错误给模型。 */
     var toolHandler: ((String, org.json.JSONObject) -> org.json.JSONObject)? = null
+    /** 服务器下发的统一业务工具（时间/任务/天气/搜索/记忆），由 VoiceSession 注入；为空时仅本地工具。 */
+    @Volatile var extraTools: org.json.JSONArray? = null
+    /** 每次工具执行耗时回调（用于延迟统计）。 */
+    @Volatile var onToolExec: ((String, Long, Boolean) -> Unit)? = null
 
     private fun toolsPayload(): org.json.JSONArray {
         fun fn(name: String, desc: String, params: org.json.JSONObject) = org.json.JSONObject()
@@ -184,9 +188,21 @@ class QwenOmniProvider : RealtimeProvider {
                     .put("duration_ms", org.json.JSONObject().put("type", "integer").put("description", "持续毫秒 300~2000，默认 800")),
             )
             .put("required", org.json.JSONArray().apply { put("action") })
-        return org.json.JSONArray()
+        val arr = org.json.JSONArray()
             .put(fn("set_emotion", "根据对话内容选择表情；想表达情绪时调用，一次对话最多调用一次", emotionParams))
             .put(fn("play_action", "播放一次轻微头部/面部动作，可选", actionParams))
+        // 服务器统一业务工具：控制数量与 Schema 长度，避免额外上下文 Token 开销
+        val extra = extraTools
+        if (extra != null) {
+            for (i in 0 until extra.length()) {
+                val item = extra.optJSONObject(i) ?: continue
+                val fnObj = item.optJSONObject("function") ?: continue
+                val nm = fnObj.optString("name")
+                if (nm.isBlank() || nm == "set_emotion" || nm == "play_action") continue
+                arr.put(org.json.JSONObject(item.toString()))
+            }
+        }
+        return arr
     }
 
     private fun handleFunctionCall(name: String, callId: String, argsText: String) {
@@ -217,6 +233,7 @@ class QwenOmniProvider : RealtimeProvider {
         }
         val execMs = SystemClock.elapsedRealtime() - callAt
         Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} exec_ms=$execMs call_id=$callId -> ${result.toString().take(120)}")
+        onToolExec?.invoke(name, execMs, result.optBoolean("ok"))
         val socket = ws ?: return
         try {
             // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
@@ -348,7 +365,7 @@ class QwenOmniProvider : RealtimeProvider {
 
     companion object {
         const val TAG = "DeskPetVoice"
-        private const val MAX_TOOL_CALLS_PER_TURN = 2
+        private const val MAX_TOOL_CALLS_PER_TURN = 3
         private var client: OkHttpClient? = null
 
         /** 复用同一个 OkHttpClient，避免每次会话新建线程池。 */

@@ -75,3 +75,61 @@
 - 现象：WSA 系统界面弹 ANR 对话框，截图被遮挡。
 - 处置：`adb shell input tap` 点「Wait」即可继续；与 DeskPet 自身无关。
 - 状态：open（WSA 环境噪声）
+
+## ISS-009 | WSA 无前台窗口时触摸注入失败（NO_INPUT_CHANNEL）
+
+- 现象：`run_tests.py --smoke --target wsa` 双击手势未送达；logcat `InputDispatcher: Not sending touch gesture ... NO_INPUT_CHANNEL`，`dumpsys window` `mCurrentFocus=null`；随后脚本 BACK 使 MainActivity 结束，导致后续 Mock 会话 `voice_not_ready`。
+- 已验证排除：同一 APK 手动启动后界面正常渲染；无触摸路径 `voice mock` 完整通过（turns=2、日志断言全命中、无崩溃）；`selftest` 19 项全 true。
+- 假设：WSA 进程以无窗口/最小化方式运行，Activity 无输入通道；非应用代码问题。
+- 处置：WSA 上以 Debug 命令（`voice mock`/`server ...`/`tool ...`）验证逻辑；触摸与冒烟回归在带窗口的 WSA 或 vivo 真机执行。可尝试在 Windows 前台打开 WSA 窗口后重跑。
+- 状态：open（环境限制；真机待验证）
+
+## ISS-010 | xubuntu 远端 `.env` 未填百炼 Key（当前 Mock 模式）
+
+- 现象：安全层拒绝从本机 `secrets.properties` 提取 `qwen.apiKey` 写入远端 `.env`（未绕过）；远端 `XIAOQI_QWEN_API_KEY` 为空，`/healthz` 显示 `provider:"MockSearchProvider", qwen_configured:false`。
+- 影响：真实联网搜索/天气不可用；Mock 链路与调度/记忆/设备功能不受影响。
+- 处置：由用户在远端 `.env` 手动填写 Key 后 `systemctl --user restart xiaoqi-core`（见 DEPLOYMENT.md §4.2）；首次真实查询会产生少量百炼费用，需用户主动发起。
+- 状态：open（待用户操作）
+
+## ISS-011 | Android 服务器连接与闹钟依赖 Activity 生命周期，无常驻前台 Service
+
+- 现象：`ServerClient` 随 MainActivity 创建/销毁；App 被系统杀死或长时间后台后 WS 断开；后台/锁屏闹钟依赖 `AlarmReceiver` + AlarmManager + Handler 本地备用计划。
+- 已知限制：Android 12+ 未申请精确闹钟权限时 AlarmManager 可能延迟；Android 10+ 后台启动 Activity 受限，锁屏时可能无法显示叠层/初始化 TTS；ToneGenerator 在广播接收器/后台进程中的可靠性依赖系统。
+- 处置/后续：vivo 真机实测锁屏/后台/省电策略；必要时增加前台 Service 与精确闹钟权限申请（需用户确认）。
+- 状态：open（未真机验证）
+
+## ISS-012 | TTS 中文播报依赖系统 TTS 引擎
+
+- 现象：`AlarmController` 用系统 `TextToSpeech` 尽力播报标题/内容；WSA/部分旧设备可能缺少中文语音包或 TTS 引擎。
+- 证据：日志 `ALARM_TTS_READY ready=...`；响铃本地提示音（ToneGenerator）不依赖 TTS。
+- 处置：TTS 失败仅记录日志，铃声与叠层/触摸停止仍可用；真机确认中文播报效果。
+- 状态：open（真机待验证）
+
+## ISS-013 | 无节假日/调休数据，周一到周五不等同法定工作日
+
+- 现象：`repeat_rule=weekdays` 仅按周一至周五计算；无可靠节假日与调休数据源，不混用。
+- 处置：系统提示词与文档明确说明；节假日/限行等由联网查询工具按需检索（真实来源未验证）。
+- 状态：open（设计约束）
+
+## ISS-014 | 真实百炼搜索与 Realtime Function Calling 未做付费验证
+
+- 现象：本轮所有测试使用 MockSearchProvider 与 `voice mock`，未授权付费调用；`QwenSearchProvider` 按 2026-12-17 官方文档实现（DashScope 原生文本生成接口 + `enable_search` + `search_options`），真实响应字段/耗时/费用未实测。
+- 处置：用户授权后在远端/本机填 Key，发起少量真实查询与 1~2 轮真实语音工具调用，记录 `/admin/usage`、`/admin/tool-calls` 与百炼账单核对。
+- 状态：open（NOT TESTED）
+
+## ISS-015 | 预留能力未完整实现
+
+- `CONDITION` / `EVENT` / `AUTOMATION` 任务类型返回 `unsupported_task_type`；`ESCALATION` 当前按 current+回退近似；`PRIMARY_PHONE` 缺少设备标记接口；多用户/多家庭/多房间仅数据边界与 API 校验，无管理 UI；Web 管理页未做真实浏览器交互验收（仅 API + 静态页测试）；小爱音箱 DeviceAdapter 仅接口预留。
+- 状态：open（后续阶段）
+
+## ISS-016 | WSA 调试链路依赖 adb reverse，沙箱重启 adb daemon 会中断
+
+- 现象：本沙箱每次新 Shell 调用会重启 adb daemon，`adb reverse tcp:8787` 失效，导致 WS 断开/工具超时；同进程内先 reverse 再操作可恢复。
+- 影响：仅本机 WSA 调试；真实局域网部署不依赖 reverse。
+- 状态：open（环境限制）
+
+## ISS-017 | 服务器不可达时工具调用不自动重试
+
+- 现象：`ServerClient.executeTool` 在 15s 超时/连接失败时返回 `{ok:false,error:"server_unreachable"}` 给模型，不自动重试（避免重复创建任务；幂等键在服务器侧，但客户端不冒险重放）。
+- 处置：模型可依据错误如实告知或稍后重试；`ServerClient` WS 自动重连；离线 ack 进入队列重连补发。
+- 状态：open（设计选择，可后续加只读工具自动重试）

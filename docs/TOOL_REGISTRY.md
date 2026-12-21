@@ -48,4 +48,14 @@
 | phase3_regression.py | `python tools/phase3_regression.py --target wsa` | Phase 3 自动化回归（架构自检/唤醒/状态机/上下文/记忆/存在/休眠/工具），零付费 | PASS（WSA 30/30） |
 | power_probe.py | `python tools/power_probe.py --target wsa\|vivo --duration 600 --interval 5 --output ...` | 功耗与运行指标采样（电量/温度/CPU/PSS/网络/FPS/WakeLock） | PASS（WSA 15s 相对采样）；真机待采 |
 
+## Phase 4 新增（xiaoqi-core，独立于 tools/）
+
+| 入口 | 命令 | 用途 | 状态 |
+|---|---|---|---|
+| 服务器启动 | `cd xiaoqi-core && .venv\Scripts\python.exe -m xiaoqi_core` | 启动 FastAPI 服务（默认 127.0.0.1:8787；`.env` 配置） | PASS（本机 + xubuntu systemd） |
+| 自动化测试 | `cd xiaoqi-core && .venv\Scripts\python.exe -m pytest -q` | 36 项服务器测试（FakeClock、3 模拟设备、Mock 搜索） | PASS（36 passed） |
+| 模拟设备客户端 | `.venv\Scripts\python.exe simulated_devices.py --url http://127.0.0.1:8787 --admin-token <token> --duration 60 --ack ack` | 同时模拟 deskpet_01 / phone_01 / speaker_01（自动配对/回执/确认/贪睡） | PASS（本地 + xubuntu e2e） |
+| 管理页 | 浏览器打开 `http://<host>:8787/admin` | 设备/任务/触发/投递/工具耗时/用量/广播/清缓存（X-Admin-Token 登录） | API PASS；浏览器手工验收 NOT TESTED |
+| Android 调试 | `adb -s emulator-5558 shell "am broadcast -a com.deskpet.eyes.CMD -p com.deskpet.eyes --es cmd 'server status'"` | server/tool/alarm 调试命令（见 DEPLOYMENT.md §5.4） | PASS（WSA；注意 PowerShell 引号与 adb reverse） |
+
 约定：退出码 0 成功 / 1 检查失败 / 2 设备或文件不存在 / 3 依赖缺失或阻塞 / 4 执行失败。原始日志在 tools/output/raw/（已 gitignore）。所有设备脚本支持 `-s <序列号>`。

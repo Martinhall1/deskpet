@@ -50,6 +50,16 @@ class SettingsActivity : Activity() {
     private lateinit var memoryCheck: CheckBox
     private lateinit var cameraCheck: CheckBox
     private lateinit var toolsCheck: CheckBox
+    private lateinit var serverUrlField: EditText
+    private lateinit var deviceNameField: EditText
+    private lateinit var roomField: EditText
+    private lateinit var defaultCityField: EditText
+    private lateinit var reminderDeviceSpinner: Spinner
+    private lateinit var reminderVolumeField: EditText
+    private lateinit var webSearchCheck: CheckBox
+    private lateinit var serverToolsCheck: CheckBox
+    private lateinit var pairingCodeField: EditText
+    private lateinit var serverStatusText: TextView
 
     private val bg = Color.parseColor("#0B0F14")
     private val fg = Color.parseColor("#DDF1F6")
@@ -162,6 +172,86 @@ class SettingsActivity : Activity() {
         }
         root.addView(toolsCheck)
 
+        // ---------------- P4.1/P4.5 家庭助手服务器 ----------------
+        val ss = com.deskpet.eyes.server.ServerStore(this).load()
+        root.addView(hint("家庭助手服务器（xiaoqi-core）：闹钟/提醒/天气/联网查询/记忆同步。设备使用独立配对凭证，不复用百炼 API Key。"))
+        serverUrlField = field("服务器地址，如 http://192.168.1.10:8787", ss.serverUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        root.addView(serverUrlField)
+        deviceNameField = field("设备名称", ss.deviceName, InputType.TYPE_CLASS_TEXT)
+        root.addView(deviceNameField)
+        roomField = field("设备所属房间", ss.room, InputType.TYPE_CLASS_TEXT)
+        root.addView(roomField)
+        defaultCityField = field("默认城市（天气查询用，如 上海）", ss.defaultCity, InputType.TYPE_CLASS_TEXT)
+        root.addView(defaultCityField)
+
+        root.addView(hint("默认提醒设备"))
+        reminderDeviceSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("当前设备（CURRENT_DEVICE）", "全部授权设备（ALL_DEVICES）", "主力手机（PRIMARY_PHONE）"),
+            )
+            setSelection(
+                when (ss.defaultReminderDevice) {
+                    "all" -> 1
+                    "primary" -> 2
+                    else -> 0
+                }
+            )
+        }
+        root.addView(reminderDeviceSpinner)
+
+        reminderVolumeField = field("提醒音量（0~100）", ss.reminderVolume.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(reminderVolumeField)
+        webSearchCheck = CheckBox(this).apply {
+            text = "允许联网查询（天气/新闻等，由服务器调用百炼搜索模型；普通闲聊不联网）"
+            isChecked = ss.webSearchEnabled
+            setTextColor(fg)
+        }
+        root.addView(webSearchCheck)
+        serverToolsCheck = CheckBox(this).apply {
+            text = "启用服务器业务工具（时间/闹钟/提醒/天气/搜索/记忆，Function Calling）"
+            isChecked = ss.serverToolsEnabled
+            setTextColor(fg)
+        }
+        root.addView(serverToolsCheck)
+
+        pairingCodeField = field("设备配对码（服务器管理页生成的一次性 8 位码）", "", InputType.TYPE_CLASS_TEXT)
+        root.addView(pairingCodeField)
+        serverStatusText = TextView(this).apply {
+            setTextColor(Color.parseColor("#7E96A0"))
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        root.addView(serverStatusText)
+        refreshServerStatus()
+        root.addView(button("配对并连接") { pairServer() })
+        root.addView(button("断开服务器连接") {
+            val sc = com.deskpet.eyes.server.ServerClient.get(this)
+            sc.stop()
+            refreshServerStatus()
+            Toast.makeText(this, "已断开服务器连接", Toast.LENGTH_SHORT).show()
+        })
+        root.addView(button("任务管理（闹钟/提醒/周期任务）") {
+            startActivity(android.content.Intent(this, TaskActivity::class.java))
+        })
+        root.addView(button("立即同步记忆到服务器") {
+            val sc = com.deskpet.eyes.server.ServerClient.get(this)
+            if (!sc.configured()) {
+                Toast.makeText(this, "请先配对服务器", Toast.LENGTH_SHORT).show()
+            } else {
+                Thread({
+                    val r = sc.syncMemoriesSync()
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (r.optBoolean("ok")) "已同步：新增 ${r.optInt("created")} 更新 ${r.optInt("updated")}" else "同步失败：${r.optString("error")}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }, "deskpet-memsync-manual").apply { isDaemon = true; start() }
+            }
+        })
+
         halfDuplexCheck = CheckBox(this).apply {
             text = "半双工后备（机器人说话时暂停上传麦克风，可彻底避免自问自答，但无法打断）"
             isChecked = s.halfDuplex
@@ -206,6 +296,44 @@ class SettingsActivity : Activity() {
             setBackgroundColor(bg)
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         })
+    }
+
+    private fun pairServer() {
+        val url = serverUrlField.text.toString().trim()
+        val code = pairingCodeField.text.toString().trim()
+        val name = deviceNameField.text.toString().trim().ifBlank { "桌宠小七" }
+        val room = roomField.text.toString().trim()
+        if (url.isBlank() || code.isBlank()) {
+            Toast.makeText(this, "请填写服务器地址和配对码", Toast.LENGTH_SHORT).show()
+            return
+        }
+        serverStatusText.text = "正在配对…"
+        com.deskpet.eyes.server.ServerClient.get(this).pairAsync(url, code, name, room) { res ->
+            if (res.optBoolean("ok")) {
+                pairingCodeField.setText("")
+                Toast.makeText(this, "配对成功：${res.optString("device_id")}", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "配对失败：${res.optString("error")} ${res.optString("message")}", Toast.LENGTH_SHORT).show()
+            }
+            refreshServerStatus()
+        }
+    }
+
+    private fun refreshServerStatus() {
+        val j = com.deskpet.eyes.server.ServerClient.get(this).statusJson()
+        serverStatusText.text = buildString {
+            append("状态：").append(j.optString("status"))
+            append("　设备：").append(j.optString("device_id").ifBlank { "未配对" })
+            append("\n工具数：").append(j.optJSONArray("tools")?.length() ?: 0)
+            append("　待补发回执：").append(j.optInt("pending_acks"))
+            val err = j.optString("last_error")
+            if (err.isNotBlank()) append("\n最近错误：").append(err)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshServerStatus()
     }
 
     /** 本地 600Hz 测试音：用来判断「听不到声音」到底是播放通路还是云端问题。 */
@@ -255,6 +383,24 @@ class SettingsActivity : Activity() {
         )
         store.save(settings)
         com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()
+        // 服务器设置单独保存（令牌不在这里明文重写，除非本次输入了配对码）
+        val oldServer = com.deskpet.eyes.server.ServerStore(this).load()
+        val newServer = oldServer.copy(
+            serverUrl = com.deskpet.eyes.server.ServerStore.normalizeBaseUrl(serverUrlField.text.toString()),
+            deviceName = deviceNameField.text.toString().trim().ifBlank { "桌宠小七" },
+            room = roomField.text.toString().trim(),
+            defaultCity = defaultCityField.text.toString().trim(),
+            defaultReminderDevice = when (reminderDeviceSpinner.selectedItemPosition) {
+                1 -> "all"
+                2 -> "primary"
+                else -> "current"
+            },
+            reminderVolume = reminderVolumeField.text.toString().toIntOrNull()?.coerceIn(0, 100) ?: 70,
+            webSearchEnabled = webSearchCheck.isChecked,
+            serverToolsEnabled = serverToolsCheck.isChecked,
+        )
+        com.deskpet.eyes.server.ServerStore(this).save(newServer)
+        com.deskpet.eyes.server.ServerClient.get(this).onSettingsChanged()
         com.deskpet.eyes.core.memory.MemoryManager(this).setMemoryAllowed(settings.memoryEnabled)
         if (settings.cameraEnabled && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2002)

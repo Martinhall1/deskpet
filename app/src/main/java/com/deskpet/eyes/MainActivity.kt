@@ -33,6 +33,11 @@ class MainActivity : Activity() {
     private var presenceOverlay: com.deskpet.eyes.platform.camera.PresenceOverlayView? = null
     private var power: com.deskpet.eyes.platform.power.PowerModeManager? = null
     private var pendingStart = false
+    private var alarmController: com.deskpet.eyes.server.AlarmController? = null
+    private var alarmOverlay: View? = null
+    private var alarmTitle: android.widget.TextView? = null
+    private var alarmContent: android.widget.TextView? = null
+    private var serverClient: com.deskpet.eyes.server.ServerClient? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +86,12 @@ class MainActivity : Activity() {
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         presenceOverlay = overlay
+        // P4.5 闹钟/提醒叠层（默认隐藏，收到通知或本地备用计划触发时显示）
+        val alarmView = buildAlarmOverlay()
+        alarmOverlay = alarmView
+        root.addView(alarmView, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // 必须在 setContentView 之后调用，否则 decorView 尚未创建会空指针
         hideSystemBars()
@@ -94,6 +105,20 @@ class MainActivity : Activity() {
         session.onNotice = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
         voice = session
         EngineHolder.voice = session
+
+        // P4.1/P4.5 服务器连接与闹钟控制
+        val ac = com.deskpet.eyes.server.AlarmController(this, eyeView.engine, session)
+        alarmController = ac
+        EngineHolder.alarm = ac
+        ac.onUiChanged = { a -> renderAlarm(a) }
+        ac.onNotice = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+        val sc = com.deskpet.eyes.server.ServerClient.get(this)
+        serverClient = sc
+        sc.listener = ac
+        sc.start()
+        if (intent?.hasExtra("local_alarm") == true) {
+            ac.firePendingLocalAlarm()
+        }
 
         // Phase 3.5 摄像头环境感知（默认关闭；只做本地人脸检测，不保存/不上传画面）
         val pc = com.deskpet.eyes.platform.camera.PresenceController(this, eyeView.engine) { present ->
@@ -140,10 +165,90 @@ class MainActivity : Activity() {
         Log.i(EyeView.TAG, "APP_START version=2.0 style=${eyeView.engine.config.style.id}")
     }
 
+    // ---------------- P4.5 闹钟叠层 ----------------
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildAlarmOverlay(): View {
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(0xE6000000.toInt())
+            isClickable = true
+            setOnClickListener { }
+            visibility = View.GONE
+            setPadding(dp(32), dp(24), dp(32), dp(24))
+        }
+        val title = android.widget.TextView(this).apply {
+            textSize = 28f
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            text = "提醒"
+        }
+        val content = android.widget.TextView(this).apply {
+            textSize = 18f
+            setTextColor(0xFFBEE9FF.toInt())
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(20))
+        }
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        fun button(label: String, primary: Boolean, onClick: () -> Unit): android.widget.Button =
+            android.widget.Button(this).apply {
+                text = label
+                textSize = 16f
+                isAllCaps = false
+                setTextColor(if (primary) Color.BLACK else Color.WHITE)
+                setBackgroundColor(if (primary) 0xFFBEE9FF.toInt() else 0xFF333333.toInt())
+                setOnClickListener { onClick() }
+                val lp = android.widget.LinearLayout.LayoutParams(dp(110), dp(46))
+                lp.setMargins(dp(6), 0, dp(6), 0)
+                layoutParams = lp
+            }
+        row.addView(button("停止", true) {
+            alarmController?.stopRinging("user_touch")
+        })
+        row.addView(button("稍后 5 分钟", false) {
+            alarmController?.snooze(5)
+        })
+        row.addView(button("语音控制", false) {
+            val ac = alarmController ?: return@button
+            if (ac.beginVoiceControl()) {
+                if (voice?.start() != true) {
+                    ac.resumeIfActive()
+                    Toast.makeText(this, "语音暂不可用，请用按钮停止", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        box.addView(title)
+        box.addView(content)
+        box.addView(row)
+        alarmTitle = title
+        alarmContent = content
+        return box
+    }
+
+    private fun renderAlarm(a: com.deskpet.eyes.server.AlarmController.ActiveAlarm?) {
+        if (a == null) {
+            alarmOverlay?.visibility = View.GONE
+            return
+        }
+        alarmTitle?.text = a.title.ifBlank { "提醒" }
+        alarmContent?.text = a.content
+        alarmOverlay?.visibility = View.VISIBLE
+        statusText.text = "闹钟响铃中：点按钮或触摸停止，说「停止响铃」也可以"
+    }
+
     // ---------------- 语音会话控制 ----------------
 
     private fun toggleVoice() {
         val v = voice ?: return
+        if (alarmController?.hasActive() == true) {
+            Toast.makeText(this, "闹钟响铃中，请先停止或稍后提醒", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (v.isActive) {
             v.stop("user")
             return
@@ -235,6 +340,8 @@ class MainActivity : Activity() {
         hideSystemBars()
         // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式 / 摄像头感知 / 低功耗管理
         voice?.onForeground()
+        alarmController?.onForeground()
+        serverClient?.start()
         val s = com.deskpet.eyes.voice.VoiceStore(this).load()
         // 先应用开关（desired），再通知前前台：onForeground 会强制校验真实相机状态并重建绑定
         if (s.cameraEnabled && presence?.hasPermission() == true) {
@@ -256,7 +363,20 @@ class MainActivity : Activity() {
         eyeView.onPause()
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.hasExtra("local_alarm") == true) {
+            alarmController?.firePendingLocalAlarm()
+        }
+    }
+
     override fun onDestroy() {
+        alarmController?.release()
+        alarmController = null
+        serverClient?.listener = null
+        serverClient = null
+        EngineHolder.alarm = null
         presence?.release()
         power?.stop()
         voice?.release()

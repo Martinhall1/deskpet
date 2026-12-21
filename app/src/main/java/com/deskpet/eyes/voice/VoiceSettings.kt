@@ -144,9 +144,11 @@ object SecureStore {
         return gen.generateKey()
     }
 
-    fun put(ctx: Context, value: String) {
+    private fun cipherKey(alias: String): String = if (alias == ALIAS) KEY_CIPHER else "cipher_$alias"
+
+    fun put(ctx: Context, value: String, alias: String = ALIAS) {
         if (value.isBlank()) {
-            clear(ctx)
+            clear(ctx, alias)
             return
         }
         try {
@@ -158,15 +160,15 @@ object SecureStore {
             packed[0] = iv.size.toByte()
             System.arraycopy(iv, 0, packed, 1, iv.size)
             System.arraycopy(body, 0, packed, 1 + iv.size, body.size)
-            prefs(ctx).edit().putString(KEY_CIPHER, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
-            Log.i(TAG, "API_KEY_SAVED len=${value.length}")
+            prefs(ctx).edit().putString(cipherKey(alias), Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+            Log.i(TAG, "SECRET_SAVED alias=$alias len=${value.length}")
         } catch (e: Exception) {
-            Log.e(TAG, "API_KEY_SAVE_FAIL ${e.javaClass.simpleName}")
+            Log.e(TAG, "SECRET_SAVE_FAIL alias=$alias ${e.javaClass.simpleName}")
         }
     }
 
-    fun get(ctx: Context): String {
-        val raw = prefs(ctx).getString(KEY_CIPHER, null) ?: return ""
+    fun get(ctx: Context, alias: String = ALIAS): String {
+        val raw = prefs(ctx).getString(cipherKey(alias), null) ?: return ""
         return try {
             val packed = Base64.decode(raw, Base64.NO_WRAP)
             val ivLen = packed[0].toInt()
@@ -176,13 +178,13 @@ object SecureStore {
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
             String(cipher.doFinal(body), Charsets.UTF_8)
         } catch (e: Exception) {
-            Log.e(TAG, "API_KEY_READ_FAIL ${e.javaClass.simpleName}")
+            Log.e(TAG, "SECRET_READ_FAIL alias=$alias ${e.javaClass.simpleName}")
             ""
         }
     }
 
-    fun clear(ctx: Context) {
-        prefs(ctx).edit().remove(KEY_CIPHER).apply()
+    fun clear(ctx: Context, alias: String = ALIAS) {
+        prefs(ctx).edit().remove(cipherKey(alias)).apply()
     }
 }
 

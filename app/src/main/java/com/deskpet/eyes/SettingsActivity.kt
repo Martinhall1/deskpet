@@ -31,7 +31,8 @@ class SettingsActivity : Activity() {
 
     private lateinit var store: VoiceStore
     private lateinit var keyField: EditText
-    private lateinit var modelField: EditText
+    private lateinit var modelSpinner: Spinner
+    private lateinit var modelCustomField: EditText
     private lateinit var workspaceField: EditText
     private lateinit var voiceField: EditText
     private lateinit var promptField: EditText
@@ -83,8 +84,38 @@ class SettingsActivity : Activity() {
         if (s.apiKey.isNotBlank()) keyField.hint = "已保存 ${mask(s.apiKey)}，留空不修改"
         root.addView(keyField)
 
-        modelField = field("模型名称", s.model, InputType.TYPE_CLASS_TEXT)
-        root.addView(modelField)
+        root.addView(hint("模型：自动轮换会在两个有 100 万免费 Token 的 Flash 模型间每次会话轮换；也可固定某个模型（协议/音色自动适配）"))
+        val modelOptions = ArrayList<String>().apply {
+            add("自动轮换（qwen-audio-3.1-realtime-flash / qwen3.8-omni-flash-realtime）")
+            com.deskpet.eyes.voice.VoiceModels.PRESETS.forEach { add(it.label) }
+            add("自定义模型 ID")
+        }
+        val presetIdx = com.deskpet.eyes.voice.VoiceModels.PRESETS.indexOfFirst { it.id == s.model }
+        modelSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, modelOptions)
+            setSelection(
+                when {
+                    s.model.isBlank() || s.model == com.deskpet.eyes.voice.VoiceModels.AUTO -> 0
+                    presetIdx >= 0 -> 1 + presetIdx
+                    else -> modelOptions.size - 1
+                }
+            )
+        }
+        root.addView(modelSpinner)
+        modelCustomField = field(
+            "自定义模型 ID（仅选“自定义模型 ID”时生效，需兼容 Realtime 协议）",
+            if (presetIdx < 0 && s.model != com.deskpet.eyes.voice.VoiceModels.AUTO) s.model else "",
+            InputType.TYPE_CLASS_TEXT,
+        )
+        modelCustomField.visibility = if (modelSpinner.selectedItemPosition == modelOptions.size - 1) android.view.View.VISIBLE else android.view.View.GONE
+        root.addView(modelCustomField)
+        modelSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                modelCustomField.visibility = if (position == modelOptions.size - 1) android.view.View.VISIBLE else android.view.View.GONE
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
 
         root.addView(hint("服务地域"))
         regionSpinner = Spinner(this).apply {
@@ -107,7 +138,7 @@ class SettingsActivity : Activity() {
         workspaceField = field("业务空间 ID（新模型必填，如 ws-xxxx；留空走通用域名）", s.workspaceId, InputType.TYPE_CLASS_TEXT)
         root.addView(workspaceField)
 
-        voiceField = field("音色（如 Tina / Cherry / Serena）", s.voice, InputType.TYPE_CLASS_TEXT)
+        voiceField = field("音色（留空自动匹配：Omni=Tina；Qwen-Audio 3.1=longanqian_v3.1）", s.voice, InputType.TYPE_CLASS_TEXT)
         root.addView(voiceField)
 
         idleField = field("无交互自动断开秒数", s.idleTimeoutSec.toString(), InputType.TYPE_CLASS_NUMBER)
@@ -359,7 +390,11 @@ class SettingsActivity : Activity() {
         val newKey = keyField.text.toString().trim()
         val settings = VoiceSettings(
             apiKey = if (newKey.isBlank()) current.apiKey else newKey,
-            model = modelField.text.toString().ifBlank { DEFAULT_MODEL },
+            model = when (val pos = modelSpinner.selectedItemPosition) {
+                0 -> com.deskpet.eyes.voice.VoiceModels.AUTO
+                in 1..com.deskpet.eyes.voice.VoiceModels.PRESETS.size -> com.deskpet.eyes.voice.VoiceModels.PRESETS[pos - 1].id
+                else -> modelCustomField.text.toString().trim().ifBlank { com.deskpet.eyes.voice.VoiceModels.AUTO }
+            },
             region = if (regionSpinner.selectedItemPosition == 1) "singapore" else "beijing",
             workspaceId = workspaceField.text.toString().trim(),
             voice = voiceField.text.toString().ifBlank { DEFAULT_VOICE },

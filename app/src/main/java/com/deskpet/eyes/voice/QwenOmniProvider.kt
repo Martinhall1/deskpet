@@ -101,34 +101,67 @@ class QwenOmniProvider : RealtimeProvider {
             lastToolCallAt = 0L
             handledCallIds.clear()
             listener?.onOpen()
+            val family = VoiceModels.familyOf(settings.model)
+            val voice = VoiceModels.normalizeVoice(settings.model, settings.voice)
+            val profile = com.deskpet.eyes.voice.AudioProfile.from(settings.audioProfile)
             val session = JSONObject().apply {
                 put("modalities", org.json.JSONArray().put("text").put("audio"))
-                put("voice", settings.voice)
+                put("voice", voice)
                 put("instructions", settings.systemPrompt)
-                put("audio", JSONObject().apply {
-                    put("input", JSONObject().put("format", JSONObject().apply {
-                        put("type", "pcm"); put("sample_rate", AudioEngine.SAMPLE_RATE_IN)
-                    }))
-                    put("output", JSONObject().apply {
-                        put("format", JSONObject().apply {
-                            put("type", "pcm"); put("sample_rate", AudioEngine.SAMPLE_RATE_OUT)
-                        })
-                        put("voice", settings.voice)
+                if (family == RealtimeFamily.AUDIO_REALTIME) {
+                    // Qwen-Audio-Realtime 协议：扁平音频格式字段；3.1 支持语言与输出语种配置
+                    put("input_audio_format", "pcm")
+                    put("output_audio_format", "pcm")
+                    if (VoiceModels.supportsLanguage31(settings.model)) {
+                        put("input_audio_transcription", JSONObject().put("language", "zh"))
+                        put("output_audio", JSONObject().put("language", "zh"))
+                    }
+                    put("turn_detection", JSONObject().apply {
+                        if (VoiceModels.supportsSmartTurnV2(settings.model)) {
+                            // 语义轮次检测：过滤“嗯/啊”等无意义声音与旁人插话，减少误触发与费用
+                            put("type", "smart_turn_v2")
+                            put("threshold", profile.vadThreshold)
+                        } else {
+                            put("type", "server_vad")
+                            put("threshold", profile.vadThreshold)
+                            put("silence_duration_ms", 600)
+                        }
                     })
-                })
-                put("input_audio_transcription", JSONObject().put("model", "qwen3-asr-flash-realtime"))
-                put("turn_detection", JSONObject().apply {
-                    put("type", "server_vad")
-                    // 手机外放/手持场景输入电平偏低，baseline 阈值 0.35（不同 AudioProfile 可独立调整），尾部静音 600ms
-                    put("threshold", com.deskpet.eyes.voice.AudioProfile.from(settings.audioProfile).vadThreshold)
-                    put("silence_duration_ms", 600)
-                })
-                // Function Calling：只开放最小表情/动作集合，默认关闭（避免未验证链路与额外延迟）
-                if (settings.toolsEnabled) {
-                    put("tools", toolsPayload())
-                    put("tool_choice", "auto")
+                    // 文档示例未列出 tool_choice，Qwen-Audio 默认自动决定是否调用工具
+                    if (settings.toolsEnabled) {
+                        put("tools", toolsPayload())
+                    }
+                } else {
+                    // Omni-Realtime 协议：嵌套 audio.format
+                    put("audio", JSONObject().apply {
+                        put("input", JSONObject().put("format", JSONObject().apply {
+                            put("type", "pcm"); put("sample_rate", AudioEngine.SAMPLE_RATE_IN)
+                        }))
+                        put("output", JSONObject().apply {
+                            put("format", JSONObject().apply {
+                                put("type", "pcm"); put("sample_rate", AudioEngine.SAMPLE_RATE_OUT)
+                            })
+                            put("voice", voice)
+                        })
+                    })
+                    put("input_audio_transcription", JSONObject().put("model", "qwen3-asr-flash-realtime"))
+                    put("turn_detection", JSONObject().apply {
+                        put("type", "server_vad")
+                        // 手机外放/手持场景输入电平偏低，baseline 阈值 0.35（不同 AudioProfile 可独立调整），尾部静音 600ms
+                        put("threshold", profile.vadThreshold)
+                        put("silence_duration_ms", 600)
+                    })
+                    // Function Calling：只开放最小表情/动作集合，默认关闭（避免未验证链路与额外延迟）
+                    if (settings.toolsEnabled) {
+                        put("tools", toolsPayload())
+                        put("tool_choice", "auto")
+                    }
                 }
             }
+            Log.i(
+                TAG,
+                "SESSION_UPDATE model=${settings.model} family=$family voice=$voice turn=${session.optJSONObject("turn_detection")?.optString("type")} tools=${settings.toolsEnabled}",
+            )
             val payload = JSONObject().put("type", "session.update").put("session", session)
             webSocket.send(payload.toString())
         }

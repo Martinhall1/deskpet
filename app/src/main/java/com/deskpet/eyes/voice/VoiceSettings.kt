@@ -32,8 +32,8 @@ const val DEFAULT_SYSTEM_PROMPT = """你叫小七，是一个住在桌面上的�
 
 不确定的事情直接说明。"""
 
-const val DEFAULT_MODEL = "qwen3.8-omni-flash-realtime"
-const val DEFAULT_VOICE = "Tina"
+const val DEFAULT_MODEL = VoiceModels.DEFAULT_MODEL
+const val DEFAULT_VOICE = VoiceModels.DEFAULT_VOICE
 
 /** 实时语音会话配置。API Key 不入本对象持久化，单独由 [SecureStore] 加密保存。 */
 data class VoiceSettings(
@@ -194,10 +194,32 @@ object SecureStore {
 class VoiceStore(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("deskpet_voice", Context.MODE_PRIVATE)
 
+    private fun loadModel(): String {
+        var m = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        // 一次性迁移：旧版默认单一模型 -> 自动轮换（免费额度模型优先）
+        if (!prefs.getBoolean("model_rotation_migrated", false)) {
+            if (m.isBlank() || m == VoiceModels.LEGACY_DEFAULT_MODEL) m = VoiceModels.AUTO
+            prefs.edit().putBoolean("model_rotation_migrated", true).putString("model", m).apply()
+        }
+        return m
+    }
+
+    /** 为本次会话选定模型：auto 时在免费额度模型间轮换；指定模型则固定使用。 */
+    fun resolveModelForSession(): String {
+        val configured = load().model.trim()
+        if (configured.isNotBlank() && configured != VoiceModels.AUTO) return configured
+        val list = VoiceModels.rotationModels()
+        if (list.isEmpty()) return VoiceModels.PRESETS.first().id
+        val idx = prefs.getInt("model_rotation_index", 0)
+        val picked = list[Math.floorMod(idx, list.size)]
+        prefs.edit().putInt("model_rotation_index", Math.floorMod(idx + 1, list.size)).apply()
+        return picked
+    }
+
     fun load(): VoiceSettings = VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
-        model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL,
+        model = loadModel(),
         region = prefs.getString("region", "beijing") ?: "beijing",
         workspaceId = prefs.getString("workspace", "") ?: "",
         voice = prefs.getString("voice", DEFAULT_VOICE) ?: DEFAULT_VOICE,
@@ -231,7 +253,8 @@ class VoiceStore(private val ctx: Context) {
 
     fun save(s: VoiceSettings) {
         prefs.edit()
-            .putString("model", s.model.trim())
+            .putString("model", s.model.trim().ifBlank { DEFAULT_MODEL })
+            .putBoolean("model_rotation_migrated", true)
             .putString("region", s.region)
             .putString("workspace", s.workspaceId.trim())
             .putString("voice", s.voice.trim())

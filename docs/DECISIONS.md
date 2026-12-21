@@ -48,3 +48,9 @@
 33. **管理端使用独立 X-Admin-Token + 单页静态 admin** | 轻量、无需前端构建链；首次自动生成 data/admin_token.txt(chmod 600)；页面仅用于开发与日常管理，5s 自动刷新；所有 admin API 需 token | 已执行（API pytest；浏览器手工验收 NOT TESTED）
 34. **费用口径：Mock 不计真实用量；估算标记 ESTIMATED/UNKNOWN** | `provider=="mock"` 不写 usage_records；设备上报 `model` 以 `mock` 开头忽略；真实搜索 token 由服务端 usage 记录；真实费用以百炼控制台为准，不编造 | 已执行（usage totals=0）
 35. **测试策略：FakeClock + 3 模拟设备 + Mock 搜索 + WSA 优先** | 服务器自动化覆盖 22 项可测场景；模拟设备 deskpet_01/phone_01/speaker_01；WSA 验证真实 APK 链路；禁止自动安装 vivo；未测项标 NOT TESTED，WSA 冒烟环境失败如实记 FAIL | 已执行（36 passed；WSA e2e PASS；冒烟 FAIL 已定位环境原因）
+
+## 2026-12-21 追加（Realtime 多模型与免费额度）
+
+36. **模型目录 + 自动轮换免费额度模型** | 百炼 Realtime 有多个对话模型，部分带 100 万免费 Token（北京 90 天）。默认 `auto` 在 `qwen-audio-3.1-realtime-flash` 与 `qwen3.8-omni-flash-realtime`（同价、均有免费额度）间每次会话轮换；设置页可固定预设或自定义 ID；费用估算按模型单价 | 已执行（目录/切换/迁移/真实握手 PASS）
+37. **按模型家族自动适配 Realtime 协议** | Omni 家族：嵌套 audio.format、Tina、tool_choice:auto；Qwen-Audio-Realtime 家族：扁平 input/output_audio_format、longanqian_v3.1（3.1）/longanqian（3.0）、3.1 语言配置、smart_turn_v2 语义轮次、省略 tool_choice。切换模型自动纠正不兼容音色 | 已执行（Python 握手 + vivo App 实际连接 session.updated/STATE LISTENING PASS；真实语音一轮 NOT TESTED）
+38. **不接入 qwen-audio-3.1-live / TTS / ASR 专用模型** | `qwen-audio-3.1-live` 使用 WebRTC/Offer SDP 协议，按秒计费，与当前 WebSocket 事件协议不兼容；TTS/ASR 模型不能直接对话，不纳入语音链路 | 记录在调研文档，未实现

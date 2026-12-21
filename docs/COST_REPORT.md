@@ -14,6 +14,20 @@
 | 服务器 `/api/v1/admin/usage` | `calls: 0, total_tokens: 0, estimated_cost_cny: 0.0`（Mock 调用不记真实用量；设备未上报真实模型用量） |
 | 真实费用 | **UNKNOWN**（无付费调用，无账单数据；不编造） |
 
+### 模型单价与免费额度（2026-12-21 核对官方文档）
+
+| 模型 | 价格（元/百万 Token） | 免费额度（北京，90天） | 是否参与自动轮换 |
+|---|---|---|---|
+| qwen-audio-3.1-realtime-flash | 文本入1.5/音频入6/文本出4.5/音频出12 | 100 万 Token | 是 |
+| qwen3.8-omni-flash-realtime | 文本入1.5/音频入6/文本出4.5/音频出12 | 100 万 Token | 是 |
+| qwen-audio-3.1-realtime-plus | 文本入5/音频入40/文本出40/音频出150 | 100 万 Token | 否（用完后很贵） |
+| qwen-audio-3.0-realtime-flash | 文本入1.5/音频入6/文本出4.5/音频出12 | 未标注 | 否 |
+| qwen3.5-omni-flash-realtime | 文本入3.3/音频入27/文本出20/音频出107 | 未标注 | 否 |
+
+- 默认 `auto` 在两项 Flash 模型间轮换，分散消耗各自免费额度；免费额度按模型分别计算，实际剩余以百炼控制台为准（未查询，UNKNOWN）。
+- 2026-12-21 新增真实握手调用：`qwen-audio-3.1-realtime-flash` 会话握手 2 次（Python 1 次 + vivo App 1 次），仅发送系统指令文本、未发送音频；消耗极小、在免费额度内，控制台账单未核对（UNKNOWN）。
+- 详细调研见 `docs/refs/realtime-ai/qwen-realtime-models.md`。
+
 ### 费用记录机制（已实现，待真实调用后生效）
 
 - 服务器 `usage_records`：记录真实搜索 Provider 的 `model/input_tokens/output_tokens/total_tokens/search_count/latency_ms/cost_est_cny/cost_status`；`provider=="mock"` 不写入用量表。

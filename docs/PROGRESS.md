@@ -62,6 +62,25 @@
 - 参数生效：`voice desktop state` 返回 `confirm_ms:400, rejects:0`。
 - NOT TESTED：vivo 真机（未安装，需用户确认）、真实环境噪声下的漏检率与首帧延迟回归（确认窗口理论增加约 320ms 开端延迟，可按需下调到 250ms）。
 
+### P4.0 多模型目录与免费额度自动轮换（2026-12-21 追加）
+
+调研（详见 `docs/refs/realtime-ai/qwen-realtime-models.md`）：百炼 Realtime 对话模型分为两个协议家族：
+- **Qwen-Audio-Realtime**：`qwen-audio-3.1-realtime-flash`（1.5/6/4.5/12 元每百万 Token，北京 100 万免费 Token/90 天，默认音色 `longanqian_v3.1`，支持 smart_turn_v2/工具/搜索）、`qwen-audio-3.1-realtime-plus`（5/40/40/150，100 万免费 Token，用完后贵）、`qwen-audio-3.0-realtime-flash`（6/12，免费额度未标注）。
+- **Qwen3.8/3.5-Omni Realtime**：`qwen3.8-omni-flash-realtime`（1.5/6/4.5/12，北京 100 万免费 Token，默认音色 Tina，已验证可用）、`qwen3.5-omni-flash-realtime`（27/107，较贵）。
+- 另有 TTS/ASR 专用模型（非对话）与 `qwen-audio-3.1-live`（WebRTC/Offer SDP 协议，按秒计费，当前 App 不支持）。
+
+实现：
+- 新增 `VoiceModels.kt` 模型目录（家族/默认音色/单价/免费额度/smart_turn_v2/轮换标记）。
+- 默认模型改为 `auto`：每次新会话在 `qwen-audio-3.1-realtime-flash` 与 `qwen3.8-omni-flash-realtime` 间轮换（两者均有 100 万免费 Token、同价）；设置页可固定任意预设模型或自定义 ID。
+- `QwenOmniProvider` 按模型家族自动生成 `session.update`：Audio 家族用扁平 `input_audio_format/output_audio_format`、`voice=longanqian_v3.1`、3.1 带 `input_audio_transcription{language:zh}`/`output_audio{language:zh}`、`turn_detection=smart_turn_v2`、省略 `tool_choice`；Omni 家族保持原嵌套结构/Tina/`tool_choice:auto`。
+- 自动纠正不兼容音色（Tina ↔ longanqian_v3.1）；费用估算按模型单价；旧默认模型一次性迁移为 `auto`；调试命令 `voice models` / `voice model <auto|id>`。
+
+验证：
+- Python 最小握手（不发音频）：`qwen-audio-3.1-realtime-flash` 返回 `session.updated`（voice=longanqian_v3.1，turn=smart_turn_v2，带 tools）。
+- vivo 真机 App 实际连接：`SESSION_UPDATE model=qwen-audio-3.1-realtime-flash family=AUDIO_REALTIME voice=longanqian_v3.1 turn=smart_turn_v2 tools=false` → `WS_OPEN` → `STATE LISTENING`，无 `SERVER_ERROR`；停止后恢复 `voice model auto`。
+- WSA：`voice models` / `voice model auto` 正常；`voice mock` 回归通过（turns=2）。
+- **NOT TESTED**：真实说话一轮的音质/延迟/工具调用、smart_turn_v2 实际体验、各模型剩余免费额度（需看百炼控制台）、`qwen-audio-3.1-live`。
+
 ### 下一步
 1. 用户在 xubuntu `.env` 填入百炼 Key（或本机）后，发起少量真实付费验证：Qwen Realtime Function Calling 端到端、联网搜索/天气真实来源与耗时/费用。
 2. vivo 真机集中验证（需用户确认安装）：配对/局域网连接、真实语音工具调用（创建闹钟/天气/记忆）、响铃/TTS/语音停止/稍后提醒/触摸停止、锁屏与后台备用闹钟、普通聊天首帧延迟回归。

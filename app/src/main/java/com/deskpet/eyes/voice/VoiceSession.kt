@@ -75,6 +75,8 @@ class VoiceSession(
     }
 
     @Volatile private var settings = VoiceSettings()
+    /** 本次会话实际使用的模型（auto 轮换解析后的结果；用于日志、计费与用量上报） */
+    @Volatile private var activeModel: String = ""
     @Volatile private var provider: RealtimeProvider? = null
     private var providerFactory: (() -> RealtimeProvider)? = null
     @Volatile private var generation = 0
@@ -451,6 +453,41 @@ class VoiceSession(
         return r
     }
 
+    /** 切换/查看 Realtime 模型：auto 在免费额度模型间轮换，指定模型则固定使用。 */
+    fun applyModel(model: String?): String {
+        if (model == null) {
+            val s = VoiceStore(appCtx).load()
+            return org.json.JSONObject()
+                .put("ok", true)
+                .put("configured_model", s.model)
+                .put("active_model", activeModel.ifBlank { s.model })
+                .put("voice", VoiceModels.normalizeVoice(activeModel.ifBlank { s.model }, s.voice))
+                .put("rotation", org.json.JSONArray(VoiceModels.rotationModels()))
+                .put("presets", org.json.JSONArray(VoiceModels.PRESETS.map { p ->
+                    org.json.JSONObject().put("id", p.id).put("family", p.family.name).put("voice", p.defaultVoice)
+                        .put("free_quota_tokens", p.freeQuotaTokens ?: 0).put("rotation", p.rotationEligible)
+                }))
+                .put("detail", VoiceModels.describeAll())
+                .toString()
+        }
+        val s = VoiceStore(appCtx).load()
+        val target = model.trim().ifBlank { VoiceModels.AUTO }
+        if (target != VoiceModels.AUTO && VoiceModels.find(target) == null && !target.contains("realtime")) {
+            return """{"ok":false,"error":"invalid_model","hint":"使用 auto 或具体模型 ID，如 qwen-audio-3.1-realtime-flash"}"""
+        }
+        s.model = target
+        VoiceStore(appCtx).save(s)
+        settings = s
+        onSettingsChanged()
+        Log.i(TAG, "VOICE_MODEL_SET configured=$target")
+        return org.json.JSONObject()
+            .put("ok", true)
+            .put("configured_model", s.model)
+            .put("next_effective", if (s.model == VoiceModels.AUTO) VoiceModels.rotationModels().joinToString(",") else s.model)
+            .put("voice", VoiceModels.normalizeVoice(if (s.model == VoiceModels.AUTO) VoiceModels.rotationModels().first() else s.model, s.voice))
+            .toString()
+    }
+
     fun applyDesktopParams(enabled: Boolean?, threshold: Float?, confirmMs: Int? = null): String {
         val s = VoiceStore(appCtx).load()
         if (enabled != null) s.desktopMode = enabled
@@ -614,6 +651,9 @@ class VoiceSession(
     }
 
     private fun startWith(factory: () -> RealtimeProvider, modelLabel: String, fromWake: Boolean): Boolean {
+        // auto 模式在免费额度模型间轮换；指定模型则固定使用
+        val resolvedModel = if (modelLabel == "mock-provider") modelLabel else VoiceStore(appCtx).resolveModelForSession()
+        activeModel = resolvedModel
         providerFactory = factory
         this.fromWake = fromWake
         closing = false
@@ -652,7 +692,7 @@ class VoiceSession(
         }
 
         conversationId = conversationManager.currentId()
-        sessionId = store.startSession(modelLabel)
+        sessionId = store.startSession(resolvedModel)
         connectStartedAt = SystemClock.elapsedRealtime()
         connectedAt = 0L
         uplinkBytes = 0
@@ -679,7 +719,7 @@ class VoiceSession(
         connect()
         main.removeCallbacks(idleCheck)
         main.postDelayed(idleCheck, 1000)
-        Log.i(TAG, "SESSION_START model=$modelLabel fromWake=$fromWake conv=$conversationId ws=${settings.webSocketUrl().substringBefore("?")}")
+        Log.i(TAG, "SESSION_START model=$resolvedModel configured=${settings.model} fromWake=$fromWake conv=$conversationId ws=${settings.copy(model = resolvedModel).webSocketUrl().substringBefore("?")}")
         return true
     }
 
@@ -728,11 +768,11 @@ class VoiceSession(
         EventBus.emit(EventBus.Types.CONVERSATION_ENDED, JSONObject().put("conversation", endedConversation).put("reason", reason).put("turns", endedTurns))
         if (endedTurns > 0 && endedSession > 0) {
             // 异步本地规则提取 + 摘要 + 服务器用量/记忆同步，不阻塞会话收尾
-            val model = settings.model
+            val model = activeModel.ifBlank { settings.model }
             val tin = tokenIn
             val tout = tokenOut
             val ttotal = tokenTotal
-            val cost = costEstimateCny()
+            val cost = costEstimateCny(model)
             val seen = tokenSeen
             Thread({
                 try {
@@ -777,7 +817,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"audio_profile":"${settings.audioProfile}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"audio_profile":"${settings.audioProfile}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}"}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -857,8 +897,13 @@ class VoiceSession(
             ""
         }
         val toolSuffix = if (settings.toolsEnabled) TOOL_PROMPT_SUFFIX else ""
-        val effective = settings.copy(systemPrompt = settings.systemPrompt + ctxSuffix + toolSuffix)
-        Log.i(TAG, "PROMPT_BUILD chars=${effective.systemPrompt.length} ctx=${ctxSuffix.length} tool=${toolSuffix.length}")
+        // 使用本次解析后的模型与匹配音色（auto 轮换 / 跨家族切换时自动纠正默认音色）
+        val sessionSettings = settings.copy(
+            model = activeModel.ifBlank { settings.model },
+            voice = VoiceModels.normalizeVoice(activeModel.ifBlank { settings.model }, settings.voice),
+        )
+        val effective = sessionSettings.copy(systemPrompt = settings.systemPrompt + ctxSuffix + toolSuffix)
+        Log.i(TAG, "PROMPT_BUILD chars=${effective.systemPrompt.length} ctx=${ctxSuffix.length} tool=${toolSuffix.length} model=${effective.model} voice=${effective.voice}")
 
         val listener = object : RealtimeProvider.Listener {
             private fun alive() = g == generation && !closing
@@ -1170,7 +1215,8 @@ class VoiceSession(
     private fun addUsage(usage: String?) {
         if (usage.isNullOrBlank()) return
         // Mock 会话不计入真实用量与费用统计
-        if (settings.model.startsWith("mock") || provider is MockRealtimeProvider) return
+        val model = activeModel.ifBlank { settings.model }
+        if (model.startsWith("mock") || provider is MockRealtimeProvider) return
         usageJson = usage
         try {
             val o = JSONObject(usage)
@@ -1194,7 +1240,7 @@ class VoiceSession(
                     UsageRecord(
                         sessionId = sessionId.toString(),
                         conversationId = conversationId,
-                        model = if (settings.model.isBlank()) "unknown" else settings.model,
+                        model = if (model.isBlank()) "unknown" else model,
                         inputTokens = tin, outputTokens = tout, totalTokens = ttot,
                         costStatus = "UNKNOWN",
                     )
@@ -1207,7 +1253,7 @@ class VoiceSession(
 
     private fun tokenSummary(): String {
         if (!tokenSeen) return "UNKNOWN"
-        val cost = costEstimateCny()
+        val cost = costEstimateCny(activeModel.ifBlank { settings.model })
         return """{"input":$tokenIn,"output":$tokenOut,"total":$tokenTotal,""" +
             """"in_audio":$tokenInAudio,"in_text":$tokenInText,"out_audio":$tokenOutAudio,"out_text":$tokenOutText,""" +
             """"split":$usageSplitSeen,"cost_est_cny":${"%.6f".format(cost)}}"""
@@ -1215,12 +1261,18 @@ class VoiceSession(
 
     /**
      * 费用估算（人民币，华北2 北京原价，2026-12-17 官方页面）：
-     * 输入音频 ¥6/M、输出音频 ¥12/M、输入文本 ¥1.5/M、输出文本 ¥4.5/M。
-     * 仅为估算，真实账单以百炼控制台为准（可能有免费额度/活动折扣）。
+     * Flash 档：输入音频 ¥6/M、输出音频 ¥12/M、输入文本 ¥1.5/M、输出文本 ¥4.5/M；
+     * Plus/旧版 Omni 档按模型目录单价计算。仅为估算，真实账单以百炼控制台为准（含免费额度/折扣）。
      */
-    private fun costEstimateCny(): Double =
-        tokenInAudio * 6.0 / 1_000_000 + tokenInText * 1.5 / 1_000_000 +
-            tokenOutAudio * 12.0 / 1_000_000 + tokenOutText * 4.5 / 1_000_000
+    private fun costEstimateCny(model: String): Double {
+        val p = VoiceModels.priceFor(model)
+        val inAudio = p?.inputAudioPrice ?: 6.0
+        val inText = p?.inputTextPrice ?: 1.5
+        val outAudio = p?.outputAudioPrice ?: 12.0
+        val outText = p?.outputTextPrice ?: 4.5
+        return tokenInAudio * inAudio / 1_000_000 + tokenInText * inText / 1_000_000 +
+            tokenOutAudio * outAudio / 1_000_000 + tokenOutText * outText / 1_000_000
+    }
 
     fun statsJson(): String {
         val sb = StringBuilder(460)

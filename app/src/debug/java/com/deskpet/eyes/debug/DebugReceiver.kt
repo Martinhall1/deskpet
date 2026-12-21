@@ -334,6 +334,12 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice desktop confirm ") ->
                 voice.applyDesktopParams(null, null, cmd.removePrefix("voice desktop confirm ").trim().toIntOrNull())
 
+            // 模型选择：voice models 列出模型目录/免费额度；voice model auto 或具体模型 ID
+            cmd.trim() == "voice models" -> voice.applyModel(null)
+
+            cmd.startsWith("voice model ") ->
+                voice.applyModel(cmd.removePrefix("voice model ").trim())
+
             cmd == "voice desktop state" || cmd == "voice desktop stats" ->
                 """{"ok":true,"desktop":${voice.desktopStatsJson()},"session":${voice.stateJson()}}"""
 

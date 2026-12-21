@@ -39,6 +39,11 @@ class DesktopListener(private val ctx: Context) {
         private const val WARMUP_MS = 300L
         /** 交接缓冲上限：覆盖云端握手（约 1~2s）期间用户继续说话的内容。 */
         private const val HANDOFF_MS = 3000
+        /** 软件增益：与 AudioEngine 的 baseline 配置一致，把真机被系统压低的小电平拉回可检测范围。 */
+        private const val AGC_TARGET = 6000f
+        private const val AGC_MAX = 12f
+        private const val AGC_UP = 0.5f
+        private const val AGC_DOWN = 0.15f
     }
 
     /** 触发门限（占满量程比例，0.02~0.6；越大越抗噪越不灵敏）。 */
@@ -66,12 +71,18 @@ class DesktopListener(private val ctx: Context) {
     @Volatile private var lastError = ""
         private set
 
+    @Volatile private var rawPeakNow = 0
+        private set
+    @Volatile private var gainNow = 1f
+        private set
+
     private var record: AudioRecord? = null
     private var thread: Thread? = null
     private val ring = ArrayDeque<ByteArray>()
     private val liveState = DetState()
     private var startedAt = 0L
     private var cooldownUntil = 0L
+    private var agcGain = 1f
 
     /** 判决状态（噪声底 + 连续超限帧数）：实时监听与离线检测各持一份，互不干扰。 */
     private class DetState {
@@ -144,6 +155,8 @@ class DesktopListener(private val ctx: Context) {
             }
             Log.i(TAG, "DESKTOP_MIC_START threshold=${threshold} preroll_ms=${prerollMs}")
             val buf = ByteArray(FRAME_BYTES)
+            var framesSinceLog = 0
+            var outPeakSinceLog = 0
             while (running) {
                 val n = try {
                     rec.read(buf, 0, FRAME_BYTES)
@@ -152,6 +165,14 @@ class DesktopListener(private val ctx: Context) {
                 }
                 if (n <= 0) continue
                 val frame = buf.copyOf(n)
+                // 真机 VOICE_RECOGNITION 输入被系统大幅压低（实测说话峰值仅 ~500），
+                // 与 AudioEngine 一样做软件增益，把语音拉回门限可判定的电平；安静时增益保持 1 不放大噪声
+                val rawPeak = peakOf(frame, n)
+                rawPeakNow = rawPeak
+                val want = if (rawPeak in 150..6000) (AGC_TARGET / rawPeak).coerceIn(1f, AGC_MAX) else 1f
+                agcGain += (want - agcGain) * (if (want > agcGain) AGC_UP else AGC_DOWN)
+                gainNow = agcGain
+                if (agcGain > 1.05f) applyGain(frame, n, agcGain)
                 if (holdMode) {
                     // 连接期间继续缓冲（最多 3s），就绪后一次性补发，避免用户在「连接中」说的话丢失
                     pushRing(frame, HANDOFF_MS)
@@ -163,6 +184,16 @@ class DesktopListener(private val ctx: Context) {
                 lastPeak = peak
                 if (peak > peakMax) peakMax = peak
                 frames++
+                framesSinceLog++
+                if (peak > outPeakSinceLog) outPeakSinceLog = peak
+                if (framesSinceLog >= 1000 / FRAME_MS) {
+                    Log.i(
+                        TAG,
+                        "DESKTOP_MIC_PEAK raw=$rawPeak gain=${"%.1f".format(agcGain)} out=$outPeakSinceLog noise=${noiseFloor.toInt()}",
+                    )
+                    framesSinceLog = 0
+                    outPeakSinceLog = 0
+                }
                 val now = SystemClock.elapsedRealtime()
                 if (now < cooldownUntil) continue
                 if (!evaluate(peak, rms)) continue                // 开口：先冷却，避免同一句话重复触发；上游通常随即 stop() 接管麦克风
@@ -175,7 +206,7 @@ class DesktopListener(private val ctx: Context) {
                 lastTriggerAt = now
                 Log.i(
                     TAG,
-                    "DESKTOP_SPEECH_ON peak=$peak noise=${noiseFloor.toInt()} preroll_ms=${pre.size / 32} latency_ms=$latency",
+                    "DESKTOP_SPEECH_ON peak=$peak raw=${rawPeakNow} gain=${"%.1f".format(agcGain)} noise=${noiseFloor.toInt()} preroll_ms=${pre.size / 32} latency_ms=$latency",
                 )
                 try {
                     onSpeech.onSpeech(pre, peak, latency)
@@ -277,6 +308,9 @@ class DesktopListener(private val ctx: Context) {
         lastLatencyMs = -1
         lastTriggerAt = 0
         noiseFloor = 0.0
+        rawPeakNow = 0
+        gainNow = 1f
+        agcGain = 1f
         liveState.noise = 0.0
         liveState.speechRun = 0
         ring.clear()
@@ -292,6 +326,8 @@ class DesktopListener(private val ctx: Context) {
             .put("triggers", triggers)
             .put("peak_now", lastPeak)
             .put("peak_max", peakMax)
+            .put("raw_peak", rawPeakNow)
+            .put("gain", gainNow)
             .put("noise", noiseFloor.toInt())
             .put("threshold_now", maxOf(threshold * 32767f, (noiseFloor * NOISE_RATIO).toFloat()).toInt())
             .put("last_latency_ms", lastLatencyMs)
@@ -311,10 +347,16 @@ class DesktopListener(private val ctx: Context) {
         var lastPeakLocal = 0
         var hitCount = 0
         var firstTriggerFrame = -1L
+        var agc = 1f
         var off = 0
         while (off < pcm.size) {
             val n = minOf(FRAME_BYTES, pcm.size - off)
             val frame = pcm.copyOfRange(off, off + n)
+            // 与实时监听同一套软件增益，保证离线判定结果与真机行为一致
+            val rawPeak = peakOf(frame, n)
+            val want = if (rawPeak in 150..6000) (AGC_TARGET / rawPeak).coerceIn(1f, AGC_MAX) else 1f
+            agc += (want - agc) * (if (want > agc) AGC_UP else AGC_DOWN)
+            if (agc > 1.05f) applyGain(frame, n, agc)
             val peak = peakOf(frame, n)
             val rms = rmsOf(frame, n)
             lastPeakLocal = peak
@@ -342,6 +384,17 @@ class DesktopListener(private val ctx: Context) {
             .put("noise", st.noise.toInt())
             .put("threshold", threshold)
             .toString()
+    }
+
+    private fun applyGain(b: ByteArray, len: Int, gain: Float) {
+        var i = 0
+        while (i + 1 < len) {
+            val s = ((b[i].toInt() and 0xFF) or (b[i + 1].toInt() shl 8)).toShort().toInt()
+            val v = (s * gain).toInt().coerceIn(-32768, 32767)
+            b[i] = (v and 0xFF).toByte()
+            b[i + 1] = ((v shr 8) and 0xFF).toByte()
+            i += 2
+        }
     }
 
     private fun peakOf(b: ByteArray, len: Int): Int {

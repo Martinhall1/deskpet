@@ -1,10 +1,23 @@
 # 项目进度
 
-更新时间：2026-12-20（Phase 4.0：DESKTOP 无唤醒词模式已实现，WSA 逻辑/状态机 PASS，真机真人验证待做）
+更新时间：2026-12-21（Phase 4.0：DESKTOP 无唤醒词模式 WSA + vivo 真机首轮实测 PASS）
 
 ## 当前阶段：Phase 4.0 无唤醒词持续对话（DESKTOP 模式）
 
-### 本轮已完成（WSA 实测）
+### 真机首轮实测（vivo 10AD141NKB0011G，2026-12-21 08:36，真实云端）
+
+| 项目 | 结果 | 证据（logcat） |
+|---|---|---|
+| 真机拾音电平问题定位 | PASS | 原始峰值仅 510/32767（VOICE_RECOGNITION 被系统压低），门限 3276 永不命中 → 为 DesktopListener 增加与 AudioEngine 一致的软件增益（目标 6000、上限 12×、上升 0.5/下降 0.15） |
+| 开口检测 | PASS | 说话帧 raw=261→gain=11.8→out=4095；`DESKTOP_SPEECH_ON peak=3741 raw=313 gain=12.0 noise=842 preroll_ms=800 latency_ms=80` |
+| 开口→会话就绪 | PASS | 55.148 触发 → 55.481 WS_OPEN → 55.627 SESSION_READY（0.46s）→ 55.751 `PREBUFFER bytes=40960 ms=1280`（800 预录 + 480 交接）→ 55.912 LISTENING |
+| 首轮识别与回复 | PASS | 56.260 SRV_SPEECH_START → 56.686 STOP → 56.895 ASR len=7 → 57.282 首帧音频；`TURN_LAT first_audio_ms=596`、`TURN_DONE turn_ms=664` |
+| 连续对话（无需再唤醒） | PASS | 57.348 FOLLOW_UP → 59.780 再次 SRV_SPEECH_START 自动进入第二轮，`TURN_LAT first_audio_ms=624`，turns=2 |
+| 静默自动结束 + 恢复监听 | PASS | 08:37:32 `SESSION_STOP reason=follow_up_timeout turns=2` → `SUMMARY_SAVED` → `STATE LOCAL_LISTENING` → `DESKTOP_LISTENING` + `DESKTOP_MIC_START`；之后 23.8s 监听 0 误触发（raw 峰值 6~31） |
+| 端到端体验延迟 | 约 2.1s（触发→首帧音频，含用户句长约 0.5s + 握手 0.46s + 服务端 VAD/ASR/首包）；句末→首帧 596ms | 达到「热会话 ~1s / 冷会话 ~2s」目标范围 |
+| 2m/3m 远场、键盘/音乐误触发、连续多轮稳定性 | NOT TESTED | 待用户后续实测 |
+
+### WSA 验证（已完成）
 
 | 任务 | 状态 | 证据 |
 |---|---|---|
@@ -16,10 +29,10 @@
 | 隐私模式优先级 | PASS | `wake privacy on` → `state=PRIVACY`、`desktop_listening=false`；`off` → 恢复 `LOCAL_LISTENING` + 监听 |
 | 常驻监听无假触发（WSA 虚拟麦克风近静音） | PASS | 8.1s / 405 帧、peak=8、triggers=0 |
 | 设置页开关 + VAD 门限 + 底部状态文案 | PASS（静态） | SettingsActivity 新增「无唤醒词模式」开关与门限输入；IDLE/LOCAL_LISTENING 文案改为「直接说话就行，我在听」 |
-| 真机麦克风灵敏度与误触发标定、首轮真实云端延迟 | NOT TESTED | 需 vivo 真机（WSA 无真实拾音） |
+| 真机麦克风灵敏度与误触发标定、首轮真实云端延迟 | PASS（首轮） | 见上方「真机首轮实测」；远场/噪声场景待补测 |
 
 ### 本轮新增/修改代码
-- 新增 `voice/DesktopListener.kt`：本地 VAD（VOICE_RECOGNITION 音源、峰值+RMS 双门限、噪声底自适应、800ms 环形预录、交接缓冲 3s、离线 `detectOffline` 独立判决状态）
+- 新增 `voice/DesktopListener.kt`：本地 VAD（VOICE_RECOGNITION 音源、峰值+RMS 双门限、噪声底自适应、软件增益 AGC_TARGET=6000/AGC_MAX=12、800ms 环形预录、交接缓冲 3s、离线 `detectOffline` 独立判决状态、stats 暴露 raw_peak/gain）
 - `voice/VoiceSession.kt`：DESKTOP 监听生命周期（start/stop/退避重试）、开口接管会话、`pendingPreroll` + 交接缓冲首包补发、会话结束自动恢复监听、隐私/后台/设置变更联动、`desktopModeActive/statsJson/detectFile/applyParams/debugTrigger`
 - `voice/VoiceSettings.kt`：`desktopMode / desktopVadThreshold / desktopPrerollMs` 持久化
 - `SettingsActivity`：无唤醒词开关 + 开口门限；`MainActivity`：桌面模式状态文案
@@ -27,15 +40,16 @@
 - 默认值：门限 0.10（≈3276 峰值）、预录 800ms、确认 4 帧（本地检测延迟 ≈80ms）
 
 ### 已知限制
-1. 真机拾音灵敏度、误触发率、真实云端首轮延迟（目标热会话 ~1s / 冷会话 ~2s）尚未真机验证。
-2. 会话建立期间改为「继续采集 + 交接缓冲」，就绪后一次性补发（上限 2s）；若握手异常慢仍可能截断最早的部分。
-3. 云端会话未做「热连接池」，每次开口都重新握手，冷启动延迟偏高，属 P4.1 优化项。
-4. DESKTOP 模式与唤醒词模式互斥（麦克风独占），开启无唤醒词模式时 KWS 暂停；摄像头可保持关闭。
+1. 远场（2m/3m）灵敏度、键盘/音乐误触发率、连续多轮稳定性尚未实测。
+2. 真机原始电平很低（说话峰值 ~300，噪声 ~10），依赖软件增益 12×；若噪声环境 raw>150 会被放大，噪声底自适应会抬高门限，需实测确认不误触发。
+3. 会话建立期间改为「继续采集 + 交接缓冲」，就绪后一次性补发（上限 2s）；若握手异常慢仍可能截断最早的部分。
+4. 云端会话未做「热连接池」，每次开口都重新握手（本次实测 0.46s），属 P4.1 优化项。
+5. DESKTOP 模式与唤醒词模式互斥（麦克风独占），开启无唤醒词模式时 KWS 暂停；摄像头可保持关闭。
 
 ### 下一步
-1. vivo 真机部署后做真人验证：近距离/2m 各 5 次开口唤醒成功率、误触发（键盘/音乐）、首轮延迟、静默自动恢复。
-2. 按实测结果调 `desktop_vad_threshold`（命令 `voice desktop vad 0.08` 等）。
-3. 进入 P4.1：打断延迟与热会话（连接预热/复用）。
+1. 用户实测确认：是否听清回复、2m 左右说话是否命中、键盘/音乐是否误触发；按结果调 `voice desktop vad <0.06~0.2>`。
+2. 进入 P4.1：打断延迟与热会话（连接预热/复用）。
+3. 顺手修「关闭长期记忆后历史注入仍生效」的 bug（P4.2 前）。
 
 ## 历史阶段：Phase 3.10 真机问题修复、参数标定及长期稳定性优化（自动化完成，真人集中清单待执行）
 

@@ -71,6 +71,13 @@
 - 离线分支：`6748249d-...` 创建时 `targets_online:[]`、`warning:"target_offline"`；触发时 delivery `offline`、attempts=0；设备重连后投递成功并 ack（`status=acked, attempts=1`）。
 - 离线恢复/自动重连：`SERVER_WS_FAIL Socket closed` → `SERVER_WS_CLOSED` → 1s 内 `SERVER_WS_OPEN` + `ALARM_PREPLAN_SYNC active=0` + `SERVER_TOOLS count=12`。
 
+## 5.1 联调发现并修复的问题
+
+| 问题 | 证据 | 修复 | 回归 |
+|---|---|---|---|
+| `PATCH /api/v1/devices/me` 上报 `capabilities` 时 500：`sqlite3.OperationalError: no such column: capabilities` | 本地服务器日志（WSA `ServerClient.patchMeAsync` 连接后触发） | `devices.update_self` 将 `capabilities` 映射到实际列 `capabilities_json`；其余字段按原名更新 | 在 `test_ws_devices.py` 增加回归断言（capabilities/app_version/reminder_volume）；全套 pytest 仍为 36 项全通过 |
+| Debug 同步网络命令在广播主线程抛 `NetworkOnMainThreadException` | WSA `server pair` 首次返回 `server_unreachable / NetworkOnMainThreadException` | `ServerClient` 增加 `offMain` 包装（主线程调用同步网络方法时转工作线程等待） | WSA 配对/工具/任务命令全部 PASS |
+
 ## 6. 未测试项（NOT TESTED）与限制
 
 1. **vivo 真机全部项**：未安装 APK（规则禁止自动装 vivo）；触摸停止、语音控制、TTS 播报、锁屏/后台备用闹钟、OriginOS 省电、真实局域网延迟、真实云端 Function Calling、P4.0 真机回归均 NOT TESTED。

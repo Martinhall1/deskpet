@@ -110,6 +110,16 @@ def test_ws_heartbeat_capabilities_and_reconnect(paired_env):
     r = env.patch("/api/v1/devices/me", {"room": "主卧", "default_city": "北京"}, device="deskpet_01")
     assert r.status_code == 200 and r.json()["device"]["room"] == "主卧"
     assert r.json()["device"]["default_city"] == "北京"
+    # 回归：Android ServerClient.patchMeAsync 会上报 capabilities/app_version/reminder_volume
+    r = env.patch(
+        "/api/v1/devices/me",
+        {"capabilities": {"speaker": True, "local_backup": True}, "app_version": "p4-1.0", "reminder_volume": 60},
+        device="deskpet_01",
+    )
+    assert r.status_code == 200
+    upd = r.json()["device"]
+    assert upd["capabilities"]["local_backup"] is True and upd["capabilities"]["speaker"] is True
+    assert upd["app_version"] == "p4-1.0" and upd["reminder_volume"] == 60
 
     ws.send_json({"type": "ping", "data": {}})
     pong = ws.expect("pong")

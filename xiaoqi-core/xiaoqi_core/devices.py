@@ -152,14 +152,17 @@ class DeviceService:
                 if not isinstance(v, dict):
                     continue
                 v = json.dumps(v, ensure_ascii=False)
+                col = "capabilities_json"
             elif k == "reminder_volume":
                 try:
                     v = max(0, min(100, int(v)))
                 except Exception:
                     continue
+                col = k
             else:
                 v = str(v)[:128]
-            sets.append(f"{k}=?")
+                col = k
+            sets.append(f"{col}=?")
             params.append(v)
         if sets:
             sets.append("updated_at=?")

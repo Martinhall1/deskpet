@@ -436,8 +436,10 @@ class WakeWordEngine(private val ctx: Context) {
         }
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
+            // 真机实测：VOICE_COMMUNICATION 在 vivo 上几乎全零（7 小时 26 万帧 raw_peak_avg=0），
+            // 与 DesktopListener 保持一致改用 VOICE_RECOGNITION，否则 KWS 永远收不到声音。
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -497,9 +499,10 @@ class WakeWordEngine(private val ctx: Context) {
                 val a = abs(buf[i].toInt())
                 if (a > peak) peak = a
             }
-            // 与聊天采集一致的软件增益，避免远场音量过低导致模型无响应
-            val want = if (peak in 80..6000) (9000f / peak).coerceIn(1f, 24f) else 1f
-            gain += (want - gain) * 0.25f
+            // 与聊天采集一致的软件增益，避免远场音量过低导致模型无响应；起音快、回落慢
+            val want = if (peak in 60..6000) (9000f / peak).coerceIn(1f, 40f) else 1f
+            val alpha = if (want > gain) 0.6f else 0.2f
+            gain += (want - gain) * alpha
             val g = if (gain > 1.05f) gain else 1f
             var clipped = 0
             val floats = FloatArray(n) { i ->

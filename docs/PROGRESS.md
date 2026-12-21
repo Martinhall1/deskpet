@@ -109,6 +109,19 @@
 - 验证（vivo，lastUpdateTime=2026-12-22 00:19）：`DESKTOP_NAME_LISTENING keywords=d uǒ d uǒ @朵朵/d uǒ d uǒ d uǒ d uǒ @朵朵朵朵/n ǐ h ǎo d uǒ d uǒ @你好朵朵` → `WAKE_READY`；`voice state` 为 `LOCAL_LISTENING`、门控开启；`deskpet_voice.xml` 的 `prompt` 已变为“你叫朵朵…”。
 - NOT TESTED：真人叫“朵朵/你好朵朵”的唤醒率与误唤醒率（需真机实测）。
 
+### 修复：改名后叫“朵朵”无反应（2026-12-22）
+
+现象：用户多次叫“朵朵几点了”“你好朵朵”均无回应。证据：`wake test stats` 显示 KWS 运行 26194s / 261947 帧，`raw_peak_avg=0`、`raw_peak_max=8645`、99% 以上帧 peak<120，`hits=0`——KWS 的 AudioRecord 几乎收不到任何声音。
+
+根因：`WakeWordEngine` 仍使用 `MediaRecorder.AudioSource.VOICE_COMMUNICATION`，vivo 上该音源被系统压成全零；而 `DesktopListener` 早已改为 `VOICE_RECOGNITION` 并注明“VOICE_COMMUNICATION 在真机被大幅压低”。
+
+修复：`WakeWordEngine.loop()` 改用 `VOICE_RECOGNITION`；软件增益范围对齐 DesktopListener（peak 60..6000 映射到 9000、上限 24→40、起音系数 0.6/回落 0.2）。
+
+验证（vivo，安装后 07:42）：
+- 修复后 `wake test stats`：`raw_peak_avg=34~58`、`raw_peak_max=242~568`、`gain_avg=11~19`、`kws_infer avg=11.69ms`，不再全零。
+- 实测命中：`WAKE_DETECTED keyword=你好朵朵 raw_peak=7 gain=16.97` → `SESSION_START model=qwen-audio-3.1-realtime-flash` → `WS_OPEN` → `SESSION_UPDATE` → 3 轮会话后 `follow_up_timeout` 正常回到 `LOCAL_LISTENING`。
+- NOT TESTED：真人说“朵朵，几点了”整句的端到端响应、远场/电视环境下的误唤醒率；需用户实测反馈。
+
 ### 本地判断算力实测与安装自动化（2026-12-21 追加）
 
 - vivo 本地 KWS 持续监听实测（`wake test stats`，运行 1534s / 15338 帧）：推理 avg=12.98ms、p95=45ms、max=79ms（每 100ms 一帧），约占单核 13%；模型资源共约 4.9MB（encoder 4.67MB + decoder 177KB + joiner 64KB int8），App 进程总 PSS 约 275MB（含 UI/摄像头，非 KWS 单独占用）。CPU 占用低，适合手机端常驻；功耗/发热未单独测量（NOT TESTED）。

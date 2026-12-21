@@ -101,6 +101,12 @@
 - 语义结束判定（`voice endphrase`，零费用）：`结束对话`→true、`你给我闭嘴`→true、`好了，先这样吧`→true、`小七几点了`→false、`帮我查一下天气`→false。
 - NOT TESTED：真人隔房间叫“小七”的唤醒率/误唤醒率、电视播放时的实际拦截率、12 轮/120s 上限的真实断流体验、“闭嘴”后模型是否仍先回一句（当前为回答后再断开）。需真人实测，不用日志替代。
 
+### 本地判断算力实测与安装自动化（2026-12-21 追加）
+
+- vivo 本地 KWS 持续监听实测（`wake test stats`，运行 1534s / 15338 帧）：推理 avg=12.98ms、p95=45ms、max=79ms（每 100ms 一帧），约占单核 13%；模型资源共约 4.9MB（encoder 4.67MB + decoder 177KB + joiner 64KB int8），App 进程总 PSS 约 275MB（含 UI/摄像头，非 KWS 单独占用）。CPU 占用低，适合手机端常驻；功耗/发热未单独测量（NOT TESTED）。
+- 结论：VAD + 称呼词门控继续放手机本地；fnOS 只承担已有规划中的记忆/任务/服务器，不用于实时音频门控（否则需手机 24h 推流 PCM，增加网络/延迟/隐私风险）。若以后要做更重的语义判断，可在 fnOS 跑小 ASR/LLM，但仅对本地 VAD 切出的短片段按需送 LAN，不常驻推流。
+- `tools/deploy.py` 增加 vivo 安装弹窗自动确认：安装时轮询 `PackageInterceptActivity`，用 uiautomator 找“继续安装/仍然安装/安装”按钮并 adb tap，无需人工点击。实测 `python tools/deploy.py -s 10AD141NKB0011G` 输出“已自动点击 vivo 安装确认「继续安装」(540,2246) / PASS（自动确认弹窗 1 次）”，安装后重启动桌宠状态 `LOCAL_LISTENING`、称呼词监听正常。
+
 ---
 
 ## 历史阶段：Phase 4.0 无唤醒词持续对话（DESKTOP 模式）

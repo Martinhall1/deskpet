@@ -54,3 +54,8 @@
 36. **模型目录 + 自动轮换免费额度模型** | 百炼 Realtime 有多个对话模型，部分带 100 万免费 Token（北京 90 天）。默认 `auto` 在 `qwen-audio-3.1-realtime-flash` 与 `qwen3.8-omni-flash-realtime`（同价、均有免费额度）间每次会话轮换；设置页可固定预设或自定义 ID；费用估算按模型单价 | 已执行（目录/切换/迁移/真实握手 PASS）
 37. **按模型家族自动适配 Realtime 协议** | Omni 家族：嵌套 audio.format、Tina、tool_choice:auto；Qwen-Audio-Realtime 家族：扁平 input/output_audio_format、longanqian_v3.1（3.1）/longanqian（3.0）、3.1 语言配置、smart_turn_v2 语义轮次、省略 tool_choice。切换模型自动纠正不兼容音色 | 已执行（Python 握手 + vivo App 实际连接 session.updated/STATE LISTENING PASS；真实语音一轮 NOT TESTED）
 38. **不接入 qwen-audio-3.1-live / TTS / ASR 专用模型** | `qwen-audio-3.1-live` 使用 WebRTC/Offer SDP 协议，按秒计费，与当前 WebSocket 事件协议不兼容；TTS/ASR 模型不能直接对话，不纳入语音链路 | 记录在调研文档，未实现
+
+## 2026-12-21 追加（本地门控与部署）
+
+39. **称呼词门控放在手机本地，不放 fnOS** | 手机实测 KWS 约 13ms/100ms 帧（约单核 13%，模型 4.9MB），常驻成本低；若放 fnOS 需手机持续推流 PCM 到 LAN，增加断网/延迟/隐私风险。fnOS 保留给记忆/任务/服务器；未来语义级判断仅在 fnOS 按需处理本地 VAD 切出的短片段 | 已执行（vivo 实测 + 状态验证）
+40. **vivo 安装自动确认弹窗** | OriginOS 对非商店 APK 弹 `PackageInterceptActivity`，deploy.py 安装时轮询界面并用 uiautomator 找“继续安装/仍然安装/安装”按钮自动 tap，禁止依赖人工点击 | 已执行（实测自动确认 1 次安装 PASS）

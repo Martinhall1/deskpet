@@ -94,6 +94,8 @@ data class VoiceSettings(
     var desktopVadThreshold: Float = 0.10f,
     /** DESKTOP 模式开口前预录时长（毫秒），用于首句不丢字 */
     var desktopPrerollMs: Int = 800,
+    /** DESKTOP 模式本地二次确认时长（毫秒）：人声累计达到该值才上云，短促噪声不上传不计费 */
+    var desktopConfirmMs: Int = 400,
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -224,6 +226,7 @@ class VoiceStore(private val ctx: Context) {
         desktopMode = prefs.getBoolean("desktop_mode", false),
         desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.10f),
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
+        desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 400),
     )
 
     fun save(s: VoiceSettings) {
@@ -257,6 +260,7 @@ class VoiceStore(private val ctx: Context) {
             .putBoolean("desktop_mode", s.desktopMode)
             .putFloat("desktop_vad_threshold", s.desktopVadThreshold.coerceIn(0.02f, 0.6f))
             .putInt("desktop_preroll_ms", s.desktopPrerollMs.coerceIn(200, 3000))
+            .putInt("desktop_confirm_ms", s.desktopConfirmMs.coerceIn(0, 2000))
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())
     }

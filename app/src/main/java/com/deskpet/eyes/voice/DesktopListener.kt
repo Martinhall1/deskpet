@@ -35,6 +35,8 @@ class DesktopListener(private val ctx: Context) {
         const val FRAME_MS = 20
         private const val FRAME_BYTES = SAMPLE_RATE * 2 * FRAME_MS / 1000 // 640
         private const val ONSET_FRAMES = 4 // 80ms 确认，兼顾灵敏与抗噪
+        /** 确认窗口内允许的静音间隔：超过即判定为短促噪声并放弃上云。 */
+        private const val ABORT_SILENCE_MS = 240
         private const val NOISE_RATIO = 3.0
         private const val WARMUP_MS = 300L
         /** 交接缓冲上限：覆盖云端握手（约 1~2s）期间用户继续说话的内容。 */
@@ -50,6 +52,8 @@ class DesktopListener(private val ctx: Context) {
     @Volatile var threshold: Float = 0.10f
     /** 开口前预录时长（毫秒）。 */
     @Volatile var prerollMs: Int = 800
+    /** 本地二次确认时长（毫秒）：累计人声帧达到该值才上云，短促噪声不计费。0 表示不确认。 */
+    @Volatile var confirmVoicedMs: Int = 400
 
     @Volatile private var running = false
     /** 交接模式：已判定开口、正在连接云端，继续采集但不重复判定，音频留给就绪后补发。 */
@@ -63,6 +67,9 @@ class DesktopListener(private val ctx: Context) {
     @Volatile private var frames = 0L
         private set
     @Volatile private var triggers = 0
+        private set
+    /** 被本地二次确认拦下的短促噪声次数（不上云、不计费）。 */
+    @Volatile private var rejects = 0
         private set
     @Volatile private var lastLatencyMs = -1
         private set
@@ -83,6 +90,11 @@ class DesktopListener(private val ctx: Context) {
     private var startedAt = 0L
     private var cooldownUntil = 0L
     private var agcGain = 1f
+    // 二次确认状态：开口后要求人声再持续一段时间，避免关门/咳嗽/键盘把整轮会话送上云
+    private var pendingVoicedMs = 0
+    private var pendingSilentMs = 0
+    private var pendingPeak = 0
+    private var pendingSinceAt = 0L
 
     /** 判决状态（噪声底 + 连续超限帧数）：实时监听与离线检测各持一份，互不干扰。 */
     private class DetState {
@@ -178,7 +190,9 @@ class DesktopListener(private val ctx: Context) {
                     pushRing(frame, HANDOFF_MS)
                     continue
                 }
-                pushRing(frame, prerollMs)
+                val now = SystemClock.elapsedRealtime()
+                // 环形缓冲同时覆盖「开口前预录」与「二次确认窗口」，确认通过后首句仍然完整
+                pushRing(frame, prerollMs + confirmVoicedMs.coerceIn(0, 2000) + 200)
                 val peak = peakOf(frame, n)
                 val rms = rmsOf(frame, n)
                 lastPeak = peak
@@ -194,22 +208,50 @@ class DesktopListener(private val ctx: Context) {
                     framesSinceLog = 0
                     outPeakSinceLog = 0
                 }
-                val now = SystemClock.elapsedRealtime()
                 if (now < cooldownUntil) continue
-                if (!evaluate(peak, rms)) continue                // 开口：先冷却，避免同一句话重复触发；上游通常随即 stop() 接管麦克风
+                // 两段式本地判决：先确认「有人开口」，再确认「人声持续够久」；任一不通过都不上云、不计费
+                val speech = isSpeechFrame(liveState, peak, rms)
+                noiseFloor = liveState.noise
+                if (speech) {
+                    if (pendingVoicedMs == 0) {
+                        pendingPeak = peak
+                        pendingSinceAt = now
+                    }
+                    pendingVoicedMs += FRAME_MS
+                    pendingSilentMs = 0
+                } else {
+                    liveState.speechRun = 0
+                    if (pendingVoicedMs > 0) {
+                        pendingSilentMs += FRAME_MS
+                        if (pendingSilentMs >= ABORT_SILENCE_MS) {
+                            // 关门、咳嗽、键盘等短促噪声：本地丢弃，不建立会话
+                            rejects++
+                            Log.i(TAG, "DESKTOP_SPEECH_REJECT voiced_ms=$pendingVoicedMs reason=silence")
+                            pendingVoicedMs = 0
+                            pendingSilentMs = 0
+                            ring.clear()
+                            continue
+                        }
+                    }
+                }
+                if (pendingVoicedMs <= 0) continue
+                val need = confirmVoicedMs.coerceIn(0, 2000)
+                if (pendingVoicedMs < need) continue
                 cooldownUntil = now + 600
                 triggers++
+                val latency = (now - pendingSinceAt).toInt().coerceAtLeast(FRAME_MS)
                 val pre = drainRing()
-                // 估算延迟：确认帧数 × 帧长（不含系统采集缓冲）
-                val latency = ONSET_FRAMES * FRAME_MS
+                val trigPeak = pendingPeak
+                pendingVoicedMs = 0
+                pendingSilentMs = 0
                 lastLatencyMs = latency
                 lastTriggerAt = now
                 Log.i(
                     TAG,
-                    "DESKTOP_SPEECH_ON peak=$peak raw=${rawPeakNow} gain=${"%.1f".format(agcGain)} noise=${noiseFloor.toInt()} preroll_ms=${pre.size / 32} latency_ms=$latency",
+                    "DESKTOP_SPEECH_ON peak=$trigPeak raw=${rawPeakNow} gain=${"%.1f".format(agcGain)} noise=${noiseFloor.toInt()} preroll_ms=${pre.size / 32} latency_ms=$latency confirm_ms=$need",
                 )
                 try {
-                    onSpeech.onSpeech(pre, peak, latency)
+                    onSpeech.onSpeech(pre, trigPeak, latency)
                 } catch (e: Exception) {
                     Log.w(TAG, "DESKTOP_CALLBACK_FAIL ${e.javaClass.simpleName}")
                 }
@@ -279,6 +321,20 @@ class DesktopListener(private val ctx: Context) {
         return hit
     }
 
+    /** 单帧是否人声（只更新噪声底，不做连续帧计数）；实时链路用它做二次确认。 */
+    private fun isSpeechFrame(st: DetState, peak: Int, rms: Double): Boolean {
+        if (st.noise <= 0.0) st.noise = maxOf(peak.toDouble(), 60.0)
+        val absPeakThr = (threshold.coerceIn(0.02f, 0.6f) * 32767f).toDouble()
+        val peakThr = maxOf(absPeakThr, st.noise * NOISE_RATIO)
+        val speech = peak > peakThr && rms > absPeakThr * 0.22
+        if (!speech) {
+            st.noise = if (peak > st.noise) st.noise * 0.98 + peak * 0.02
+            else st.noise * 0.90 + peak * 0.10
+            if (st.noise < 40.0) st.noise = 40.0
+        }
+        return speech
+    }
+
     private fun evaluateWith(st: DetState, peak: Int, rms: Double): Boolean {
         if (st.noise <= 0.0) st.noise = maxOf(peak.toDouble(), 60.0)
         val absPeakThr = (threshold.coerceIn(0.02f, 0.6f) * 32767f).toDouble()
@@ -303,6 +359,9 @@ class DesktopListener(private val ctx: Context) {
     fun resetStats() {
         frames = 0
         triggers = 0
+        rejects = 0
+        pendingVoicedMs = 0
+        pendingSilentMs = 0
         peakMax = 0
         lastPeak = 0
         lastLatencyMs = -1
@@ -321,6 +380,8 @@ class DesktopListener(private val ctx: Context) {
             .put("running", running)
             .put("threshold", threshold)
             .put("preroll_ms", prerollMs)
+            .put("confirm_ms", confirmVoicedMs)
+            .put("rejects", rejects)
             .put("frames", frames)
             .put("frames_ms", frames * FRAME_MS)
             .put("triggers", triggers)
@@ -372,6 +433,49 @@ class DesktopListener(private val ctx: Context) {
         val onsetMs = if (firstMs < 0) -1L else (firstMs - ONSET_FRAMES * FRAME_MS).coerceAtLeast(0)
         // 首句可补发的预录长度：环形缓冲最多存 prerollMs，且不超过开口位置
         val expectPreroll = if (firstMs < 0) 0L else minOf(firstMs, prerollMs.coerceIn(200, 3000).toLong())
+        // 二次确认模拟：与实时链路同一套参数与状态机，验证短促噪声会在本地被拦下（不上云、不计费）
+        val need = confirmVoicedMs.coerceIn(0, 2000)
+        val st2 = DetState()
+        var agc2 = 1f
+        var pendingVoiced = 0
+        var pendingSilent = 0
+        var confirmed = 0
+        var rejected = 0
+        var firstConfirmMs = -1L
+        var cooldownAt = 0L
+        var off2 = 0
+        while (off2 < pcm.size) {
+            val n = minOf(FRAME_BYTES, pcm.size - off2)
+            val frame = pcm.copyOfRange(off2, off2 + n)
+            val rawPeak2 = peakOf(frame, n)
+            val want2 = if (rawPeak2 in 150..6000) (AGC_TARGET / rawPeak2).coerceIn(1f, AGC_MAX) else 1f
+            agc2 += (want2 - agc2) * (if (want2 > agc2) AGC_UP else AGC_DOWN)
+            if (agc2 > 1.05f) applyGain(frame, n, agc2)
+            val peak2 = peakOf(frame, n)
+            val rms2 = rmsOf(frame, n)
+            val tMs = off2 / 32L
+            if (tMs >= cooldownAt) {
+                if (isSpeechFrame(st2, peak2, rms2)) {
+                    pendingVoiced += FRAME_MS
+                    pendingSilent = 0
+                } else if (pendingVoiced > 0) {
+                    pendingSilent += FRAME_MS
+                    if (pendingSilent >= ABORT_SILENCE_MS) {
+                        rejected++
+                        pendingVoiced = 0
+                        pendingSilent = 0
+                    }
+                }
+                if (pendingVoiced > 0 && pendingVoiced >= need) {
+                    confirmed++
+                    if (firstConfirmMs < 0) firstConfirmMs = tMs - pendingVoiced
+                    pendingVoiced = 0
+                    pendingSilent = 0
+                    cooldownAt = tMs + 600
+                }
+            }
+            off2 += n
+        }
         return JSONObject()
             .put("ok", true)
             .put("input_ms", pcm.size / 32)
@@ -383,6 +487,10 @@ class DesktopListener(private val ctx: Context) {
             .put("peak", peakMaxLocal)
             .put("noise", st.noise.toInt())
             .put("threshold", threshold)
+            .put("confirm_ms", need)
+            .put("confirmed", confirmed)
+            .put("rejected", rejected)
+            .put("confirm_first_ms", firstConfirmMs)
             .toString()
     }
 

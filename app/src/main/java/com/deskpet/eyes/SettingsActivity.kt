@@ -46,6 +46,7 @@ class SettingsActivity : Activity() {
     private lateinit var wakeCheck: CheckBox
     private lateinit var desktopCheck: CheckBox
     private lateinit var desktopVadField: EditText
+    private lateinit var desktopConfirmField: EditText
     private lateinit var privacyCheck: CheckBox
     private lateinit var memoryCheck: CheckBox
     private lateinit var cameraCheck: CheckBox
@@ -129,6 +130,13 @@ class SettingsActivity : Activity() {
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
         )
         root.addView(desktopVadField)
+
+        desktopConfirmField = field(
+            "本地二次确认时长毫秒（默认 400；人声累计够久才上云，短促噪声不产生费用）",
+            s.desktopConfirmMs.toString(),
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        root.addView(desktopConfirmField)
 
         root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
         wakeCheck = CheckBox(this).apply {
@@ -380,6 +388,7 @@ class SettingsActivity : Activity() {
             desktopMode = desktopCheck.isChecked,
             desktopVadThreshold = desktopVadField.text.toString().toFloatOrNull() ?: 0.10f,
             desktopPrerollMs = current.desktopPrerollMs,
+            desktopConfirmMs = desktopConfirmField.text.toString().toIntOrNull() ?: current.desktopConfirmMs,
         )
         store.save(settings)
         com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()

@@ -45,6 +45,23 @@
 - ESCALATION/PRIMARY_PHONE/CONDITION/EVENT/AUTOMATION 仅预留，未完整实现。
 - 真实天气/新闻来源与费用未验证；当前搜索结果均标记 `provider:"mock"` 且不计用量。
 
+### P4.0 成本守卫：本地二次确认（2026-12-21 追加）
+
+背景：vivo 桌宠在 DESKTOP 免唤醒模式下，环境噪声（关门/咳嗽/键盘）也会触发整轮云会话。本地统计今日 19 次会话、约 ¥0.714，
+其中多数为 `follow_up_timeout` 的 1 轮误触发；每轮都会重发完整系统提示词（约 1k 输入 token），是主要浪费点。
+
+改动（不重构音频链路，仅在本地 VAD 后加一道确认）：
+- `DesktopListener`：两段式判决——开口（80ms）后要求累计人声达到 `confirmVoicedMs`（默认 400ms）才回调上云；
+  确认窗口内静音超过 240ms（短促噪声）直接本地丢弃并计入 `rejects`；环形缓冲同步扩展到覆盖确认窗口，首句仍不丢字。
+- `VoiceSettings.desktopConfirmMs`（默认 400，0~2000 可调）+ 设置页字段 + 调试命令 `voice desktop confirm <ms>`；统计输出 `confirm_ms/rejects`。
+- `detectOffline` 增加同一套确认状态机，便于无麦克风环境验证（WSA）。
+
+验证（WSA emulator-5558，离线样本喂入，零费用）：
+- `ask1.wav`（真实语音）：`confirmed=2, confirm_first_ms=100` → 正常上云。
+- `blip80ms.wav`（80ms 短促噪声）：`confirmed=0, rejected=1` → 本地拦下，不建立会话、不计费。
+- 参数生效：`voice desktop state` 返回 `confirm_ms:400, rejects:0`。
+- NOT TESTED：vivo 真机（未安装，需用户确认）、真实环境噪声下的漏检率与首帧延迟回归（确认窗口理论增加约 320ms 开端延迟，可按需下调到 250ms）。
+
 ### 下一步
 1. 用户在 xubuntu `.env` 填入百炼 Key（或本机）后，发起少量真实付费验证：Qwen Realtime Function Calling 端到端、联网搜索/天气真实来源与耗时/费用。
 2. vivo 真机集中验证（需用户确认安装）：配对/局域网连接、真实语音工具调用（创建闹钟/天气/记忆）、响铃/TTS/语音停止/稍后提醒/触摸停止、锁屏与后台备用闹钟、普通聊天首帧延迟回归。

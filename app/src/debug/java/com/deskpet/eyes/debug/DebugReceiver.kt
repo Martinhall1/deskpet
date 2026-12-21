@@ -330,6 +330,10 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice desktop vad ") ->
                 voice.applyDesktopParams(null, cmd.removePrefix("voice desktop vad ").trim().toFloatOrNull())
 
+            // 本地二次确认时长：累计人声达到该毫秒数才上云，短促噪声直接丢弃（省钱关键参数）
+            cmd.startsWith("voice desktop confirm ") ->
+                voice.applyDesktopParams(null, null, cmd.removePrefix("voice desktop confirm ").trim().toIntOrNull())
+
             cmd == "voice desktop state" || cmd == "voice desktop stats" ->
                 """{"ok":true,"desktop":${voice.desktopStatsJson()},"session":${voice.stateJson()}}"""
 

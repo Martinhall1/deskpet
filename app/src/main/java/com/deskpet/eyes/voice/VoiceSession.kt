@@ -350,6 +350,7 @@ class VoiceSession(
         }
         desktop.threshold = settings.desktopVadThreshold
         desktop.prerollMs = settings.desktopPrerollMs
+        desktop.confirmVoicedMs = settings.desktopConfirmMs
         val ok = desktop.start { preroll, peak, latency ->
             main.post { handleDesktopSpeech(preroll, peak, latency, useMock = false) }
         }
@@ -357,7 +358,7 @@ class VoiceSession(
             desktopListening = true
             desktopMicRetry = 0
             setState(State.LOCAL_LISTENING)
-            Log.i(TAG, "DESKTOP_LISTENING threshold=${settings.desktopVadThreshold} preroll_ms=${settings.desktopPrerollMs}")
+            Log.i(TAG, "DESKTOP_LISTENING threshold=${settings.desktopVadThreshold} preroll_ms=${settings.desktopPrerollMs} confirm_ms=${settings.desktopConfirmMs}")
         } else {
             scheduleDesktopRetry("start_failed")
         }
@@ -450,14 +451,15 @@ class VoiceSession(
         return r
     }
 
-    fun applyDesktopParams(enabled: Boolean?, threshold: Float?): String {
+    fun applyDesktopParams(enabled: Boolean?, threshold: Float?, confirmMs: Int? = null): String {
         val s = VoiceStore(appCtx).load()
         if (enabled != null) s.desktopMode = enabled
         if (threshold != null) s.desktopVadThreshold = threshold.coerceIn(0.02f, 0.6f)
+        if (confirmMs != null) s.desktopConfirmMs = confirmMs.coerceIn(0, 2000)
         VoiceStore(appCtx).save(s)
         settings = s
         onSettingsChanged()
-        return """{"ok":true,"desktop_mode":${s.desktopMode},"vad_threshold":${s.desktopVadThreshold},"session":${stateJson()}}"""
+        return """{"ok":true,"desktop_mode":${s.desktopMode},"vad_threshold":${s.desktopVadThreshold},"confirm_ms":${s.desktopConfirmMs},"session":${stateJson()}}"""
     }
 
     // ---------------- 集中式唤醒测试模式（不建立云端会话、不产生费用） ----------------

@@ -137,7 +137,7 @@ class DeskPetDb private constructor(ctx: Context) :
         db.execSQL(
             """CREATE TABLE IF NOT EXISTS assistant_profiles(
                 id TEXT PRIMARY KEY,
-                name TEXT NOT NULL DEFAULT '小七',
+                name TEXT NOT NULL DEFAULT '朵朵',
                 persona TEXT NOT NULL DEFAULT '',
                 style_json TEXT NOT NULL DEFAULT '{}',
                 created_at INTEGER NOT NULL,

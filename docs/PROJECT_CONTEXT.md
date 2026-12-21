@@ -4,11 +4,11 @@
 
 ## 目标
 
-DeskPet（小七家庭智能助手）：Android 桌宠是第一个终端，核心业务逐步迁移到独立服务器 `xiaoqi-core`。服务器负责用户/设备管理、统一任务与定时调度、消息广播、联网信息查询、长期记忆、工具调用与自动化，可脱离桌宠独立运行；未来接入小爱音箱、主力手机 App、NAS、电脑、Home Assistant 等。终端负责音频采集/播放、本地 VAD/唤醒、动态表情、视觉感知、交互与执行服务器下发任务/本地容灾。
+DeskPet（朵朵家庭智能助手）：Android 桌宠是第一个终端，核心业务逐步迁移到独立服务器 `xiaoqi-core`。服务器负责用户/设备管理、统一任务与定时调度、消息广播、联网信息查询、长期记忆、工具调用与自动化，可脱离桌宠独立运行；未来接入小爱音箱、主力手机 App、NAS、电脑、Home Assistant 等。终端负责音频采集/播放、本地 VAD/唤醒、动态表情、视觉感知、交互与执行服务器下发任务/本地容灾。
 
 ## 当前阶段
 
-**Phase 4.1～4.5：小七家庭助手核心服务器 + Android 桌宠接入 + Web 管理页 + 自动化测试（已交付）**。
+**Phase 4.1～4.5：朵朵家庭助手核心服务器 + Android 桌宠接入 + Web 管理页 + 自动化测试（已交付）**。
 - 服务器工程：`xiaoqi-core/`（FastAPI + SQLite WAL + WebSocket + 轻量调度 + 12 工具 + 搜索/记忆 Provider + admin 页面）
 - Android 接入：配对/WS 自动重连/工具转发/闹钟响铃/本地备用计划/贪睡/任务管理/设置页/调试命令
 - 文档：PROGRESS / ARCHITECTURE / API_CONTRACT / DEVICE_PROTOCOL / TASK_SYSTEM / DEPLOYMENT / TEST_REPORT_PHASE4 / PERFORMANCE_REPORT / COST_REPORT / KNOWN_ISSUES / DECISIONS

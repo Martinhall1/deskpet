@@ -38,7 +38,7 @@ class TaskActivity : Activity() {
             setBackgroundColor(bg)
         }
         root.addView(TextView(this).apply {
-            text = "小七 · 任务管理"
+            text = "朵朵 · 任务管理"
             setTextColor(accent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             setPadding(0, 0, 0, dp(10))

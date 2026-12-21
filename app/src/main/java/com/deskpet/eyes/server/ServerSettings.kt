@@ -8,7 +8,7 @@ data class ServerSettings(
     var serverUrl: String = "",
     var deviceToken: String = "",
     var deviceId: String = "",
-    var deviceName: String = "桌宠小七",
+    var deviceName: String = "桌宠朵朵",
     var room: String = "书房",
     var defaultCity: String = "",
     /** current | all | primary */
@@ -27,7 +27,7 @@ class ServerStore(private val ctx: Context) {
         serverUrl = prefs.getString("server_url", "") ?: "",
         deviceToken = SecureStore.get(ctx, TOKEN_ALIAS),
         deviceId = prefs.getString("device_id", "") ?: "",
-        deviceName = prefs.getString("device_name", "桌宠小七") ?: "桌宠小七",
+        deviceName = prefs.getString("device_name", "桌宠朵朵") ?: "桌宠朵朵",
         room = prefs.getString("room", "书房") ?: "书房",
         defaultCity = prefs.getString("default_city", "") ?: "",
         defaultReminderDevice = prefs.getString("default_reminder_device", "current") ?: "current",
@@ -40,7 +40,7 @@ class ServerStore(private val ctx: Context) {
         prefs.edit()
             .putString("server_url", normalizeBaseUrl(s.serverUrl))
             .putString("device_id", s.deviceId.trim())
-            .putString("device_name", s.deviceName.trim().ifBlank { "桌宠小七" })
+            .putString("device_name", s.deviceName.trim().ifBlank { "桌宠朵朵" })
             .putString("room", s.room.trim())
             .putString("default_city", s.defaultCity.trim())
             .putString("default_reminder_device", s.defaultReminderDevice)

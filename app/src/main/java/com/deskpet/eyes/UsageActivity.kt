@@ -29,7 +29,7 @@ class UsageActivity : Activity() {
             setPadding(dp(20), dp(14), dp(20), dp(14))
         }
         root.addView(TextView(this).apply {
-            text = "小七 · 使用统计"
+            text = "朵朵 · 使用统计"
             textSize = 18f
             setTextColor(0xFFBEE9FF.toInt())
             setPadding(0, 0, 0, dp(10))

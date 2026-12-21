@@ -334,7 +334,7 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice desktop confirm ") ->
                 voice.applyDesktopParams(null, null, cmd.removePrefix("voice desktop confirm ").trim().toIntOrNull())
 
-            // 本地称呼词门控：默认开，只有本地 KWS 听到“小七/小溪”才上云，过滤电视/视频声音
+            // 本地称呼词门控：默认开，只有本地 KWS 听到“朵朵”才上云，过滤电视/视频声音
             cmd == "voice desktop name on" || cmd == "voice desktop name off" ->
                 voice.applyDesktopParams(null, null, null, cmd.endsWith(" on"))
 

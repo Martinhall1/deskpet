@@ -57,7 +57,7 @@ class ContextBuilder(ctx: Context) {
         if (history.isNotEmpty()) {
             sb.append("最近对话记录：\n")
             for (m in history) {
-                sb.append(if (m.role == "user") "用户：" else "小七：")
+                sb.append(if (m.role == "user") "用户：" else "朵朵：")
                 sb.append(m.text.replace('\n', ' ').take(100)).append('\n')
             }
         }

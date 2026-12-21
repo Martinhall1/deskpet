@@ -101,6 +101,14 @@
 - 语义结束判定（`voice endphrase`，零费用）：`结束对话`→true、`你给我闭嘴`→true、`好了，先这样吧`→true、`小七几点了`→false、`帮我查一下天气`→false。
 - NOT TESTED：真人隔房间叫“小七”的唤醒率/误唤醒率、电视播放时的实际拦截率、12 轮/120s 上限的真实断流体验、“闭嘴”后模型是否仍先回一句（当前为回答后再断开）。需真人实测，不用日志替代。
 
+### 改名：小七 → 朵朵（2026-12-22）
+
+- 唤醒/称呼词改为 `朵朵`（`d uǒ d uǒ`）、`朵朵朵朵`、`你好朵朵`；已核对现用 KWS 词表包含 `d`/`uǒ`，无需重训模型。
+- 默认人格提示词、界面文案（主界面状态、设置/任务/统计/记忆页标题）、上下文拼接前缀、设备默认名、Mock 会话文本统一替换。
+- 已保存的人设提示词做一次性迁移（`VoiceStore.migrateAssistantName`，含“小七”即替换为“朵朵”）。
+- 验证（vivo，lastUpdateTime=2026-12-22 00:19）：`DESKTOP_NAME_LISTENING keywords=d uǒ d uǒ @朵朵/d uǒ d uǒ d uǒ d uǒ @朵朵朵朵/n ǐ h ǎo d uǒ d uǒ @你好朵朵` → `WAKE_READY`；`voice state` 为 `LOCAL_LISTENING`、门控开启；`deskpet_voice.xml` 的 `prompt` 已变为“你叫朵朵…”。
+- NOT TESTED：真人叫“朵朵/你好朵朵”的唤醒率与误唤醒率（需真机实测）。
+
 ### 本地判断算力实测与安装自动化（2026-12-21 追加）
 
 - vivo 本地 KWS 持续监听实测（`wake test stats`，运行 1534s / 15338 帧）：推理 avg=12.98ms、p95=45ms、max=79ms（每 100ms 一帧），约占单核 13%；模型资源共约 4.9MB（encoder 4.67MB + decoder 177KB + joiner 64KB int8），App 进程总 PSS 约 275MB（含 UI/摄像头，非 KWS 单独占用）。CPU 占用低，适合手机端常驻；功耗/发热未单独测量（NOT TESTED）。

@@ -80,7 +80,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(20), dp(20), dp(20), dp(28))
             setBackgroundColor(bg)
         }
-        root.addView(title("小七 · 语音设置"))
+        root.addView(title("朵朵 · 语音设置"))
         root.addView(hint("API Key 只加密保存在本机，不会上传到任何服务器。"))
 
         keyField = field("API Key（留空表示不修改已保存的 Key）", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
@@ -150,7 +150,7 @@ class SettingsActivity : Activity() {
         followUpField = field("回答结束后连续交流窗口秒数（期间无需重新唤醒）", s.followUpSec.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(followUpField)
 
-        root.addView(hint("P4.0 桌面模式：本地先判断有没有人说话；默认再用本地称呼词确认（听到“小七/小溪”才上云），电视/视频声音不应答、不计费"))
+        root.addView(hint("P4.0 桌面模式：本地先判断有没有人说话；默认再用本地称呼词确认（听到“朵朵”才上云），电视/视频声音不应答、不计费"))
         desktopCheck = CheckBox(this).apply {
             text = "桌面模式（免点击，安静后自动恢复本地监听）"
             isChecked = s.desktopMode
@@ -159,7 +159,7 @@ class SettingsActivity : Activity() {
         root.addView(desktopCheck)
 
         desktopNameCheck = CheckBox(this).apply {
-            text = "本地称呼词确认（推荐开启：叫“小七/小溪”才应答；关闭则任意人声都触发云端会话）"
+            text = "本地称呼词确认（推荐开启：叫“朵朵”才应答；关闭则任意人声都触发云端会话）"
             isChecked = s.desktopRequireName
             setTextColor(fg)
         }
@@ -195,7 +195,7 @@ class SettingsActivity : Activity() {
 
         root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
         wakeCheck = CheckBox(this).apply {
-            text = "开启离线语音唤醒（「小七小七」/「你好小七」）"
+            text = "开启离线语音唤醒（「朵朵朵朵」/「你好朵朵」）"
             isChecked = s.wakeEnabled
             setTextColor(fg)
         }
@@ -364,7 +364,7 @@ class SettingsActivity : Activity() {
     private fun pairServer() {
         val url = serverUrlField.text.toString().trim()
         val code = pairingCodeField.text.toString().trim()
-        val name = deviceNameField.text.toString().trim().ifBlank { "桌宠小七" }
+        val name = deviceNameField.text.toString().trim().ifBlank { "桌宠朵朵" }
         val room = roomField.text.toString().trim()
         if (url.isBlank() || code.isBlank()) {
             Toast.makeText(this, "请填写服务器地址和配对码", Toast.LENGTH_SHORT).show()
@@ -458,7 +458,7 @@ class SettingsActivity : Activity() {
         val oldServer = com.deskpet.eyes.server.ServerStore(this).load()
         val newServer = oldServer.copy(
             serverUrl = com.deskpet.eyes.server.ServerStore.normalizeBaseUrl(serverUrlField.text.toString()),
-            deviceName = deviceNameField.text.toString().trim().ifBlank { "桌宠小七" },
+            deviceName = deviceNameField.text.toString().trim().ifBlank { "桌宠朵朵" },
             room = roomField.text.toString().trim(),
             defaultCity = defaultCityField.text.toString().trim(),
             defaultReminderDevice = when (reminderDeviceSpinner.selectedItemPosition) {

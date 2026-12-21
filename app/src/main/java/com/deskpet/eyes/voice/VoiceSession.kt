@@ -351,7 +351,7 @@ class VoiceSession(
     }
 
     /**
-     * DESKTOP + 本地称呼词门控：sherpa-onnx KWS 在本地识别“小七/小七小七/你好小七/小溪”，
+     * DESKTOP + 本地称呼词门控：sherpa-onnx KWS 在本地识别“朵朵/朵朵朵朵/你好朵朵”，
      * 只有听到称呼才建立云端会话；电视/视频/旁人说话不命中、不上云、不产生费用。
      */
     private fun startDesktopNameListening() {
@@ -687,7 +687,7 @@ class VoiceSession(
     }
 
     /** Debug：模拟一次唤醒（不经过麦克风），用于自动化验证唤醒→会话→连续交流→待机全流程。 */
-    fun debugWakeMock(keyword: String = "小七小七"): Boolean {
+    fun debugWakeMock(keyword: String = "朵朵朵朵"): Boolean {
         if (state != State.LOCAL_LISTENING && state != State.IDLE) return false
         wake.beginHandoff()
         handleWake(keyword, useMock = true)

@@ -675,14 +675,14 @@ class WakeWordEngine(private val ctx: Context) {
         private const val MAX_INFER_SAMPLES = 3000
 
         const val DEFAULT_KEYWORDS_PINYIN =
-            "x iǎo q ī x iǎo q ī @小七小七/n ǐ h ǎo x iǎo q ī @你好小七"
+            "d uǒ d uǒ @朵朵朵朵/n ǐ h ǎo d uǒ d uǒ @你好朵朵"
 
         /**
-         * DESKTOP 本地称呼词门控：单字称呼“小七/小溪”也命中，覆盖自然说法“小七，几点了”。
+         * DESKTOP 本地称呼词门控：两字称呼“朵朵”也命中，覆盖自然说法“朵朵，几点了”。
          * 只在本地 KWS 推理，不命中不上云、不计费；用于过滤电视/视频/旁人对话。
          */
         const val DESKTOP_KEYWORDS_PINYIN =
-            "x iǎo q ī @小七/x iǎo q ī x iǎo q ī @小七小七/n ǐ h ǎo x iǎo q ī @你好小七/x iǎo x ī @小溪"
+            "d uǒ d uǒ @朵朵/d uǒ d uǒ d uǒ d uǒ @朵朵朵朵/n ǐ h ǎo d uǒ d uǒ @你好朵朵"
 
         /** 可用于自动化验证的模型内置测试词（与 sherpa 模型 test_wavs 对应）。 */
         const val TEST_KEYWORDS_PINYIN =

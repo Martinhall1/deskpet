@@ -36,10 +36,10 @@ class MockRealtimeProvider : RealtimeProvider {
                     l.onSpeechStarted()
                     Thread.sleep(900)
                     if (!running) return@Thread
-                    l.onUserTranscript("小七，测试第${round + 1}轮", false)
+                    l.onUserTranscript("朵朵，测试第${round + 1}轮", false)
                     Thread.sleep(150)
                     l.onSpeechStopped()
-                    l.onUserTranscript("小七，测试第${round + 1}轮", true)
+                    l.onUserTranscript("朵朵，测试第${round + 1}轮", true)
                     Thread.sleep(320)
                     if (!running) return@Thread
                     l.onResponseStarted()

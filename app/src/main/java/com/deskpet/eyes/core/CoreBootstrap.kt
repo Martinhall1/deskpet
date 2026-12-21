@@ -44,7 +44,7 @@ object CoreBootstrap {
             )
             db.execSQL(
                 "INSERT OR IGNORE INTO assistant_profiles(id,name,persona,style_json,created_at,updated_at,version,schema_version) VALUES (?,?,?,?,?,?,1,2)",
-                arrayOf(DEFAULT_ASSISTANT_ID, "小七", "", "{}", now, now),
+                arrayOf(DEFAULT_ASSISTANT_ID, "朵朵", "", "{}", now, now),
             )
             val device = DeviceIdentity.ensureRegistered(appCtx)
             ConversationManager(appCtx).currentId()

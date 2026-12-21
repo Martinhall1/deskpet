@@ -163,7 +163,7 @@ class PowerModeManager(
         if (present) {
             if (sleeping) wakeFromSleep("presence")
             if (drowsy) clearDrowsy()
-            setMode(Mode.COMPANION, "小七在看着你")
+            setMode(Mode.COMPANION, "朵朵在看着你")
             return
         }
         if (!s.powerEnabled) {
@@ -184,7 +184,7 @@ class PowerModeManager(
                 engine.playPoseAction(PetPose.YAWN, 1400)
                 Log.i(TAG, "POWER_DROWSY after_ms=$idleMs")
             }
-            setMode(Mode.IDLE, "小七有点困了…")
+            setMode(Mode.IDLE, "朵朵有点困了…")
             return
         }
         if (sleeping) wakeFromSleep("idle_reset")
@@ -202,7 +202,7 @@ class PowerModeManager(
         sleeping = true
         drowsy = false
         Log.i(TAG, "POWER_SLEEP enter")
-        setMode(Mode.SLEEP, "小七睡着了，叫我或碰一下就能醒来")
+        setMode(Mode.SLEEP, "朵朵睡着了，叫我或碰一下就能醒来")
         if (voice.isActive) voice.stop("auto_sleep")
         engine.sleep()
         if (!blackout) {

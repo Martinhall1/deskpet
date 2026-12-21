@@ -48,7 +48,7 @@ class MemoryActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setBackgroundColor(bg)
         }
-        root.addView(title("小七 · 记忆与历史"))
+        root.addView(title("朵朵 · 记忆与历史"))
         root.addView(row(
             button("新建对话") { startNewConversation() },
             button("导出 JSON") { exportJson() },
@@ -151,7 +151,7 @@ class MemoryActivity : Activity() {
         val msgs = repos.messages.recent(30)
         if (msgs.isEmpty()) content.addView(item("暂无聊天记录", null))
         for (m in msgs) {
-            content.addView(item("${if (m.role == "user") "我" else "小七"}  ${fmt.format(Date(m.createdAt))}\n${m.text.take(200)}", null))
+            content.addView(item("${if (m.role == "user") "我" else "朵朵"}  ${fmt.format(Date(m.createdAt))}\n${m.text.take(200)}", null))
         }
 
         section("聊天历史（最近 10 场会话）")

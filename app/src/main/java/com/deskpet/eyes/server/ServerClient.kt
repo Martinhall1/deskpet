@@ -402,7 +402,7 @@ class ServerClient private constructor(appCtx: Context) {
         val oldUrl = settings.serverUrl
         val payload = JSONObject()
             .put("pairing_code", code.trim().uppercase())
-            .put("name", name.trim().ifBlank { "桌宠小七" })
+            .put("name", name.trim().ifBlank { "桌宠朵朵" })
             .put("role", "desktop_pet")
             .put("room", room.trim())
             .put("capabilities", deviceCapabilities())
@@ -431,7 +431,7 @@ class ServerClient private constructor(appCtx: Context) {
                     serverUrl = normalized,
                     deviceToken = token,
                     deviceId = deviceId,
-                    deviceName = name.trim().ifBlank { "桌宠小七" },
+                    deviceName = name.trim().ifBlank { "桌宠朵朵" },
                     room = room.trim(),
                 )
                 store.save(saved)

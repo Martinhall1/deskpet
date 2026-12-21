@@ -6,7 +6,8 @@
 
 - 引擎：sherpa-onnx v2.0.4 KeywordSpotter（JNI），完全本地推理，无需网络、无费用。
 - 模型：`sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01` int8（encoder/decoder/joiner + tokens）。
-- 默认唤醒词：`小七小七`（`x iǎo q ī x iǎo q ī`）、`你好小七`（`n ǐ h ǎo x iǎo q ī`），定义于 `assets/kws/keywords.txt` 与 `WakeWordEngine.DEFAULT_KEYWORDS_PINYIN`。
+- 默认唤醒词：`朵朵朵朵`（`d uǒ d uǒ d uǒ d uǒ`）、`你好朵朵`（`n ǐ h ǎo d uǒ d uǒ`），定义于 `assets/kws/keywords.txt` 与 `WakeWordEngine.DEFAULT_KEYWORDS_PINYIN`。
+- DESKTOP 称呼词门控：`朵朵`（`d uǒ d uǒ`）、`朵朵朵朵`、`你好朵朵`，定义于 `WakeWordEngine.DESKTOP_KEYWORDS_PINYIN`；只有命中称呼才建立云端会话。
 - 采集：16kHz 单声道 PCM16，100ms 一帧，`VOICE_COMMUNICATION` 音源 + 与聊天一致的软件增益（上限 8x，适配远场小音量）。
 - 阈值/得分：默认 `keywordsThreshold=0.25`、`keywordsScore=1.5`，可在设置页调整。
 

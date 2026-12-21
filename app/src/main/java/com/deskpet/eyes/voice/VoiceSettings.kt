@@ -11,8 +11,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** 小七的默认人格提示词（用户指定，勿随意改动）。 */
-const val DEFAULT_SYSTEM_PROMPT = """你叫小七，是一个住在桌面上的小机器人。
+/** 朵朵的默认人格提示词（用户指定，勿随意改动）。 */
+const val DEFAULT_SYSTEM_PROMPT = """你叫朵朵，是一个住在桌面上的小机器人。
 
 你正在通过语音和用户交流。
 
@@ -96,7 +96,7 @@ data class VoiceSettings(
     var desktopPrerollMs: Int = 800,
     /** DESKTOP 模式本地二次确认时长（毫秒）：人声累计达到该值才上云，短促噪声不上传不计费 */
     var desktopConfirmMs: Int = 300,
-    /** DESKTOP 模式本地称呼词确认（默认开）：本地 KWS 听到“小七/小溪”等称呼才上云，电视/视频声音不触发 */
+    /** DESKTOP 模式本地称呼词确认（默认开）：本地 KWS 听到“朵朵”等称呼才上云，电视/视频声音不触发 */
     var desktopRequireName: Boolean = true,
     /** 单次会话最多对话轮数（0=不限）：避免电视/环境声把连续对话无限续下去 */
     var maxTurnsPerSession: Int = 12,
@@ -234,8 +234,16 @@ class VoiceStore(private val ctx: Context) {
             .apply()
     }
 
+    /** 改名迁移：已保存的人设提示词里还叫“小七”的，替换成新名字“朵朵”。 */
+    private fun migrateAssistantName() {
+        val p = prefs.getString("prompt", null) ?: return
+        if (!p.contains("小七")) return
+        prefs.edit().putString("prompt", p.replace("小七", "朵朵")).apply()
+    }
+
     fun load(): VoiceSettings {
         migrateDesktopTuning()
+        migrateAssistantName()
         return VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },

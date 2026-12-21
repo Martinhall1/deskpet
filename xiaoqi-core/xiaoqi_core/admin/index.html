@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小七核心服务 · 管理</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121a22; --line:#22303c; --fg:#dcecf3; --muted:#7e96a3; --accent:#63d3e8; --ok:#5ad69a; --warn:#f0c36b; --err:#f27a7a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 18px; border-bottom:1px solid var(--line); background:#0e151c; position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; color:var(--accent); font-weight:600; }
+  .pill { padding:2px 8px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:12px; }
+  .pill.ok { color:var(--ok); border-color:#244a3a; }
+  main { padding:16px 18px 60px; max-width:1500px; margin:0 auto; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--accent); font-weight:600; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .card { background:#0e151c; border:1px solid var(--line); border-radius:6px; padding:10px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:20px; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th,td { text-align:left; padding:6px 8px; border-bottom:1px solid #1b2732; vertical-align:top; }
+  th { color:var(--muted); font-weight:500; white-space:nowrap; }
+  tr:hover td { background:#0f1820; }
+  .muted { color:var(--muted); }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
+  button { background:#1b2a35; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:5px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  button.danger:hover { border-color:var(--err); color:var(--err); }
+  input,select { background:#0e151c; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:5px 8px; }
+  input:focus,select:focus { outline:none; border-color:var(--accent); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
+  .scroll { max-height:320px; overflow:auto; border:1px solid #1b2732; border-radius:6px; }
+  .login { max-width:420px; margin:80px auto; }
+  .hidden { display:none !important; }
+  code { color:#9fd8e6; }
+  .tag { font-size:11px; padding:1px 6px; border-radius:4px; background:#17232e; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>小七核心服务 · 管理</h1>
+  <span id="serverInfo" class="pill">未连接</span>
+  <span class="pill" id="providerInfo"></span>
+  <span style="flex:1"></span>
+  <label class="muted"><input type="checkbox" id="autoRefresh" checked> 自动刷新 5s</label>
+  <button onclick="loadOverview()">刷新</button>
+  <button onclick="logout()">退出</button>
+</header>
+<main>
+  <section id="loginBox" class="login">
+    <h2>访问认证</h2>
+    <p class="muted">输入服务器 <code>data/admin_token.txt</code> 中的管理令牌（或环境变量 XIAOQI_ADMIN_TOKEN）。</p>
+    <div class="row">
+      <input id="tokenInput" type="password" placeholder="Admin Token" style="flex:1">
+      <button onclick="login()">登录</button>
+    </div>
+    <div id="loginMsg" class="err"></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <h2>服务器状态</h2>
+      <div class="cards" id="cards"></div>
+      <div class="row" style="margin-top:10px">
+        <span id="schedulerInfo" class="muted"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>设备与配对</h2>
+      <div class="row">
+        <button onclick="newPairCode()">生成配对码（10 分钟有效）</button>
+        <span id="pairResult" class="ok"></span>
+      </div>
+      <div class="scroll"><table id="devicesTable"></table></div>
+    </section>
+
+    <div class="grid2">
+      <section>
+        <h2>新建任务</h2>
+        <div class="row">
+          <input id="tTitle" placeholder="标题（如 起床）" style="flex:1">
+          <select id="tType"><option>REMINDER</option><option>ALARM</option><option>TIMER</option><option>RECURRING</option></select>
+        </div>
+        <div class="row">
+          <input id="tTime" placeholder="ISO 时间 2026-12-22T07:00:00+08:00" style="flex:1">
+          <input id="tMinutes" placeholder="或 N 分钟后" style="width:110px">
+        </div>
+        <div class="row">
+          <input id="tRepeat" placeholder="周期：daily / weekdays / weekly:mon,wed" style="flex:1">
+          <select id="tPolicy"><option>current_device</option><option>all_devices</option><option>specific_device</option><option>device_group</option><option>primary_phone</option></select>
+        </div>
+        <div class="row">
+          <input id="tTargets" placeholder="指定设备 ID（逗号分隔，可选）" style="flex:1">
+          <button onclick="createTask()">创建</button>
+        </div>
+        <div id="taskMsg" class="muted"></div>
+      </section>
+
+      <section>
+        <h2>手动测试广播</h2>
+        <div class="row">
+          <input id="bMsg" placeholder="广播内容" style="flex:1">
+          <button onclick="sendBroadcast()">发送到在线设备</button>
+        </div>
+        <div id="broadcastMsg" class="muted"></div>
+        <div class="row" style="margin-top:8px">
+          <button onclick="clearCache()">清空查询缓存</button>
+          <span id="cacheMsg" class="muted"></span>
+        </div>
+      </section>
+    </div>
+
+    <section>
+      <h2>任务列表（新建 / 修改 / 取消）</h2>
+      <div class="scroll"><table id="tasksTable"></table></div>
+    </section>
+
+    <section>
+      <h2>性能指标（实测样本）</h2>
+      <div class="scroll"><table id="metricsTable"></table></div>
+    </section>
+
+    <div class="grid2">
+      <section>
+        <h2>最近触发实例</h2>
+        <div class="scroll"><table id="triggersTable"></table></div>
+      </section>
+      <section>
+        <h2>消息投递状态</h2>
+        <div class="scroll"><table id="deliveriesTable"></table></div>
+      </section>
+    </div>
+
+    <div class="grid2">
+      <section>
+        <h2>最近工具调用耗时</h2>
+        <div class="scroll"><table id="toolsTable"></table></div>
+      </section>
+      <section>
+        <h2>模型用量与费用</h2>
+        <div class="scroll"><table id="usageTable"></table></div>
+        <div id="usageNote" class="muted" style="margin-top:6px"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>备用计划（preplan）</h2>
+      <div class="scroll"><table id="preplansTable"></table></div>
+    </section>
+  </div>
+</main>
+<script>
+let token = sessionStorage.getItem('xq_admin_token') || '';
+let timer = null;
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtTime(ms) {
+  if (!ms) return '-';
+  const d = new Date(ms);
+  const p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+async function api(path, opts = {}) {
+  const headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
+  if (token) headers['X-Admin-Token'] = token;
+  const res = await fetch(path, Object.assign({}, opts, {headers}));
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (res.status === 401) { showLogin(); throw new Error(data.message || '未认证'); }
+  if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+  return data;
+}
+function showLogin() {
+  document.getElementById('loginBox').classList.remove('hidden');
+  document.getElementById('app').classList.add('hidden');
+}
+function showApp() {
+  document.getElementById('loginBox').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+}
+async function login() {
+  const t = document.getElementById('tokenInput').value.trim();
+  try {
+    const res = await fetch('/api/v1/admin/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:t})});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || '令牌不正确');
+    token = t; sessionStorage.setItem('xq_admin_token', token);
+    document.getElementById('loginMsg').textContent = '';
+    showApp(); await loadOverview();
+  } catch (e) { document.getElementById('loginMsg').textContent = e.message; }
+}
+function logout() { token = ''; sessionStorage.removeItem('xq_admin_token'); showLogin(); }
+function table(el, headers, rows) {
+  const t = document.getElementById(el);
+  t.innerHTML = '<thead><tr>' + headers.map(h => `<th>${esc(h)}</th>`).join('') + '</tr></thead><tbody>' +
+    (rows.length ? rows.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('') : `<tr><td colspan="${headers.length}" class="muted">暂无数据</td></tr>`) + '</tbody>';
+}
+function statusClass(s) {
+  if (['active','sent','acked','played','received','delivered','invalidated','consumed'].includes(s)) return 'ok';
+  if (['offline','pending','scheduled','undelivered','snoozed','cancelled','expired'].includes(s)) return 'warn';
+  return 'err';
+}
+async function loadOverview() {
+  try {
+    const d = await api('/api/v1/admin/overview');
+    showApp();
+    document.getElementById('serverInfo').textContent = `v${d.server.version} · ${fmtTime(d.server.time)} · ${d.server.timezone}`;
+    document.getElementById('serverInfo').className = 'pill ok';
+    document.getElementById('providerInfo').textContent = `Provider: ${d.server.provider}${d.server.qwen_configured ? ' (Qwen Key 已配置)' : ' (未配置 Qwen Key)'}`;
+    document.getElementById('schedulerInfo').textContent =
+      `调度器 running=${d.server.scheduler.running} ticks=${d.server.scheduler.ticks} errors=${d.server.scheduler.errors} ` +
+      `tick_avg=${d.server.scheduler.tick_ms_avg}ms tick_max=${d.server.scheduler.tick_ms_max}ms fired=${d.server.scheduler.fire_count}`;
+    const c = d.counts;
+    const cards = [
+      ['在线设备', `${c.devices_online} / ${c.devices}`],
+      ['活跃任务', c.tasks_active],
+      ['任务总数', c.tasks_total],
+      ['触发实例', c.triggers],
+      ['投递记录', c.deliveries],
+      ['工具调用', c.tool_calls],
+      ['服务端记忆', c.memories],
+    ];
+    document.getElementById('cards').innerHTML = cards.map(([k,v]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('');
+
+    table('devicesTable', ['名称','设备ID','角色','房间','在线','最后在线','默认城市','能力','版本'],
+      d.devices.map(x => [esc(x.name), `<code>${esc(x.id)}</code>`, esc(x.role), esc(x.room), x.online ? '<span class="ok">在线</span>' : '<span class="muted">离线</span>',
+        fmtTime(x.last_seen_at), esc(x.default_city || '-'), `<span class="muted">${esc(Object.entries(x.capabilities||{}).filter(([,v])=>v).map(([k])=>k).join(','))}</span>`, esc(x.app_version || '-')]));
+
+    table('tasksTable', ['标题','类型','状态','下次触发','重复','策略','目标设备','ID','操作'],
+      d.tasks.map(t => [esc(t.title), esc(t.task_type), `<span class="${statusClass(t.status)}">${esc(t.status)}</span>`, esc(t.next_trigger_at_iso || '-'),
+        esc(JSON.stringify(t.repeat_rule || {})), esc(t.delivery_policy), `<span class="muted">${esc((t.target_devices||[]).join(', '))}</span>`, `<code>${esc(t.id.slice(0,8))}</code>`,
+        `<button onclick="editTask('${esc(t.id)}','${esc(t.title)}','${esc(t.trigger_time_iso || '')}','${esc(t.repeat_rule && t.repeat_rule.type || '')}')">修改</button> ` +
+        (t.status === 'active' || t.status === 'paused' ? `<button class="danger" onclick="cancelTask('${esc(t.id)}')">取消</button>` : '')]));
+
+    const m = d.metrics;
+    const mrows = Object.entries(m).filter(([k,v]) => v && typeof v === 'object' && 'n' in v).map(([k,v]) =>
+      [esc(k), v.n, v.p50 ?? '-', v.p95 ?? '-', v.max ?? '-', v.avg ?? '-']);
+    table('metricsTable', ['指标（ms）','样本 N','P50','P95','Max','Avg'], mrows);
+
+    table('triggersTable', ['任务','触发时间','状态','触发时间(实际)','确认设备','ID'],
+      d.triggers.map(t => [esc(t.task_id.slice(0,8)), fmtTime(t.scheduled_for), `<span class="${statusClass(t.status)}">${esc(t.status)}</span>`, fmtTime(t.fired_at), esc((t.acked_by_device_id||'-').slice(0,8)), `<code>${esc(t.id.slice(0,8))}</code>`]));
+
+    table('deliveriesTable', ['标题','设备','状态','发送','确认','尝试','错误'],
+      d.deliveries.map(x => [esc(x.title || '-'), `<code>${esc((x.device_id||'').slice(0,8))}</code>`, `<span class="${statusClass(x.status)}">${esc(x.status)}</span>`, fmtTime(x.sent_at), fmtTime(x.acked_at), x.attempts, esc(x.last_error || '-')]));
+
+    table('toolsTable', ['时间','工具','设备','耗时ms','缓存','结果','错误'],
+      d.tool_calls.map(x => [fmtTime(x.request_at), esc(x.tool_name), `<code>${esc((x.device_id||'').slice(0,8))}</code>`, x.duration_ms, x.cached ? '命中' : '-', x.ok ? '<span class="ok">ok</span>' : '<span class="err">fail</span>', esc(x.error || '-')]));
+
+    table('usageTable', ['来源','模型','调用','输入Token','输出Token','总Token','搜索次数','估算费用(元)','费用状态'],
+      d.usage.items.map(x => [esc(x.source), esc(x.model), x.calls, x.input_tokens, x.output_tokens, x.total_tokens, x.search_count, x.estimated_cost_cny, esc(x.cost_status)]));
+    document.getElementById('usageNote').textContent = d.usage.note + ` 合计：${d.usage.totals.calls} 次 / ${d.usage.totals.total_tokens} tokens / ¥${d.usage.totals.estimated_cost_cny}`;
+
+    table('preplansTable', ['任务','设备','触发时间','状态','下发时间','失效时间','trigger'],
+      d.preplans.map(p => [esc(p.task_id.slice(0,8)), `<code>${esc(p.device_id.slice(0,8))}</code>`, fmtTime(p.trigger_at), `<span class="${statusClass(p.status)}">${esc(p.status)}</span>`, fmtTime(p.delivered_at), fmtTime(p.invalidated_at), `<code>${esc(p.trigger_id.slice(0,8))}</code>`]));
+  } catch (e) { console.error(e); }
+}
+async function newPairCode() {
+  try {
+    const r = await api('/api/v1/admin/pairing-codes', {method:'POST', body:JSON.stringify({ttl_sec:600})});
+    document.getElementById('pairResult').textContent = `配对码：${r.code}（${Math.round(r.ttl_sec/60)} 分钟内有效）`;
+    loadOverview();
+  } catch (e) { alert(e.message); }
+}
+async function createTask() {
+  const body = {title: document.getElementById('tTitle').value.trim(), task_type: document.getElementById('tType').value};
+  const tm = document.getElementById('tMinutes').value.trim();
+  const tt = document.getElementById('tTime').value.trim();
+  if (tm) body.in_minutes = Number(tm); else if (tt) body.trigger_time = tt;
+  const rep = document.getElementById('tRepeat').value.trim(); if (rep) body.repeat_rule = rep;
+  body.delivery_policy = document.getElementById('tPolicy').value;
+  const targets = document.getElementById('tTargets').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if (targets.length) body.target_devices = targets;
+  try {
+    const r = await api('/api/v1/admin/tasks', {method:'POST', body:JSON.stringify(body)});
+    document.getElementById('taskMsg').textContent = `已创建：${r.id} 下次 ${r.next_trigger_at_iso || '-'} ${r.warning ? '（' + r.warning + '）' : ''}`;
+    loadOverview();
+  } catch (e) { document.getElementById('taskMsg').textContent = '失败：' + e.message; }
+}
+async function editTask(id, title, timeIso, ruleType) {
+  const newTitle = prompt('标题', title); if (newTitle === null) return;
+  const newTime = prompt('触发时间 ISO8601（留空不改）', timeIso || ''); if (newTime === null) return;
+  const newRule = prompt('周期规则（daily/weekdays/weekly:mon,wed/monthly:15，留空=不重复）', ruleType || ''); if (newRule === null) return;
+  const body = {title: newTitle.trim()};
+  if (newTime.trim()) body.trigger_time = newTime.trim();
+  body.repeat_rule = newRule.trim();
+  try { await api('/api/v1/admin/tasks/' + encodeURIComponent(id), {method:'PATCH', body:JSON.stringify(body)}); loadOverview(); }
+  catch (e) { alert('修改失败：' + e.message); }
+}
+async function cancelTask(id) {
+  if (!confirm('确认取消这个任务？')) return;
+  try { await api('/api/v1/admin/tasks/' + encodeURIComponent(id), {method:'DELETE'}); loadOverview(); }
+  catch (e) { alert('取消失败：' + e.message); }
+}
+async function sendBroadcast() {
+  const msg = document.getElementById('bMsg').value.trim();
+  if (!msg) return;
+  try {
+    const r = await api('/api/v1/admin/broadcast', {method:'POST', body:JSON.stringify({message:msg})});
+    document.getElementById('broadcastMsg').textContent = `已发送到 ${r.online}/${r.targets.length} 台在线设备`;
+  } catch (e) { document.getElementById('broadcastMsg').textContent = '失败：' + e.message; }
+}
+async function clearCache() {
+  try { await api('/api/v1/admin/cache/clear', {method:'POST'}); document.getElementById('cacheMsg').textContent = '缓存已清空'; }
+  catch (e) { document.getElementById('cacheMsg').textContent = '失败：' + e.message; }
+}
+setInterval(() => {
+  if (document.getElementById('autoRefresh').checked && token && !document.getElementById('app').classList.contains('hidden')) loadOverview();
+}, 5000);
+if (token) { loadOverview(); } else { showLogin(); }
+</script>
+</body>
+</html>

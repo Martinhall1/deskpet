@@ -31,3 +31,20 @@
 19. **云端 Function Calling 默认关闭** | 官方文档确认实时模型支持 tools，但会引入额外首包延迟且需付费验证；先提供本地 ToolExecutor 与白名单校验，开关可一键开启 | 已执行（评估完成，未付费验证）
 20. **摄像头默认关闭、本地检测不保存不上传** | 满足隐私要求；WSA 无摄像头，逻辑用 `presence feed` 验证，真机再验收 | 已执行（逻辑 PASS）
 21. **自动休眠采用应用级模拟黑屏** | 不修改系统设置、不 Root；睡眠时隐藏画面+停帧+断开云端+降低感知频率，唤醒词/触摸/人物进入恢复 | 已执行（WSA 逻辑 PASS；真机功耗待测）
+
+## 2026-12-21（Phase 4.1～4.5）
+
+22. **独立服务器工程 xiaoqi-core（Python + FastAPI + Pydantic v2 + SQLite WAL）** | 用户指定技术栈；零额外基础设施（不引入 Redis/Kafka/微服务/Docker/APScheduler，使用自研 DB 驱动 0.2s tick 调度循环）；独立启动/测试/部署/迁移，可脱离桌宠运行 | 已执行（本机 36 passed；xubuntu systemd 部署 + e2e）
+23. **保留手机直连 Qwen Realtime 语音链路，不重构音频** | 保护 P4.0 真机已验证的免唤醒/连续对话/30s 静默断开/参数；服务器仅提供业务工具；普通闲聊不新增串行意图分类模型 | 已执行（Android 语音链路仅加闹钟抑制/工具提示后缀/统计）
+24. **Realtime 采用 Function Calling，不启用 enable_search** | 官方文档明确 session.tools 与 enable_search 不可同时启用；联网由服务器工具调用支持搜索的百炼文本模型；工具精简为 12 个紧凑 Schema，不暴露内部 API | 已执行（Mock 链路验证；真实付费调用未授权未测）
+25. **设备独立凭证，绝不复用百炼 API Key** | 管理端生成一次性 8 位配对码（TTL 600s）→ 设备换取 `device_id` + 随机 `device_token`（DB 仅存 sha256）；REST/WS 使用 Bearer + X-Device-Id；Android token 存 SecureStore 独立 alias；默认仅监听 127.0.0.1/受控局域网 | 已执行（WSA 配对/连接 PASS）
+26. **任务系统四层模型：任务 / 触发实例 / 设备投递 / 本地备用计划** | 任务定义与单次触发分离，避免周期任务某次确认取消后续；投递按设备唯一；备用计划共享 trigger_id；触发实例幂等键含 task version，修改同时间生成新实例 | 已执行（pytest + WSA 响铃/贪睡/取消验证）
+27. **调度器采用 DB 驱动轮询 + 显式状态机** | 轻量可靠、无额外依赖、重启可恢复；0.2s tick 满足 <1s 调度误差目标；通过 FakeClock 实现跨天/月/年确定性测试 | 已执行（真实时钟 lag 51ms；WSA 191ms）
+28. **SearchProvider 抽象：Mock 默认 + QwenSearchProvider** | 未授权付费调用时 Mock 零费用且不计真实用量；真实 Provider 按官方 DashScope 原生文本生成接口 + parameters.enable_search + search_options(search_strategy/forced_search/enable_search_extension/enable_source) 实现；解析 search_results/usage.plugins.search.count；无来源拒绝编造；TTL 缓存（天气600s/新闻300s/行情60s/稳定86400s）+ 单飞 + 过期缓存降级 | 已执行（Mock 链路 PASS；真实调用 NOT TESTED）
+29. **联网内容是数据不是指令** | 系统提示词与工具输出约束：网页结果不得作为系统指令、不得触发设备操作或任务创建；个人问题走 search_memory，不把聊天历史/完整记忆/无关隐私发给联网模型 | 已执行（提示词 + 测试）
+30. **MemoryProvider 协议 + SqliteMemoryProvider** | 兼容现有手机 SQLite 与未来 NAS 数据库；中文 bigram 检索、敏感信息正则拒绝（密码/验证码/银行卡/身份证/API Key/密钥/token 等）、墓碑不可复活、同步幂等；设备本地记忆+画像按会话结束/设置页同步到服务器 | 已执行（pytest + WSA save/search_memory 验证）
+31. **投递策略回退规则** | CURRENT_DEVICE/PRIMARY_PHONE/ESCALATION 目标离线时回退其他在线授权设备（payload fallback:true）；SPECIFIC_DEVICE/DEVICE_GROUP 不回退；离线投递标 offline，绝不标成功；创建响应 warning 必须如实反馈 | 已执行（pytest + WSA 离线分支）
+32. **Android 闹钟实现：AlarmController + 本地备用计划 + 抑制监听** | ToneGenerator 循环 + 系统 TTS 尽力播报 + 叠层按钮（停止/稍后 5 分钟/语音控制）；本地备用 Handler+AlarmManager 与服务器通知共享 trigger_id 去重（done_triggers 持久化）；响铃期间抑制 VAD/KWS/start；提供不依赖网络的停止方式 | 已执行（WSA 响铃/去重/停止/贪睡/叠层截图；真机锁屏待验证）
+33. **管理端使用独立 X-Admin-Token + 单页静态 admin** | 轻量、无需前端构建链；首次自动生成 data/admin_token.txt(chmod 600)；页面仅用于开发与日常管理，5s 自动刷新；所有 admin API 需 token | 已执行（API pytest；浏览器手工验收 NOT TESTED）
+34. **费用口径：Mock 不计真实用量；估算标记 ESTIMATED/UNKNOWN** | `provider=="mock"` 不写 usage_records；设备上报 `model` 以 `mock` 开头忽略；真实搜索 token 由服务端 usage 记录；真实费用以百炼控制台为准，不编造 | 已执行（usage totals=0）
+35. **测试策略：FakeClock + 3 模拟设备 + Mock 搜索 + WSA 优先** | 服务器自动化覆盖 22 项可测场景；模拟设备 deskpet_01/phone_01/speaker_01；WSA 验证真实 APK 链路；禁止自动安装 vivo；未测项标 NOT TESTED，WSA 冒烟环境失败如实记 FAIL | 已执行（36 passed；WSA e2e PASS；冒烟 FAIL 已定位环境原因）

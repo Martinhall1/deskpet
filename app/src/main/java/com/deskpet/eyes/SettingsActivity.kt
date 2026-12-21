@@ -46,8 +46,11 @@ class SettingsActivity : Activity() {
     private lateinit var debugCheck: CheckBox
     private lateinit var wakeCheck: CheckBox
     private lateinit var desktopCheck: CheckBox
+    private lateinit var desktopNameCheck: CheckBox
     private lateinit var desktopVadField: EditText
     private lateinit var desktopConfirmField: EditText
+    private lateinit var maxTurnsField: EditText
+    private lateinit var maxSessionField: EditText
     private lateinit var privacyCheck: CheckBox
     private lateinit var memoryCheck: CheckBox
     private lateinit var cameraCheck: CheckBox
@@ -147,27 +150,48 @@ class SettingsActivity : Activity() {
         followUpField = field("回答结束后连续交流窗口秒数（期间无需重新唤醒）", s.followUpSec.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(followUpField)
 
-        root.addView(hint("P4.0 桌面模式：不用唤醒词、不用点击，直接说话就开始聊（本地轻量 VAD，待机音频不上传、不产生费用；开启后本地唤醒词暂停）"))
+        root.addView(hint("P4.0 桌面模式：本地先判断有没有人说话；默认再用本地称呼词确认（听到“小七/小溪”才上云），电视/视频声音不应答、不计费"))
         desktopCheck = CheckBox(this).apply {
-            text = "无唤醒词模式（DESKTOP：开口即对话，安静后自动恢复监听）"
+            text = "桌面模式（免点击，安静后自动恢复本地监听）"
             isChecked = s.desktopMode
             setTextColor(fg)
         }
         root.addView(desktopCheck)
 
+        desktopNameCheck = CheckBox(this).apply {
+            text = "本地称呼词确认（推荐开启：叫“小七/小溪”才应答；关闭则任意人声都触发云端会话）"
+            isChecked = s.desktopRequireName
+            setTextColor(fg)
+        }
+        root.addView(desktopNameCheck)
+
         desktopVadField = field(
-            "开口检测门限（0.02~0.6，默认 0.10；越小越灵敏、越大越抗噪）",
+            "任意人声模式开口门限（0.02~0.6，默认 0.08；仅关闭称呼词确认时生效，越小越灵敏）",
             s.desktopVadThreshold.toString(),
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
         )
         root.addView(desktopVadField)
 
         desktopConfirmField = field(
-            "本地二次确认时长毫秒（默认 400；人声累计够久才上云，短促噪声不产生费用）",
+            "本地二次确认时长毫秒（默认 300；仅任意人声模式生效，短促噪声不产生费用）",
             s.desktopConfirmMs.toString(),
             InputType.TYPE_CLASS_NUMBER,
         )
         root.addView(desktopConfirmField)
+
+        maxTurnsField = field(
+            "单次会话最多对话轮数（默认 12；超过自动结束，防止电视/环境声无限续聊；0=不限）",
+            s.maxTurnsPerSession.toString(),
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        root.addView(maxTurnsField)
+
+        maxSessionField = field(
+            "单次会话最长秒数（默认 120；超时自动结束回到本地监听；0=不限）",
+            s.maxSessionSec.toString(),
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        root.addView(maxSessionField)
 
         root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
         wakeCheck = CheckBox(this).apply {
@@ -421,9 +445,12 @@ class SettingsActivity : Activity() {
             nearConfirmFrames = current.nearConfirmFrames,
             toolsEnabled = toolsCheck.isChecked,
             desktopMode = desktopCheck.isChecked,
-            desktopVadThreshold = desktopVadField.text.toString().toFloatOrNull() ?: 0.10f,
+            desktopVadThreshold = desktopVadField.text.toString().toFloatOrNull() ?: 0.08f,
             desktopPrerollMs = current.desktopPrerollMs,
             desktopConfirmMs = desktopConfirmField.text.toString().toIntOrNull() ?: current.desktopConfirmMs,
+            desktopRequireName = desktopNameCheck.isChecked,
+            maxTurnsPerSession = maxTurnsField.text.toString().toIntOrNull() ?: 12,
+            maxSessionSec = maxSessionField.text.toString().toIntOrNull() ?: 120,
         )
         store.save(settings)
         com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()

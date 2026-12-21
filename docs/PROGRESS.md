@@ -86,6 +86,21 @@
 2. vivo 真机集中验证（需用户确认安装）：配对/局域网连接、真实语音工具调用（创建闹钟/天气/记忆）、响铃/TTS/语音停止/稍后提醒/触摸停止、锁屏与后台备用闹钟、普通聊天首帧延迟回归。
 3. 下一阶段：小爱音箱接入（通过 DeviceAdapter 适配层，不改核心调度与业务系统）。
 
+### P4.0 称呼词门控 + 会话上限 + 语义结束（2026-12-21 追加）
+
+背景：今日账单分析（`sessions`/`usage_records`：20 次会话、28.1 万 token、估算 ¥0.714）显示 93.3% 费用来自 2 次长会话——#71（19:14，99 轮，¥0.587，开头是“小爱同学”，之后全是电视/环境声）与 #67（09:10，22 轮，¥0.079，电视剧台词）。真正的漏洞不是“有没有人说话”，而是“说话是不是对桌宠说的”，且连续对话窗口会被环境声无限续命。
+
+改动：
+- 本地称呼词门控（默认开）：DESKTOP 模式不再用纯能量 VAD 直接建连，改由本地 sherpa-onnx KWS 监听「小七 / 小七小七 / 你好小七 / 小溪」（`WakeWordEngine.DESKTOP_KEYWORDS_PINYIN`），命中才上云；电视/视频/旁人说话不命中、不上传、不计费。参数 `desktopRequireName`（设置页 + `voice desktop name on|off`），关闭时回落到原“任意人声”模式。
+- 会话上限：`maxTurnsPerSession`（默认 12 轮）、`maxSessionSec`（默认 120s），超限自动 `stop("max_turns"/"max_duration")` 并恢复本地监听；命令 `voice max turns <n>` / `voice max sec <n>`（0=不限）。
+- 语义结束：`END_PHRASES` 扩到 18 条（含「结束对话/闭嘴/别说了/不用了/安静/走开/别吵/不想聊了/我走了/停一下」），判定由“整句精确等于”改为“等于或包含”，适配 ASR 前后缀；命中后 1.2s 结束会话。
+- 拾音灵敏度（针对用户反馈“说了多次话没反应”）：`DesktopListener` 增益目标 6000→9000、上限 12×→40×、起始门限 150→60；KWS 增益目标 6000→9000、上限 8×→24×；默认门限 0.10→0.08、二次确认 400→300ms（仅迁移旧默认值，自定义值不动）。
+
+验证（vivo 10AD141NKB0011G，lastUpdateTime=2026-12-21 23:00:32）：
+- `DESKTOP_NAME_LISTENING threshold=0.25 score=1.5 keywords=x iǎo q ī @小七/...` → `WAKE_READY`；`voice state` 返回 `desktop_require_name:true, wake_listening:true, desktop_listening:true, max_turns:12, max_session_sec:120`，`state=LOCAL_LISTENING`。
+- 语义结束判定（`voice endphrase`，零费用）：`结束对话`→true、`你给我闭嘴`→true、`好了，先这样吧`→true、`小七几点了`→false、`帮我查一下天气`→false。
+- NOT TESTED：真人隔房间叫“小七”的唤醒率/误唤醒率、电视播放时的实际拦截率、12 轮/120s 上限的真实断流体验、“闭嘴”后模型是否仍先回一句（当前为回答后再断开）。需真人实测，不用日志替代。
+
 ---
 
 ## 历史阶段：Phase 4.0 无唤醒词持续对话（DESKTOP 模式）

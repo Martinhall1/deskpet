@@ -91,11 +91,17 @@ data class VoiceSettings(
     /** DESKTOP 模式：无需唤醒词、无需点击，检测到用户开口即开始对话（本地轻量 VAD，待机音频不上传） */
     var desktopMode: Boolean = false,
     /** DESKTOP 模式开口门限（占满量程比例；越大越抗噪、越不灵敏） */
-    var desktopVadThreshold: Float = 0.10f,
+    var desktopVadThreshold: Float = 0.08f,
     /** DESKTOP 模式开口前预录时长（毫秒），用于首句不丢字 */
     var desktopPrerollMs: Int = 800,
     /** DESKTOP 模式本地二次确认时长（毫秒）：人声累计达到该值才上云，短促噪声不上传不计费 */
-    var desktopConfirmMs: Int = 400,
+    var desktopConfirmMs: Int = 300,
+    /** DESKTOP 模式本地称呼词确认（默认开）：本地 KWS 听到“小七/小溪”等称呼才上云，电视/视频声音不触发 */
+    var desktopRequireName: Boolean = true,
+    /** 单次会话最多对话轮数（0=不限）：避免电视/环境声把连续对话无限续下去 */
+    var maxTurnsPerSession: Int = 12,
+    /** 单次会话最长秒数（0=不限） */
+    var maxSessionSec: Int = 120,
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -216,7 +222,21 @@ class VoiceStore(private val ctx: Context) {
         return picked
     }
 
-    fun load(): VoiceSettings = VoiceSettings(
+    /** 旧版 VAD 门限/确认时长迁移到更灵敏的新默认值（仅迁移旧默认值，不动用户自定义值）。 */
+    private fun migrateDesktopTuning() {
+        if (prefs.getBoolean("desktop_tuning_v2", false)) return
+        val oldVad = prefs.getFloat("desktop_vad_threshold", 0.10f)
+        val oldConfirm = prefs.getInt("desktop_confirm_ms", 400)
+        prefs.edit()
+            .putFloat("desktop_vad_threshold", if (Math.abs(oldVad - 0.10f) < 0.0001f) 0.08f else oldVad)
+            .putInt("desktop_confirm_ms", if (oldConfirm == 400) 300 else oldConfirm)
+            .putBoolean("desktop_tuning_v2", true)
+            .apply()
+    }
+
+    fun load(): VoiceSettings {
+        migrateDesktopTuning()
+        return VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
         model = loadModel(),
@@ -246,10 +266,14 @@ class VoiceStore(private val ctx: Context) {
         nearConfirmFrames = prefs.getInt("near_confirm_frames", 3),
         toolsEnabled = prefs.getBoolean("tools_enabled", false),
         desktopMode = prefs.getBoolean("desktop_mode", false),
-        desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.10f),
+        desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.08f),
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
-        desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 400),
+        desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 300),
+        desktopRequireName = prefs.getBoolean("desktop_require_name", true),
+        maxTurnsPerSession = prefs.getInt("max_turns_per_session", 12),
+        maxSessionSec = prefs.getInt("max_session_sec", 120),
     )
+    }
 
     fun save(s: VoiceSettings) {
         prefs.edit()
@@ -284,6 +308,10 @@ class VoiceStore(private val ctx: Context) {
             .putFloat("desktop_vad_threshold", s.desktopVadThreshold.coerceIn(0.02f, 0.6f))
             .putInt("desktop_preroll_ms", s.desktopPrerollMs.coerceIn(200, 3000))
             .putInt("desktop_confirm_ms", s.desktopConfirmMs.coerceIn(0, 2000))
+            .putBoolean("desktop_require_name", s.desktopRequireName)
+            .putInt("max_turns_per_session", s.maxTurnsPerSession.coerceIn(0, 100))
+            .putInt("max_session_sec", s.maxSessionSec.coerceIn(0, 1800))
+            .putBoolean("desktop_tuning_v2", true)
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())
     }

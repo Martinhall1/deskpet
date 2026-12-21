@@ -498,8 +498,8 @@ class WakeWordEngine(private val ctx: Context) {
                 if (a > peak) peak = a
             }
             // 与聊天采集一致的软件增益，避免远场音量过低导致模型无响应
-            val want = if (peak in 120..6000) (6000f / peak).coerceIn(1f, 8f) else 1f
-            gain += (want - gain) * 0.15f
+            val want = if (peak in 80..6000) (9000f / peak).coerceIn(1f, 24f) else 1f
+            gain += (want - gain) * 0.25f
             val g = if (gain > 1.05f) gain else 1f
             var clipped = 0
             val floats = FloatArray(n) { i ->
@@ -676,6 +676,13 @@ class WakeWordEngine(private val ctx: Context) {
 
         const val DEFAULT_KEYWORDS_PINYIN =
             "x iǎo q ī x iǎo q ī @小七小七/n ǐ h ǎo x iǎo q ī @你好小七"
+
+        /**
+         * DESKTOP 本地称呼词门控：单字称呼“小七/小溪”也命中，覆盖自然说法“小七，几点了”。
+         * 只在本地 KWS 推理，不命中不上云、不计费；用于过滤电视/视频/旁人对话。
+         */
+        const val DESKTOP_KEYWORDS_PINYIN =
+            "x iǎo q ī @小七/x iǎo q ī x iǎo q ī @小七小七/n ǐ h ǎo x iǎo q ī @你好小七/x iǎo x ī @小溪"
 
         /** 可用于自动化验证的模型内置测试词（与 sherpa 模型 test_wavs 对应）。 */
         const val TEST_KEYWORDS_PINYIN =

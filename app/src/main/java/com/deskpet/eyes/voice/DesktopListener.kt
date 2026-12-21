@@ -41,10 +41,11 @@ class DesktopListener(private val ctx: Context) {
         private const val WARMUP_MS = 300L
         /** 交接缓冲上限：覆盖云端握手（约 1~2s）期间用户继续说话的内容。 */
         private const val HANDOFF_MS = 3000
-        /** 软件增益：与 AudioEngine 的 baseline 配置一致，把真机被系统压低的小电平拉回可检测范围。 */
-        private const val AGC_TARGET = 6000f
-        private const val AGC_MAX = 12f
-        private const val AGC_UP = 0.5f
+        /** 软件增益：真机 VOICE_RECOGNITION 输入被系统压得很低（远场说话峰值可低至 ~100~300），
+         *  提高目标电平与最大增益，把远场/小声说话拉回可检测范围；安静时 raw<60 不放大噪声。 */
+        private const val AGC_TARGET = 9000f
+        private const val AGC_MAX = 40f
+        private const val AGC_UP = 0.6f
         private const val AGC_DOWN = 0.15f
     }
 
@@ -181,7 +182,7 @@ class DesktopListener(private val ctx: Context) {
                 // 与 AudioEngine 一样做软件增益，把语音拉回门限可判定的电平；安静时增益保持 1 不放大噪声
                 val rawPeak = peakOf(frame, n)
                 rawPeakNow = rawPeak
-                val want = if (rawPeak in 150..6000) (AGC_TARGET / rawPeak).coerceIn(1f, AGC_MAX) else 1f
+                val want = if (rawPeak in 60..6000) (AGC_TARGET / rawPeak).coerceIn(1f, AGC_MAX) else 1f
                 agcGain += (want - agcGain) * (if (want > agcGain) AGC_UP else AGC_DOWN)
                 gainNow = agcGain
                 if (agcGain > 1.05f) applyGain(frame, n, agcGain)
@@ -415,7 +416,7 @@ class DesktopListener(private val ctx: Context) {
             val frame = pcm.copyOfRange(off, off + n)
             // 与实时监听同一套软件增益，保证离线判定结果与真机行为一致
             val rawPeak = peakOf(frame, n)
-            val want = if (rawPeak in 150..6000) (AGC_TARGET / rawPeak).coerceIn(1f, AGC_MAX) else 1f
+            val want = if (rawPeak in 60..6000) (AGC_TARGET / rawPeak).coerceIn(1f, AGC_MAX) else 1f
             agc += (want - agc) * (if (want > agc) AGC_UP else AGC_DOWN)
             if (agc > 1.05f) applyGain(frame, n, agc)
             val peak = peakOf(frame, n)
@@ -448,7 +449,7 @@ class DesktopListener(private val ctx: Context) {
             val n = minOf(FRAME_BYTES, pcm.size - off2)
             val frame = pcm.copyOfRange(off2, off2 + n)
             val rawPeak2 = peakOf(frame, n)
-            val want2 = if (rawPeak2 in 150..6000) (AGC_TARGET / rawPeak2).coerceIn(1f, AGC_MAX) else 1f
+            val want2 = if (rawPeak2 in 60..6000) (AGC_TARGET / rawPeak2).coerceIn(1f, AGC_MAX) else 1f
             agc2 += (want2 - agc2) * (if (want2 > agc2) AGC_UP else AGC_DOWN)
             if (agc2 > 1.05f) applyGain(frame, n, agc2)
             val peak2 = peakOf(frame, n)

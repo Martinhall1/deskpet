@@ -334,6 +334,16 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice desktop confirm ") ->
                 voice.applyDesktopParams(null, null, cmd.removePrefix("voice desktop confirm ").trim().toIntOrNull())
 
+            // 本地称呼词门控：默认开，只有本地 KWS 听到“小七/小溪”才上云，过滤电视/视频声音
+            cmd == "voice desktop name on" || cmd == "voice desktop name off" ->
+                voice.applyDesktopParams(null, null, null, cmd.endsWith(" on"))
+
+            // 单次会话上限：轮数 / 秒数（0=不限），防止环境声无限续聊
+            cmd.startsWith("voice max turns ") ->
+                voice.applySessionLimits(cmd.removePrefix("voice max turns ").trim().toIntOrNull(), null)
+            cmd.startsWith("voice max sec ") ->
+                voice.applySessionLimits(null, cmd.removePrefix("voice max sec ").trim().toIntOrNull())
+
             // 模型选择：voice models 列出模型目录/免费额度；voice model auto 或具体模型 ID
             cmd.trim() == "voice models" -> voice.applyModel(null)
 
@@ -355,6 +365,10 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "voice desktop trigger real" ->
                 """{"ok":${voice.debugDesktopTrigger(false)},"session":${voice.stateJson()}}"""
 
+            // 语义结束语判定（不建会话、零费用）
+            cmd.startsWith("voice endphrase ") ->
+                voice.debugEndPhrase(cmd.removePrefix("voice endphrase ").trim())
+
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
             // 配置体检：只报告来源与长度，不输出 Key 明文
@@ -367,7 +381,7 @@ class DebugReceiver : BroadcastReceiver() {
                     bcLen > 0 -> "build_config"
                     else -> "none"
                 }
-                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold}}"""
+                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold},"desktop_require_name":${s.desktopRequireName},"max_turns":${s.maxTurnsPerSession},"max_session_sec":${s.maxSessionSec}}"""
             }
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
             cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
@@ -578,10 +592,14 @@ class DebugReceiver : BroadcastReceiver() {
                 val parts = cmd.removePrefix("wake kws ").trim().split(Regex("\\s+"))
                 val path = parts.getOrNull(0) ?: ""
                 val testWords = parts.getOrNull(1) == "test"
-                val keywords = if (testWords) com.deskpet.eyes.platform.wakeword.WakeWordEngine.TEST_KEYWORDS_PINYIN
-                else com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+                val deskWords = parts.getOrNull(1) == "desk"
+                val keywords = when {
+                    testWords -> com.deskpet.eyes.platform.wakeword.WakeWordEngine.TEST_KEYWORDS_PINYIN
+                    deskWords -> com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN
+                    else -> com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+                }
                 val kw = voice?.kwsDetectFile(path, keywords) ?: ""
-                """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)},"test_words":$testWords}"""
+                """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)},"test_words":$testWords,"desk_words":$deskWords}"""
             }
 
             else -> """{"ok":false,"error":"unknown_wake_cmd"}"""

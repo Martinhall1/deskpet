@@ -41,7 +41,10 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "set_emotion" -> setEmotion(args)
                 "look_at" -> lookAt(args)
                 "play_action" -> playAction(args)
-                "get_datetime" -> TimeProvider.getDatetime(args)
+                "get_datetime" -> {
+                    val t = SystemClock.elapsedRealtime()
+                    TimeProvider.getDatetime(args).also { recordLat("time_query", SystemClock.elapsedRealtime() - t) }
+                }
                 "calculate_date" -> TimeProvider.calculateDate(args)
                 "get_location" -> getLocation(args)
                 "get_weather" -> getWeather(args)
@@ -66,6 +69,18 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         }
         val ms = SystemClock.elapsedRealtime() - t0
         Log.i(TAG, "TOOL_CALL name=$name ok=${res.optBoolean("ok")} exec_ms=$ms result=${res.toString().take(180)}")
+        // P4.11 工具执行结果即时驱动情绪/表情（本地规则，无额外模型调用）
+        try {
+            val persona = com.deskpet.eyes.EngineHolder.persona
+            if (!res.optBoolean("ok", true)) {
+                persona?.onEvent(com.deskpet.eyes.core.persona.PersonaEvent.TOOL_FAIL)
+                engine.setEmotion(Emotion.CONFUSED, 0.28f, 1500L)
+            } else if (name in TASK_TOOLS) {
+                persona?.onEvent(com.deskpet.eyes.core.persona.PersonaEvent.TASK_DONE)
+                engine.setEmotion(Emotion.HAPPY, 0.3f, 1400L)
+            }
+        } catch (_: Exception) {
+        }
         return res
     }
 
@@ -126,12 +141,23 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
             return JSONObject().put("ok", false).put("error", "need_city")
                 .put("message", "请告诉我你要查询哪个城市，或在设置里填写默认城市")
         }
-        return weather.getWeather(
+        val t0 = SystemClock.elapsedRealtime()
+        val r = weather.getWeather(
             city = city,
             whenRaw = a.optString("when", "today"),
             needRaw = a.optString("need", "general"),
             refresh = a.optBoolean("refresh", false),
         )
+        val cached = r.optBoolean("cached", false)
+        recordLat(if (cached) "weather_cache" else "weather_cold", SystemClock.elapsedRealtime() - t0)
+        return r
+    }
+
+    private fun recordLat(key: String, ms: Long) {
+        try {
+            com.deskpet.eyes.core.metrics.LatencyRegistry.record(key, ms)
+        } catch (_: Exception) {
+        }
     }
 
     private fun searchInformation(a: JSONObject): JSONObject {
@@ -144,9 +170,15 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         val settings = com.deskpet.eyes.voice.VoiceStore(appCtx).load()
         if (settings.asyncSearchEnabled) {
             // P4.9 慢任务后台执行：工具毫秒级返回「正在查询」，结果稍后主动告知
-            return com.deskpet.eyes.core.tasks.AsyncTaskCenter.submitSearch(appCtx, q, fresh, refresh)
+            val t0 = SystemClock.elapsedRealtime()
+            val ack = com.deskpet.eyes.core.tasks.AsyncTaskCenter.submitSearch(appCtx, q, fresh, refresh)
+            recordLat("search_ack", SystemClock.elapsedRealtime() - t0)
+            return ack
         }
-        return information.search(q, fresh, refresh)
+        val t0 = SystemClock.elapsedRealtime()
+        val r = information.search(q, fresh, refresh)
+        recordLat("search_ack", SystemClock.elapsedRealtime() - t0)
+        return r
     }
 
     private fun createConditionalReminder(a: JSONObject): JSONObject {
@@ -203,11 +235,16 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         val q = a.optString("query").trim()
         val limit = a.optInt("limit", 8).coerceIn(1, 30)
         val hits = ArrayList<com.deskpet.eyes.core.domain.Memory>()
+        var retrieval = "local"
+        var elapsed = 0L
         if (q.isEmpty()) {
             hits.addAll(repos.memories.listActive(limit = limit))
         } else {
-            // 直接命中 + 共享关键词的一跳关联（不引入向量库）
-            hits.addAll(memory.relatedMemories(q, limit))
+            // P4.11 智能检索：本地关键词+同义扩展+字面二元组；命中弱时才用低成本模型语义重排
+            val smart = memory.searchSmart(q, limit, allowSemantic = true)
+            hits.addAll(smart.memories)
+            retrieval = smart.retrieval
+            elapsed = smart.elapsedMs
             // 语义补充：问"喜欢/偏好什么"时，把同领域（或全部）偏好记忆一并纳入，避免关键词未命中
             val wantsPref = listOf("喜欢", "偏好", "口味", "爱好", "兴趣", "爱喝", "爱吃", "习惯").any { q.contains(it) }
             if (wantsPref) {
@@ -227,7 +264,8 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         val profile = JSONObject()
         for (f in repos.profiles.all()) profile.put(f.key, f.value)
         return ok().put("query", q).put("hits", arr).put("count", arr.length()).put("profile", profile)
-            .put("source", "local_memory")
+            .put("source", if (retrieval.startsWith("semantic")) "local+semantic" else "local_memory")
+            .put("retrieval", retrieval).put("retrieval_ms", elapsed)
     }
 
     private fun updateMemory(a: JSONObject): JSONObject {
@@ -269,5 +307,8 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
 
     companion object {
         private const val TAG = "DeskPetVoice"
+        private val TASK_TOOLS = setOf(
+            "create_task", "update_task", "cancel_task", "snooze_task", "stop_alarm", "create_conditional_reminder",
+        )
     }
 }

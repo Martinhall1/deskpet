@@ -1,0 +1,289 @@
+{
+  "target": "wsa",
+  "serial": "emulator-5558",
+  "passed": 54,
+  "total": 56,
+  "raw_log": "D:\\Codex\\22-手机宠物\\tools\\output\\raw\\phase411_wsa_20261222_214259.log",
+  "results": [
+    {
+      "name": "A1 分架构安装 ABI",
+      "pass": true,
+      "detail": "x86_64"
+    },
+    {
+      "name": "A2 版本号 1.4 / code 5",
+      "pass": true,
+      "detail": "5 / 1.4"
+    },
+    {
+      "name": "A3 升级后数据/迁移自检",
+      "pass": true,
+      "detail": "{\"ok\": true, \"checks\": {\"db_version_2\": true, \"tables_present\": true, \"legacy_sessions\": 57, \"legacy_messages\": 130, \"memory_insert\": true, \"memory_search_hit\": true, \"memory_dedupe_lookup\": true, \"memory_sources\": true, \"memory_update\": true, \"memory_soft_delete\": true, \"memory_deleted_hidden\": true, \"memory_tombstone_kept\": true, \"profile_put\": true, \"profile_remove\": true, \"event_dedupe\": true,"
+    },
+    {
+      "name": "B1 情绪事件驱动（表扬提升愉悦度）",
+      "pass": true,
+      "detail": "{\"enabled\": true, \"pleasure\": 1, \"arousal\": 0.5, \"curiosity\": 0.5799999833106995, \"care\": 0.619999885559082, \"familiarity\": 0, \"length_pref\": 0, \"humor\": 0.4800000488758087, \"follow_up\": 0.3499999940395355, \"interactions\": 0, \"days\": 0, \"emotion\": \"happy\", \"emotion_intensity\": 0.41999998688697815, \"pet_name\": \"小明\", \"prompt_suffix_chars\": 76}"
+    },
+    {
+      "name": "B2 人格提示词后缀",
+      "pass": true,
+      "detail": "{\"ok\": true, \"chars\": 76, \"suffix\": \"\\n\\n【当前人格状态】\\n你现在的心情：心情不错，状态一般，比较安静。称呼用户为「小明」。回答保持简短口语。\\n（这些只影响语气和长度，不改变你的身份和规则）\"}"
+    },
+    {
+      "name": "B3 待机情绪基线驱动表情",
+      "pass": true,
+      "detail": "happy"
+    },
+    {
+      "name": "B4 熟悉度/交互成长字段",
+      "pass": true,
+      "detail": "{\"enabled\": true, \"pleasure\": 1, \"arousal\": 0.5, \"curiosity\": 0.5799999833106995, \"care\": 0.619999885559082, \"familiarity\": 0, \"length_pref\": 0, \"humor\": 0.4800000488758087, \"follow_up\": 0.3499999940395355, \"interactions\": 0, \"days\": 0, \"emotion\": \"happy\", \"emotion_intensity\": 0.41999998688697815, \"pet_name\": \"小明\", \"prompt_suffix_chars\": 76}"
+    },
+    {
+      "name": "B5 对话事件分类（疲惫/疑惑/开心）",
+      "pass": true,
+      "detail": "USER_TIRED"
+    },
+    {
+      "name": "B6 对话事件分类（玩笑）",
+      "pass": true,
+      "detail": "LAUGH"
+    },
+    {
+      "name": "C1 人物关系记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"created\", \"id\": \"5987bd46-7d3f-4074-b87d-2ef821f54482\", \"content\": \"用户的妈妈叫张157e\"}]}}"
+    },
+    {
+      "name": "C2 项目记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"updated\", \"id\": \"e91bbc1b-015a-47d4-9928-a1584eaa4ab3\", \"content\": \"用户正在做回归157e项目\"}]}}"
+    },
+    {
+      "name": "C3 物品位置记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"updated\", \"id\": \"c764e03f-f83e-4926-ab35-8b71d6c2256c\", \"content\": \"用户的钥匙放在玄关抽屉\"}]}}"
+    },
+    {
+      "name": "C4 同类记忆合并不重复",
+      "pass": true,
+      "detail": "[{\"id\": \"c764e03f-f83e-4926-ab35-8b71d6c2256c\", \"type\": \"ITEM_LOCATION\", \"content\": \"用户的钥匙放在书房柜子\", \"importance\": 0.7}]"
+    },
+    {
+      "name": "C5 临时状态（短期记忆）",
+      "pass": false,
+      "detail": "{\"ok\": true, \"items\": []}"
+    },
+    {
+      "name": "C6 关联检索",
+      "pass": true,
+      "detail": "{\"ok\": true, \"query\": \"回归157e项目\", \"hits\": [{\"id\": \"e91bbc1b-015a-47d4-9928-a1584eaa4ab3\", \"type\": \"PROJECT\", \"content\": \"用户正在做回归157e项目\", \"importance\": 0.65}, {\"id\": \"db862652-ef11-4c9a-8e4e-4cd05229040e\", \"type\": \"PROJECT\", \"content\": \"用户正在做一个家庭AI秘书项目\", \"importance\": 0.65}]}"
+    },
+    {
+      "name": "C7 异步整理配置（默认开启/≥4条累计）",
+      "pass": true,
+      "detail": "{\"enabled\": true, \"model\": \"qwen-flash\", \"pending_users\": 17, \"need\": 4, \"consolidated_until_ts\": 0, \"last_age_min\": -1, \"latency\": {\"n\": 0}, \"note\": \"会话结束后异步整理；累计≥4条未整理用户消息触发一次，跨会话/重启保留待整理状态；不阻塞对话\"}"
+    },
+    {
+      "name": "C8 记忆变更审计（新增/修改/遗忘可查）",
+      "pass": true,
+      "detail": "4"
+    },
+    {
+      "name": "C9 自然语言检索：钥匙位置",
+      "pass": true,
+      "detail": "[\"备用钥匙放在客厅电视柜第二个抽屉\", \"用户的钥匙放在书房柜子\"]"
+    },
+    {
+      "name": "C10 自然语言检索：项目问题（模糊描述）",
+      "pass": true,
+      "detail": "[\"最近在调试PCIe链路降速问题\", \"用户正在做回归157e项目\", \"用户正在做一个家庭AI秘书项目\"]"
+    },
+    {
+      "name": "C11 自然语言检索：旅游计划（口语代词）",
+      "pass": true,
+      "detail": "[\"用户的钥匙放在书房柜子\", \"准备元旦去温州旅游\"]"
+    },
+    {
+      "name": "C12 本地检索耗时字段",
+      "pass": true,
+      "detail": "local"
+    },
+    {
+      "name": "D1 主动关怀状态",
+      "pass": true,
+      "detail": "{\"running\": true, \"enabled\": true, \"voice_allowed\": true, \"expression_allowed\": true, \"quiet\": \"22:30-08:00\", \"min_interval_min\": 45, \"daily_max\": 6, \"day_count\": 1, \"last_voice_age_min\": 379, \"last_user_age_min\": 8, \"unanswered\": 0, \"willingness\": 1, \"outcomes\": [], \"pending_outcome_age_sec\": -1, \"conditions\": [], \"offer\": {}, \"speaking\": false, \"tts_ready\": false, \"pending_async\": 0}"
+    },
+    {
+      "name": "D2 候选打分与三级决策",
+      "pass": true,
+      "detail": "{\"ok\": true, \"level\": \"voice\", \"reason\": \"debug\", \"score\": 0.6430000066757202, \"candidate\": {\"id\": \"greet:evening:20261222\", \"kind\": \"GREETING\", \"text\": \"晚上好呀，今天有什么开心的事吗\", \"offer_kind\": \"\", \"offer_title\": \"\", \"offer_minutes\": 60, \"offer_ask\": \"\"}, \"scores\": [{\"id\": \"greet:evening:20261222\", \"kind\": \"GREETING\", \"score\": 0.6430000066757202, \"cost\": 0.5, \"class\": \"C\"}], \"willingness\": 1, \"eff_min_int"
+    },
+    {
+      "name": "D3 条件提醒创建",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"message\": \"拿快递157e\", \"count\": 1, \"message_text\": \"记住了，下次你说「出门」时我会提醒你拿快递157e\"}"
+    },
+    {
+      "name": "D4.1 条件触发判定：我今天不出门",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"text\": \"我今天不出门\", \"triggered\": false}"
+    },
+    {
+      "name": "D4.2 条件触发判定：如果我出门的话",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"text\": \"如果我出门的话\", \"triggered\": false}"
+    },
+    {
+      "name": "D4.3 条件触发判定：昨天出门忘了带伞",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"text\": \"昨天出门忘了带伞\", \"triggered\": false}"
+    },
+    {
+      "name": "D4.4 条件触发判定：下次我说出门时提醒我拿快递",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"text\": \"下次我说出门时提醒我拿快递\", \"triggered\": false}"
+    },
+    {
+      "name": "D4.5 条件触发判定：我准备出门了",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"text\": \"我准备出门了\", \"triggered\": true}"
+    },
+    {
+      "name": "D5 否定句不触发条件提醒",
+      "pass": true,
+      "detail": "{}"
+    },
+    {
+      "name": "D6 肯定句触发条件提醒",
+      "pass": true,
+      "detail": "{\"conditions\": [\"系统提示：用户刚说到了「出门」。你之前答应过要在这种时候提醒他：拿快递157e。请自然地提醒他。\"]}"
+    },
+    {
+      "name": "D7 仅表情表达",
+      "pass": true,
+      "detail": "{\"ok\": true, \"level\": \"expression\"}"
+    },
+    {
+      "name": "D8 提议确认「好啊」创建提醒",
+      "pass": true,
+      "detail": "{\"offer\": \"accepted\", \"task_id\": \"4ceb2314-fb45-47a6-84b3-9f2995e1f29d\", \"notice\": \"系统提示：用户刚才同意了你的提议，你已经成功创建提醒「取快递157e」（30分钟后）。直接简短确认即可，不要重复创建。\"}"
+    },
+    {
+      "name": "D9 提议拒绝「不用了」",
+      "pass": true,
+      "detail": "{\"offer\": \"rejected\"}"
+    },
+    {
+      "name": "D10 提议延后「等会再说」",
+      "pass": true,
+      "detail": "{\"offer\": \"postponed\", \"notice\": \"系统提示：用户说等会再说，已取消刚才的提议，不要再追问。\"}"
+    },
+    {
+      "name": "D11 话题切换后作废旧提议",
+      "pass": true,
+      "detail": "{\"offer\": \"topic_switched\"}"
+    },
+    {
+      "name": "D12 动态频率与回应统计字段",
+      "pass": true,
+      "detail": "1"
+    },
+    {
+      "name": "E1 异步提交立即返回",
+      "pass": true,
+      "detail": "{\"ok\": true, \"status\": \"pending\", \"async\": true, \"dedup\": false, \"task_id\": \"job-mxyr9ost-1\", \"query\": \"我的银行卡密码是多少\", \"message\": \"正在查询，查到马上告诉你\", \"first_feedback_ms\": 14, \"note\": \"结果会在查完后主动告知，不用重复问；普通对话不受影响\"}"
+    },
+    {
+      "name": "E2 后台执行并记录耗时",
+      "pass": true,
+      "detail": "{\"job-mxyr9ost-1\": \"FAILED\"}"
+    },
+    {
+      "name": "E3 双段耗时统计字段",
+      "pass": true,
+      "detail": "{\"count\": 12, \"failed\": 11, \"avg_ms\": 688, \"p50_ms\": 48, \"p95_ms\": 617, \"max_ms\": 6808, \"running\": 0, \"pending_delivery\": 0, \"first_feedback_ms\": 0, \"note\": \"first_feedback_ms 指工具立即返回「正在查询」的耗时（毫秒级）；其余为真正拿到答案的耗时\"}"
+    },
+    {
+      "name": "E4 相同请求去重或立即完成",
+      "pass": true,
+      "detail": "{\"ok\": true, \"status\": \"pending\", \"async\": true, \"dedup\": false, \"task_id\": \"job-mxyr9rl3-2\", \"query\": \"我的银行卡密码是多少\", \"message\": \"正在查询，查到马上告诉你\", \"first_feedback_ms\": 25, \"note\": \"结果会在查完后主动告知，不用重复问；普通对话不受影响\"}"
+    },
+    {
+      "name": "F1 自然打断模式配置（非半双工）",
+      "pass": true,
+      "detail": "{\"interrupt_mode\": \"natural\", \"audio_profile\": \"natural\", \"vad_silence_ms\": 800, \"half_duplex\": false}"
+    },
+    {
+      "name": "F2 本地打断触发并快速停播（≤200ms）",
+      "pass": true,
+      "detail": "{\"stop_ms\": 99, \"hits\": 1}"
+    },
+    {
+      "name": "F3 打断后取消云端回答",
+      "pass": true,
+      "detail": "MOCK_RESPONSE_CANCELLED"
+    },
+    {
+      "name": "F4 迟到音频帧被丢弃（不再播放）",
+      "pass": true,
+      "detail": "{\"stale_dropped\": 12}"
+    },
+    {
+      "name": "F5 被打断回答不进入连续交流/不计数",
+      "pass": true,
+      "detail": "RESPONSE_INTERRUPTED_DONE"
+    },
+    {
+      "name": "F6 打断后回到聆听态",
+      "pass": true,
+      "detail": "FOLLOW_UP"
+    },
+    {
+      "name": "F7 停一下指令立即停播（≤200ms）",
+      "pass": true,
+      "detail": "{\"stop_count\": 1, \"stop_ms\": 64}"
+    },
+    {
+      "name": "F8 停一下后取消紧随其后的回答",
+      "pass": true,
+      "detail": "STOP_COMMAND_MUTE_RESPONSE"
+    },
+    {
+      "name": "F9 稳定模式（半双工）可回退",
+      "pass": true,
+      "detail": "12-22 21:45:34.803 I/DeskPetVoice(32192): ECHO mode=stable halfDuplex=true aec=false ns=false localBargeIn=false profile=natural threshold=0.12 confirm_ms=100 echo_margin=1.7"
+    },
+    {
+      "name": "F10 Mock 会话与人格提示注入",
+      "pass": true,
+      "detail": "12-22 21:45:53.442 I/DeskPetVoice(32192): PROMPT_BUILD chars=1321 time=137 persona=87 ctx=423 tool=472 model=mock-provider voice=Tina"
+    },
+    {
+      "name": "F11 停止后恢复本地监听",
+      "pass": true,
+      "detail": "{\"ok\": true, \"session\": {\"state\": \"LOCAL_LISTENING\", \"wake_listening\": true, \"wake_test\": false, \"wake_loaded\": true, \"privacy\": false, \"desktop_mode\": true, \"desktop_listening\": true, \"desktop_vad\": 0.08, \"desktop_require_name\": true, \"max_turns\": 12, \"max_session_sec\": 120, \"audio_profile\": \"natural\", \"interrupt_mode\": \"natural\", \"vad_silence_ms\": 800, \"aec\": false, \"ns\": false, \"half_duplex\": f"
+    },
+    {
+      "name": "G1 跨会话延迟统计可用",
+      "pass": true,
+      "detail": "{\"turn_first_audio\": {\"n\": 19, \"avg\": 414, \"p50\": 615, \"p95\": 752, \"max\": 810, \"min\": 20}, \"turn_play_start\": {\"n\": 11, \"avg\": 604, \"p50\": 673, \"p95\": 781, \"max\": 827, \"min\": 373}, \"turn_done\": {\"n\": 7, \"avg\": 3040, \"p50\": 2998, \"p95\": 3467, \"max\": 3467, \"min\": 2357}, \"barge_stop\": {\"n\": 10, \"avg\": 138, \"p50\": 99, \"p95\": 233, \"max\": 233, \"min\": 76}, \"mem_local\": {\"n\": 4, \"avg\": 267, \"p50\": 152, \"p"
+    },
+    {
+      "name": "H1 重启后人格/情绪/熟悉度保留",
+      "pass": false,
+      "detail": "{\"before\": 0, \"after\": 0.06766492873430252}"
+    },
+    {
+      "name": "H2 重启后待整理记忆状态保留",
+      "pass": true,
+      "detail": "17"
+    },
+    {
+      "name": "H3 重启后记忆仍在",
+      "pass": true,
+      "detail": "[\"备用钥匙放在客厅电视柜第二个抽屉\", \"用户的钥匙放在书房柜子\"]"
+    }
+  ]
+}

@@ -398,6 +398,11 @@ class MainActivity : Activity() {
         proactive?.onBackground()
         voice?.onBackground()
         eyeView.onPause()
+        // 回到后台前重申所有待触发提醒，避免刚创建就切后台时闹钟调度丢失（vivo 真机实测）
+        try {
+            com.deskpet.eyes.core.tasks.LocalTaskManager(this).rescheduleAll()
+        } catch (_: Exception) {
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {

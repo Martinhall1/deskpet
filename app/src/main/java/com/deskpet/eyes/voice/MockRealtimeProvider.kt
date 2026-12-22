@@ -50,10 +50,15 @@ class MockRealtimeProvider : RealtimeProvider {
                         Thread.sleep(28)
                     }
                     // 24kHz 单声道 PCM16 正弦音，每片 120ms，模拟流式播放
+                    // P4.11：取消后仍补发 2 片迟到音频（模拟服务端在收到 cancel 前的在途数据），
+                    // 客户端应丢弃且不播放，用于验证「取消后不再出声」
                     var sent = 0
-                    while (sent < AUDIO_CHUNKS && running && !cancelled) {
+                    var late = 0
+                    while (sent < AUDIO_CHUNKS && running) {
+                        if (cancelled && late >= 2) break
                         l.onAudio(tone(120))
                         sent++
+                        if (cancelled) late++
                         Thread.sleep(60)
                     }
                     if (!running) return@Thread
@@ -104,6 +109,7 @@ class MockRealtimeProvider : RealtimeProvider {
     companion object {
         private const val TAG = "DeskPetVoice"
         private const val ROUNDS = 2
-        private const val AUDIO_CHUNKS = 4
+        /** 12 片 × 120ms = 1.44s 播放，留出足够的自然打断测试窗口 */
+        private const val AUDIO_CHUNKS = 12
     }
 }

@@ -434,7 +434,17 @@ class LocalTaskManager(private val ctx: Context) {
             val pi = PendingIntent.getBroadcast(appCtx, triggerId.hashCode(), intent, flags)
             val exact = if (Build.VERSION.SDK_INT >= 31) alarmManager.canScheduleExactAlarms() else true
             if (Build.VERSION.SDK_INT >= 23 && exact) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                // 使用 setAlarmClock：用户可见的闹钟级调度，vivo OriginOS 后台冻结时也不会被延迟
+                try {
+                    val show = PendingIntent.getActivity(
+                        appCtx, 0,
+                        Intent(appCtx, com.deskpet.eyes.MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pi)
+                } catch (_: Exception) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             }

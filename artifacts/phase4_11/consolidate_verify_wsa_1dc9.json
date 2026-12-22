@@ -1,0 +1,376 @@
+{
+  "rid": "1dc9",
+  "steps": [
+    {
+      "cmd": "mem testadd 我叫林晓棠1dc9",
+      "r": {
+        "ok": true,
+        "uuid": "b8b61c13-f904-409d-acd8-34b9f0b3d423",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem testadd 我养了一只猫叫团子1dc9",
+      "r": {
+        "ok": true,
+        "uuid": "f685715d-694e-457f-bfd7-ef32c8e0bc63",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem testadd 我最喜欢的水果是芒果1dc9",
+      "r": {
+        "ok": true,
+        "uuid": "78199524-5667-404f-8105-f506307f3429",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem testadd 我的耳机放在床头柜第二个抽屉1dc9",
+      "r": {
+        "ok": true,
+        "uuid": "65016a73-2fcb-4e30-9511-97e45236b0d3",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem consolidate pending",
+      "r": {
+        "ok": true,
+        "pending": 4
+      }
+    },
+    {
+      "cmd": "mem consolidate",
+      "r": {
+        "ok": true,
+        "users": 4,
+        "facts": 4,
+        "kept": 2,
+        "rejected": 2,
+        "ms": 4007,
+        "model": "qwen-flash",
+        "saved": [
+          {
+            "op": "updated",
+            "content": "用户叫林晓棠",
+            "type": "BASIC_INFO"
+          },
+          {
+            "op": "created",
+            "content": "用户养了一只名叫团子的猫",
+            "type": "RELATIONSHIP"
+          }
+        ],
+        "pending_left": 0,
+        "until_ts": 1797950413271
+      }
+    },
+    {
+      "cmd": "mem related 林晓棠1dc9",
+      "r": {
+        "ok": true,
+        "query": "林晓棠1dc9",
+        "hits": [
+          {
+            "id": "d1c5649b-548a-4ab8-bbbf-9a53a604e075",
+            "type": "BASIC_INFO",
+            "content": "用户叫林晓棠",
+            "importance": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem related 团子1dc9",
+      "r": {
+        "ok": true,
+        "query": "团子1dc9",
+        "hits": [
+          {
+            "id": "85b1e165-b2f0-4d3d-a856-b321739be497",
+            "type": "HABIT",
+            "content": "用户养了一只叫团子的猫",
+            "importance": 0.7
+          },
+          {
+            "id": "3de6e71b-15e9-44c3-a708-8e63a09c9bf7",
+            "type": "RELATIONSHIP",
+            "content": "用户养了一只名叫团子的猫",
+            "importance": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem related 芒果1dc9",
+      "r": {
+        "ok": true,
+        "query": "芒果1dc9",
+        "hits": []
+      }
+    },
+    {
+      "cmd": "mem related 耳机1dc9",
+      "r": {
+        "ok": true,
+        "query": "耳机1dc9",
+        "hits": []
+      }
+    },
+    {
+      "cmd": "mem extract 我妈妈叫周慧1dc9",
+      "r": {
+        "ok": true,
+        "result": {
+          "actions": [
+            {
+              "op": "created",
+              "id": "a55a53ff-14ed-41d6-bcda-5d107bd75013",
+              "content": "用户的妈妈叫周慧1dc9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "mem related 周慧1dc9",
+      "r": {
+        "ok": true,
+        "query": "周慧1dc9",
+        "hits": [
+          {
+            "id": "a55a53ff-14ed-41d6-bcda-5d107bd75013",
+            "type": "RELATIONSHIP",
+            "content": "用户的妈妈叫周慧1dc9",
+            "importance": 0.85
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "tool forget_memory {\"id\":\"a55a53ff-14ed-41d6-bcda-5d107bd75013\"}",
+      "r": {
+        "ok": true,
+        "forgotten": 1,
+        "message": "已遗忘 1 条记忆"
+      }
+    },
+    {
+      "cmd": "mem extract 我妈妈叫周慧1dc9",
+      "r": {
+        "ok": true,
+        "result": {
+          "actions": [
+            {
+              "op": "blocked_tombstone",
+              "content": "用户的妈妈叫周慧1dc9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "mem testadd 我妈妈叫周慧1dc9，她是一名中学老师",
+      "r": {
+        "ok": true,
+        "uuid": "7b014d9b-9e38-4345-94ca-2dc6bfd68918",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem consolidate",
+      "r": {
+        "ok": true,
+        "users": 1,
+        "facts": 1,
+        "kept": 0,
+        "rejected": 1,
+        "ms": 1754,
+        "model": "qwen-flash",
+        "saved": [],
+        "pending_left": 0,
+        "until_ts": 1797950450163
+      }
+    },
+    {
+      "cmd": "mem related 周慧1dc9",
+      "r": {
+        "ok": true,
+        "query": "周慧1dc9",
+        "hits": []
+      }
+    },
+    {
+      "cmd": "mem search2 林晓棠1dc9",
+      "r": {
+        "ok": true,
+        "query": "林晓棠1dc9",
+        "retrieval": "semantic",
+        "elapsed_ms": 1646,
+        "local_hits": 1,
+        "terms": [
+          "林晓棠1dc9",
+          "林晓",
+          "晓棠"
+        ],
+        "hits": [
+          {
+            "id": "d1c5649b-548a-4ab8-bbbf-9a53a604e075",
+            "type": "BASIC_INFO",
+            "content": "用户叫林晓棠",
+            "importance": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem search2 团子1dc9",
+      "r": {
+        "ok": true,
+        "query": "团子1dc9",
+        "retrieval": "semantic",
+        "elapsed_ms": 1530,
+        "local_hits": 2,
+        "terms": [
+          "团子1dc9",
+          "团子"
+        ],
+        "hits": [
+          {
+            "id": "85b1e165-b2f0-4d3d-a856-b321739be497",
+            "type": "HABIT",
+            "content": "用户养了一只叫团子的猫",
+            "importance": 0.7
+          },
+          {
+            "id": "3de6e71b-15e9-44c3-a708-8e63a09c9bf7",
+            "type": "RELATIONSHIP",
+            "content": "用户养了一只名叫团子的猫",
+            "importance": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem search2 芒果1dc9",
+      "r": {
+        "ok": true,
+        "query": "芒果1dc9",
+        "retrieval": "local",
+        "elapsed_ms": 890,
+        "local_hits": 0,
+        "terms": [
+          "芒果1dc9",
+          "芒果"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "cmd": "mem search2 耳机1dc9",
+      "r": {
+        "ok": true,
+        "query": "耳机1dc9",
+        "retrieval": "local",
+        "elapsed_ms": 622,
+        "local_hits": 0,
+        "terms": [
+          "耳机1dc9",
+          "耳机"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "cmd": "mem search2 周慧1dc9",
+      "r": {
+        "ok": true,
+        "query": "周慧1dc9",
+        "retrieval": "local",
+        "elapsed_ms": 1240,
+        "local_hits": 0,
+        "terms": [
+          "周慧1dc9",
+          "周慧"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "cmd": "async clear",
+      "r": {
+        "ok": true
+      }
+    }
+  ],
+  "pending": 4,
+  "consolidate": {
+    "ok": true,
+    "users": 4,
+    "facts": 4,
+    "kept": 2,
+    "rejected": 2,
+    "ms": 4007,
+    "model": "qwen-flash",
+    "saved": [
+      {
+        "op": "updated",
+        "content": "用户叫林晓棠",
+        "type": "BASIC_INFO"
+      },
+      {
+        "op": "created",
+        "content": "用户养了一只名叫团子的猫",
+        "type": "RELATIONSHIP"
+      }
+    ],
+    "pending_left": 0,
+    "until_ts": 1797950413271
+  },
+  "usage": [
+    "12-22 22:40:21.617  5114  5255 I DeskPetVoice: MEM_CONSOLIDATE_USAGE tokens=259/64/323 out_chars=195",
+    "12-22 22:40:25.598  5114  5255 I DeskPetVoice: MEM_CONSOLIDATE ok=true users=4 facts=4 kept=2 rejected=2 ms=4007 model=qwen-flash pending_left=0"
+  ],
+  "verify": {
+    "林晓棠": [
+      "用户叫林晓棠"
+    ],
+    "团子": [
+      "用户养了一只叫团子的猫",
+      "用户养了一只名叫团子的猫"
+    ],
+    "芒果": [],
+    "耳机": []
+  },
+  "forget": {
+    "ok": true,
+    "forgotten": 1,
+    "message": "已遗忘 1 条记忆"
+  },
+  "rule_reextract": {
+    "ok": true,
+    "result": {
+      "actions": [
+        {
+          "op": "blocked_tombstone",
+          "content": "用户的妈妈叫周慧1dc9"
+        }
+      ]
+    }
+  },
+  "reconsolidate": {
+    "ok": true,
+    "users": 1,
+    "facts": 1,
+    "kept": 0,
+    "rejected": 1,
+    "ms": 1754,
+    "model": "qwen-flash",
+    "saved": [],
+    "pending_left": 0,
+    "until_ts": 1797950450163
+  },
+  "after_tomb_hits": [],
+  "cleanup": []
+}

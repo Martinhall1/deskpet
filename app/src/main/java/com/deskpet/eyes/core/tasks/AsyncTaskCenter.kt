@@ -75,6 +75,11 @@ object AsyncTaskCenter {
         val job = AsyncJob(id = newId(), kind = "SEARCH", key = key, query = q)
         return start(job) {
             val r = InformationProvider(ctx.applicationContext).search(q, freshness, refresh)
+            // 已被用户取消：丢弃迟到结果，不覆盖状态、不投递
+            if (job.state == "CANCELLED") {
+                Log.i(TAG, "ASYNC_DISCARD_CANCELLED id=${job.id}")
+                return@start
+            }
             if (r.optBoolean("ok", false)) {
                 val summary = r.optString("summary")
                 job.sources = r.optJSONArray("sources")?.length() ?: 0
@@ -116,19 +121,30 @@ object AsyncTaskCenter {
                 job.finishedAt = System.currentTimeMillis()
                 inflight.remove(job.key)
                 val ms = job.finishedAt - t0
-                recordLatency(ms, job.state)
-                Log.i(
-                    TAG,
-                    "ASYNC_DONE kind=${job.kind} id=${job.id} state=${job.state} answer_ms=$ms " +
-                        "sources=${job.sources} query=${job.query.take(20)}",
-                )
-                if (job.notify && job.state == "DONE") {
-                    val delivered = try {
-                        onResult?.invoke(job) ?: false
-                    } catch (_: Exception) {
-                        false
+                if (job.state == "CANCELLED") {
+                    // 取消后的迟到结果：不播报、不入队、不计入成功统计
+                    Log.i(TAG, "ASYNC_CANCELLED_DONE kind=${job.kind} id=${job.id} answer_ms=$ms")
+                } else {
+                    recordLatency(ms, job.state)
+                    if (job.kind == "SEARCH") {
+                        try {
+                            com.deskpet.eyes.core.metrics.LatencyRegistry.record("search_answer", ms)
+                        } catch (_: Exception) {
+                        }
                     }
-                    if (!delivered) enqueue(job)
+                    Log.i(
+                        TAG,
+                        "ASYNC_DONE kind=${job.kind} id=${job.id} state=${job.state} answer_ms=$ms " +
+                            "sources=${job.sources} query=${job.query.take(20)}",
+                    )
+                    if (job.notify && job.state == "DONE") {
+                        val delivered = try {
+                            onResult?.invoke(job) ?: false
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!delivered) enqueue(job)
+                    }
                 }
             }
         }
@@ -143,7 +159,7 @@ object AsyncTaskCenter {
         .put("task_id", job.id)
         .put("query", job.query)
         .put("message", "正在查询，查到马上告诉你")
-        .put("first_feedback_ms", 0)
+        .put("first_feedback_ms", (System.currentTimeMillis() - job.submittedAt).coerceAtLeast(0))
         .put("note", "结果会在查完后主动告知，不用重复问；普通对话不受影响")
 
     fun cancel(id: String): Boolean {

@@ -2,6 +2,7 @@ package com.deskpet.eyes.core.memory
 
 import android.content.Context
 import android.util.Log
+import com.deskpet.eyes.BuildConfig
 import com.deskpet.eyes.core.data.SqliteRepositories
 import com.deskpet.eyes.core.domain.DEFAULT_USER_ID
 import com.deskpet.eyes.core.domain.Memory
@@ -10,8 +11,14 @@ import com.deskpet.eyes.core.domain.MemoryStatus
 import com.deskpet.eyes.core.domain.MemoryType
 import com.deskpet.eyes.core.device.DeviceIdentity
 import com.deskpet.eyes.core.event.EventBus
+import com.deskpet.eyes.voice.SecureStore
+import com.deskpet.eyes.voice.VoiceStore
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /** 从用户话语中抽取出的候选记忆事实。 */
 data class ExtractedFact(
@@ -278,6 +285,45 @@ object MemoryRules {
         return out.take(8).joinToString(",")
     }
 
+    /**
+     * 墓碑命中判定：只有命中"有辨识度"的词（≥3字词，或非通用词）才算命中，
+     * 避免遗忘"充电器位置"后因为共有"放在/抽屉"等通用词而误拦其它无关记忆。
+     */
+    private val GENERIC_TOMBSTONE_TERMS = setOf(
+        // 偏好/动作/模板结构词
+        "喜欢", "不喜", "户喜", "户不", "爱吃", "爱喝", "欢吃", "欢喝", "讨厌", "不爱",
+        "放在", "搁在", "收在", "摆在", "存在", "用户", "户的", "户叫", "户名", "户养", "户计",
+        "户每", "户最", "户在", "户做", "户上", "户去", "户母", "户父", "户平", "户有", "户说",
+        "户想", "户要", "我的", "你的", "他的", "她的", "我们", "你们", "他们", "她们", "自己",
+        "的妈", "妈妈", "爸爸", "妈叫", "爸叫", "名叫", "名为", "叫做", "叫什", "叫啥", "名字",
+        "称呼", "母亲", "父亲", "家人", "问题", "事情", "东西",
+        // 位置/家具/房间通用词
+        "位置", "在哪", "哪里", "哪儿", "地方", "抽屉", "桌子", "柜子", "房间", "书房", "卧室",
+        "客厅", "厨房", "餐厅", "阳台", "卫生间", "沙发", "椅子", "床头", "冰箱", "茶几", "电视",
+        "空调", "衣柜", "书架", "鞋柜", "左边", "右边", "中间", "上面", "下面", "里面", "外面",
+        "旁边", "附近", "第二", "第三", "第一", "第一个", "一个", "两个", "三个",
+        // 时间/计划/语气词
+        "什么", "怎么", "为什么", "最近", "之前", "以后", "准备", "每天", "每周", "晚上", "早上",
+        "中午", "下午", "上午", "习惯", "周末", "今天", "明天", "昨天", "上周", "下周", "今年",
+        "明年", "去年", "元旦", "假期", "时候", "已经", "现在", "可以", "不是", "就是", "还是",
+        "但是", "因为", "所以", "如果", "然后", "一下", "这个", "那个", "这些", "那些", "还有",
+        "打算", "计划", "没有", "不是",
+    )
+
+    /** 含这些虚词/数量/人称字的多为跨词边界的碎片二元组，不作为墓碑强匹配词。 */
+    private const val TOMBSTONE_BOUNDARY_CHARS = "的了的在是有把被和与及就都也还又很太更最不没会能要想去来上下里外中边这那一二三两第个么吗呢吧啊呀户我你他她们"
+
+    fun isTombstoned(text: String, tombstones: List<String>): Boolean {
+        if (text.isBlank() || tombstones.isEmpty()) return false
+        for (t in tombstones) {
+            if (t.length < 2 || !text.contains(t)) continue
+            if (t.any { it in TOMBSTONE_BOUNDARY_CHARS }) continue
+            if (t.length >= 3) return true
+            if (t !in GENERIC_TOMBSTONE_TERMS) return true
+        }
+        return false
+    }
+
     /** 用于遗忘后过滤历史/摘要的墓碑词（去掉停用词）。 */
     fun tombstoneTermsOf(content: String, keywords: String = ""): List<String> {
         val terms = LinkedHashSet<String>()
@@ -415,26 +461,270 @@ class MemoryManager(private val ctx: Context) {
     }
 
     /** P4.7 关联检索：直接命中 + 共享关键词的一跳关联（不引入向量库）。 */
-    fun relatedMemories(query: String, limit: Int = 8): List<Memory> {
+    fun relatedMemories(query: String, limit: Int = 8): List<Memory> = searchSmart(query, limit, allowSemantic = false).memories
+
+    /** P4.11 智能检索结果（含检索方式与耗时，便于对比与日志）。 */
+    data class SmartSearchResult(
+        val memories: List<Memory>,
+        val retrieval: String,
+        val elapsedMs: Long,
+        val localHits: Int,
+        val expandedTerms: List<String>,
+    )
+
+    /**
+     * P4.11 自然语言关联检索：
+     * 本地快速检索（关键词 + 同义/口语扩展 + 字面二元组 + 类型加权）
+     * → 命中弱且允许语义时，用低成本文本模型对候选做一次重排序（仅显式检索时调用，不在每轮对话调用）
+     * → 结果带 5 分钟缓存，避免重复请求。
+     */
+    fun searchSmart(query: String, limit: Int = 8, allowSemantic: Boolean = false): SmartSearchResult {
         val q = query.trim()
-        if (q.isEmpty()) return repos.memories.listActive(limit = limit)
-        val base = try {
-            repos.memories.search(q, limit = limit)
+        val t0 = System.currentTimeMillis()
+        if (q.isEmpty()) return SmartSearchResult(repos.memories.listActive(limit = limit), "local", 0, 0, emptyList())
+        val terms = expandTerms(q)
+        val actives = try {
+            repos.memories.listActive(limit = 300)
         } catch (_: Exception) {
             emptyList()
         }
-        val ids = base.map { it.id }.toHashSet()
-        val terms = LinkedHashSet<String>()
-        for (m in base) m.keywords.split(",").map { it.trim() }.filter { it.length >= 2 }.forEach { terms.add(it) }
-        if (terms.isEmpty()) return base
-        val extra = try {
-            repos.memories.listActive(limit = 120).filter { m ->
-                m.id !in ids && m.keywords.split(",").any { it.trim().length >= 2 && it.trim() in terms }
+        val scored = ArrayList<Pair<Memory, Float>>()
+        for (m in actives) {
+            val s = scoreMemory(m, q, terms)
+            if (s > 0f) scored.add(m to s)
+        }
+        scored.sortByDescending { it.second }
+        var localHits = scored.size
+        var result = scored.take(limit).map { it.first }
+        var retrieval = "local"
+        val topScore = scored.firstOrNull()?.second ?: 0f
+        // 命中弱：本地分数低或候选很少时，才考虑低成本语义重排（且只对显式检索开启）
+        if (allowSemantic && semanticEnabled() && (topScore < 6f || localHits < 2)) {
+            val cacheKey = "sem_" + Integer.toHexString((q + "|" + limit).hashCode())
+            val cached = try {
+                val raw = prefs.getString(cacheKey, null)
+                if (raw != null) {
+                    val o = JSONObject(raw)
+                    if (System.currentTimeMillis() - o.optLong("ts", 0) < 5 * 60_000L) o.optJSONArray("ids") else null
+                } else null
+            } catch (_: Exception) {
+                null
             }
-        } catch (_: Exception) {
-            emptyList()
+            if (cached != null) {
+                val byId = actives.associateBy { it.id }
+                val picked = ArrayList<Memory>()
+                for (i in 0 until cached.length()) cached.optString(i).let { id -> byId[id]?.let { picked.add(it) } }
+                if (picked.isNotEmpty()) {
+                    result = picked.take(limit)
+                    retrieval = "semantic_cache"
+                }
+            } else {
+                val cands = (scored.take(15).map { it.first } + actives.sortedByDescending { it.importance }.take(15))
+                    .distinctBy { it.id }.take(18)
+                val sem = callSemanticRerank(q, cands)
+                if (sem != null) {
+                    val byId = actives.associateBy { it.id }
+                    val picked = sem.mapNotNull { byId[it] }
+                    if (picked.isNotEmpty()) {
+                        result = picked.take(limit)
+                        retrieval = "semantic"
+                        try {
+                            prefs.edit().putString(
+                                cacheKey,
+                                JSONObject().put("ts", System.currentTimeMillis())
+                                    .put("ids", JSONArray(picked.map { it.id })).toString(),
+                            ).apply()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
         }
-        return (base + extra).distinctBy { it.id }.sortedByDescending { it.importance }.take(limit)
+        val elapsed = System.currentTimeMillis() - t0
+        try {
+            com.deskpet.eyes.core.metrics.LatencyRegistry.record(
+                if (retrieval.startsWith("semantic")) "mem_semantic" else "mem_local", elapsed,
+            )
+        } catch (_: Exception) {
+        }
+        return SmartSearchResult(result, retrieval, elapsed, localHits, terms)
+    }
+
+    private fun semanticEnabled(): Boolean = try {
+        VoiceStore(appCtx).load().semanticMemoryEnabled
+    } catch (_: Exception) {
+        true
+    }
+
+    /** 同义/口语扩展：把用户口语词映射到记忆里可能出现的表达。 */
+    fun expandTerms(query: String): List<String> {
+        val out = LinkedHashSet<String>()
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        for (group in SYNONYM_GROUPS) {
+            if (group.any { q.contains(it) }) out.addAll(group)
+        }
+        // 连续中文/英文数字片段（去掉常见停用词与代词）
+        val runs = Regex("[\\u4e00-\\u9fa5A-Za-z0-9]{2,}").findAll(q).map { it.value }.toList()
+        for (r in runs) {
+            if (r !in STOPWORDS && r.length in 2..12) out.add(r)
+        }
+        // 二元组：模糊描述也能部分命中
+        val han = q.replace(Regex("[^\\u4e00-\\u9fa5]"), "")
+        if (han.length >= 2) {
+            for (i in 0 until han.length - 1) {
+                val bg = han.substring(i, i + 2)
+                if (bg !in STOPWORDS) out.add(bg)
+            }
+        }
+        return out.take(40).toList()
+    }
+
+    private fun scoreMemory(m: Memory, query: String, terms: List<String>): Float {
+        val content = m.content.lowercase()
+        val kw = m.keywords.lowercase()
+        var score = 0f
+        var matched = 0
+        for (t in terms) {
+            if (t.length < 2) continue
+            if (content.contains(t)) {
+                matched++
+                score += if (t.length >= 3) 3.0f else 2.0f
+            } else if (kw.contains(t)) {
+                matched++
+                score += 1.6f
+            }
+        }
+        if (matched == 0) return 0f
+        score += matched * 0.8f
+        score += m.importance * 1.2f
+        // 类型加权：按问句意图偏向对应记忆类型
+        val intent = when {
+            Regex("(放哪|在哪|哪儿|哪里|位置|找不|钥匙|充电|快递)").containsMatchIn(query) -> MemoryType.ITEM_LOCATION
+            Regex("(项目|板子|工程|进展|搞|调试|做|方案|系统)").containsMatchIn(query) -> MemoryType.PROJECT
+            Regex("(旅游|旅行|度假|假期|打算|计划|准备|要去)").containsMatchIn(query) -> MemoryType.GOAL
+            Regex("(喜欢|爱吃|爱喝|讨厌|口味|偏好)").containsMatchIn(query) -> MemoryType.PREFERENCE
+            Regex("(妈妈|爸爸|老婆|老公|家人|朋友|同事|谁)").containsMatchIn(query) -> MemoryType.RELATIONSHIP
+            Regex("(习惯|每天|一般|通常)").containsMatchIn(query) -> MemoryType.HABIT
+            else -> null
+        }
+        if (intent != null && m.type == intent) score += 1.5f
+        // 短查询更依赖精确词，长查询适当归一
+        if (terms.size > 12) score *= 0.9f
+        return score
+    }
+
+    /** 低成本模型语义重排序：返回按相关性排序的记忆 id 列表；失败返回 null。 */
+    private fun callSemanticRerank(query: String, candidates: List<Memory>): List<String>? {
+        if (candidates.isEmpty()) return null
+        val key = com.deskpet.eyes.voice.SecureStore.get(appCtx).ifBlank { BuildConfig.QWEN_API_KEY }.trim()
+        if (key.isEmpty()) return null
+        val settings = try {
+            VoiceStore(appCtx).load()
+        } catch (_: Exception) {
+            null
+        }
+        val model = settings?.semanticMemoryModel?.ifBlank { "qwen-flash" } ?: "qwen-flash"
+        val host = if (settings?.region == "singapore") "dashscope-intl.aliyuncs.com" else "dashscope.aliyuncs.com"
+        val url = "https://$host/api/v1/services/aigc/text-generation/generation"
+        val items = JSONArray()
+        for (m in candidates) items.put(JSONObject().put("id", m.id).put("content", m.content.take(60)))
+        val system = "你是记忆检索助手。根据用户问题，从候选记忆里选出真正相关的记忆，按相关性从高到低排序。\n" +
+            "规则：只选语义相关或能回答问题的；不要选仅字面相似但无关的；没有相关的就返回空数组；最多选 5 条。\n" +
+            "只输出 JSON：{\"ids\":[\"id1\",\"id2\"]}"
+        val body = JSONObject()
+            .put("model", model)
+            .put(
+                "input",
+                JSONObject().put(
+                    "messages",
+                    JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", system))
+                        .put(JSONObject().put("role", "user").put("content", "问题：$query\n候选：$items")),
+                ),
+            )
+            .put("parameters", JSONObject().put("result_format", "message").put("max_tokens", 200).put("temperature", 0.0))
+        return try {
+            val t0 = System.currentTimeMillis()
+            val req = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $key")
+                .header("Content-Type", "application/json")
+                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "MEM_SEMANTIC_HTTP ${resp.code}")
+                    return null
+                }
+                val payload = JSONObject(text)
+                val output = payload.optJSONObject("output") ?: JSONObject()
+                val content = output.optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.optString("content") ?: ""
+                val usage = payload.optJSONObject("usage") ?: JSONObject()
+                recordSemanticUsage(model, usage.optInt("input_tokens", 0), usage.optInt("output_tokens", 0), usage.optInt("total_tokens", 0))
+                val ids = ArrayList<String>()
+                val a = content.indexOf('[')
+                val b = content.lastIndexOf(']')
+                if (a >= 0 && b > a) {
+                    val arr = JSONArray(content.substring(a, b + 1))
+                    val valid = candidates.map { it.id }.toSet()
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optString(i)
+                        if (id in valid) ids.add(id)
+                    }
+                }
+                Log.i(TAG, "MEM_SEMANTIC ok=true candidates=${candidates.size} picked=${ids.size} ms=${System.currentTimeMillis() - t0} tokens=${usage.optInt("total_tokens", 0)}")
+                ids
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "MEM_SEMANTIC_FAIL ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun recordSemanticUsage(model: String, tin: Int, tout: Int, ttotal: Int) {
+        try {
+            com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).writableDatabase.insert(
+                "usage_records", null,
+                android.content.ContentValues().apply {
+                    put("id", com.deskpet.eyes.core.domain.Ids.newId())
+                    put("session_id", "semantic_search")
+                    put("conversation_id", "")
+                    put("model", "semantic:$model")
+                    put("input_tokens", tin)
+                    put("output_tokens", tout)
+                    put("total_tokens", if (ttotal > 0) ttotal else tin + tout)
+                    put("cost_status", "ESTIMATE")
+                    put("created_at", System.currentTimeMillis())
+                },
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---------------- P4.11 记忆变更审计（最近新增/修改/遗忘） ----------------
+
+    fun recordChange(op: String, content: String, id: String = "") {
+        try {
+            val arr = JSONArray(prefs.getString("recent_changes", "[]"))
+            val out = JSONArray()
+            val start = (arr.length() - 39).coerceAtLeast(0)
+            for (i in start until arr.length()) out.put(arr.get(i))
+            out.put(
+                JSONObject().put("op", op).put("content", content.take(80))
+                    .put("id", id).put("ts", System.currentTimeMillis()),
+            )
+            prefs.edit().putString("recent_changes", out.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun recentChanges(limit: Int = 20): List<JSONObject> = try {
+        val arr = JSONArray(prefs.getString("recent_changes", "[]"))
+        val out = ArrayList<JSONObject>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(it) }
+        out.reversed().take(limit.coerceIn(1, 40))
+    } catch (_: Exception) {
+        emptyList()
     }
 
     /** 当前临时状态（未过期的 TEMPORARY 记忆），用于注入会话上下文。 */
@@ -468,6 +758,7 @@ class MemoryManager(private val ctx: Context) {
                         if (p.sourceMemoryId == old.id) repos.profiles.remove(p.key)
                     }
                     Log.i(TAG, "MEMORY_SUPERSEDED old=${old.content.take(30)} new=${f.content.take(30)}")
+                    recordChange("superseded", old.content, old.id)
                     EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", old.id).put("reason", "superseded"))
                 }
             }
@@ -491,6 +782,7 @@ class MemoryManager(private val ctx: Context) {
                 if (sourceRef.isNotEmpty()) repos.memories.addSource(similar.id, "message", sourceRef, f.content)
                 EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", similar.id).put("reason", "merged"))
                 Log.i(TAG, "MEMORY_MERGED id=${similar.id} ${similar.content.take(20)} -> ${f.content.take(20)}")
+                recordChange("updated", f.content, similar.id)
                 return JSONObject().put("op", "updated").put("id", similar.id).put("content", f.content)
             }
         }
@@ -516,7 +808,24 @@ class MemoryManager(private val ctx: Context) {
                 if (f.profileKey != null && f.profileValue != null) repos.profiles.put(f.profileKey, f.profileValue, 1f, existing.id)
                 EventBus.emit(EventBus.Types.MEMORY_CREATED, JSONObject().put("id", existing.id).put("type", f.type.name).put("revived", true))
                 Log.i(TAG, "MEMORY_REVIVED id=${existing.id} content=${f.content.take(30)}")
+                recordChange("revived", f.content, existing.id)
                 return JSONObject().put("op", "revived").put("id", existing.id).put("content", f.content)
+            }
+            // P4.11 已过期的临时状态或带 TTL 的重复写入：刷新有效期，而不是当作重复忽略
+            val nowEx = System.currentTimeMillis()
+            val expired = existing.expiresAt != null && existing.expiresAt!! <= nowEx
+            if (expired || f.ttlMs > 0) {
+                val refreshed = existing.copy(
+                    expiresAt = if (f.ttlMs > 0) nowEx + f.ttlMs else null,
+                    keywords = if (f.keywords.isNotBlank()) f.keywords else existing.keywords,
+                    updatedAt = nowEx,
+                    version = existing.version + 1,
+                )
+                if (repos.memories.update(refreshed)) {
+                    recordChange("updated", f.content, existing.id)
+                    Log.i(TAG, "MEMORY_REFRESHED id=${existing.id} ttl=${f.ttlMs}")
+                    return JSONObject().put("op", "updated").put("id", existing.id).put("content", f.content).put("refreshed", true)
+                }
             }
             return JSONObject().put("op", "duplicate").put("id", existing.id).put("content", f.content)
         }
@@ -542,6 +851,7 @@ class MemoryManager(private val ctx: Context) {
         if (sourceRef.isNotEmpty()) repos.memories.addSource(m.id, "message", sourceRef, f.content)
         prefs.edit().putString("last_memory_id", m.id).apply()
         EventBus.emit(EventBus.Types.MEMORY_CREATED, JSONObject().put("id", m.id).put("type", m.type.name))
+        recordChange("created", m.content, m.id)
         if (f.profileKey != null && f.profileValue != null) {
             // 同一画像键的旧记忆归档，避免冲突
             repos.profiles.all().filter { it.key == f.profileKey && it.sourceMemoryId != null && it.sourceMemoryId != m.id }
@@ -571,6 +881,7 @@ class MemoryManager(private val ctx: Context) {
             if (repos.memories.softDelete(m.id)) {
                 n++
                 recordTombstone(m)
+                recordChange("forgotten", m.content, m.id)
                 for (f in repos.profiles.all()) {
                     if (f.sourceMemoryId == m.id) repos.profiles.remove(f.key)
                 }
@@ -586,6 +897,7 @@ class MemoryManager(private val ctx: Context) {
         if (m.status != MemoryStatus.ACTIVE) return 0
         if (!repos.memories.softDelete(id)) return 0
         recordTombstone(m)
+        recordChange("forgotten", m.content, m.id)
         for (f in repos.profiles.all()) {
             if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
         }
@@ -602,6 +914,7 @@ class MemoryManager(private val ctx: Context) {
         val ok = repos.memories.softDelete(id)
         if (ok) {
             recordTombstone(m)
+            recordChange("forgotten", m.content, m.id)
             for (f in repos.profiles.all()) {
                 if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
             }
@@ -636,6 +949,7 @@ class MemoryManager(private val ctx: Context) {
             }
             EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", id))
             Log.i(TAG, "MEMORY_UPDATED id=$id content=${content.take(30)}")
+            recordChange("updated", content, id)
         }
         return ok
     }
@@ -755,7 +1069,7 @@ class MemoryManager(private val ctx: Context) {
     }
 
     private fun containsTombstone(text: String, tombstones: List<String>): Boolean =
-        tombstones.any { it.length >= 2 && text.contains(it) }
+        MemoryRules.isTombstoned(text, tombstones)
 
     /** 导出结构化 JSON（不含 API Key / 录音等敏感凭证）。 */
     fun exportJson(): JSONObject {
@@ -788,5 +1102,39 @@ class MemoryManager(private val ctx: Context) {
 
     companion object {
         private const val TAG = "DeskPetVoice"
+
+        /** 中文口语/同义表达扩展组（用于本地快速检索，不调用模型）。 */
+        private val SYNONYM_GROUPS: List<Set<String>> = listOf(
+            setOf("钥匙", "锁匙", "开门", "门禁卡", "门卡"),
+            setOf("放", "搁", "收", "摆", "存", "位置", "在哪", "哪里", "哪儿"),
+            setOf("项目", "工程", "板子", "方案", "系统", "代码", "需求", "开发", "搞"),
+            setOf("旅游", "旅行", "度假", "出去玩", "出游", "假期", "行程", "放假"),
+            setOf("猫", "猫咪", "小猫", "狗", "狗狗", "宠物"),
+            setOf("妈妈", "妈", "母亲", "爸爸", "爸", "父亲", "家人"),
+            setOf("老婆", "妻子", "爱人", "老公", "丈夫"),
+            setOf("喜欢", "爱吃", "爱喝", "偏好", "口味"),
+            setOf("不喜欢", "讨厌", "不爱", "忌口"),
+            setOf("累", "疲惫", "加班", "忙", "困"),
+            setOf("电脑", "主机", "机器", "台式机"),
+            setOf("手机", "电话"),
+            setOf("充电器", "充电线", "充电头", "数据线"),
+            setOf("药", "吃药", "药品"),
+        )
+
+        private val STOPWORDS: Set<String> = setOf(
+            "我", "我的", "你", "你的", "他", "她", "它", "我们", "之前", "以前", "刚才", "那个", "这个",
+            "什么", "怎么", "为什么", "哪个", "哪儿", "哪里", "谁", "多少", "几", "什么时候", "来着",
+            "请问", "还记得", "记得", "一下", "一个", "把", "被", "在", "是", "有", "的", "了", "吗", "呢",
+            "啊", "呀", "吧", "过", "呢", "事情", "东西", "时候", "那", "这", "我前几天", "前几天",
+            "一直", "搞的", "什么来着", "放在哪", "放哪", "哪里来着", "去哪儿", "去哪",
+        )
+
+        private val client: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
+        }
     }
 }

@@ -125,6 +125,33 @@ class MemoryActivity : Activity() {
             for (m in hits) content.addView(memoryRow(m.id, m.content, "重要度 ${m.importance} · ${m.type.name}"))
         }
 
+        // P4.11 最近记忆变更（新增/修改/遗忘审计）
+        section("最近记忆变更（P4.11）")
+        try {
+            val changes = MemoryManager(this).recentChanges()
+            if (changes.isEmpty()) {
+                content.addView(item("暂无变更记录（对话或手动整理后会出现）", null))
+            } else {
+                val sb = StringBuilder()
+                val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                for (c in changes.take(12)) {
+                    val op = when (c.optString("op")) {
+                        "created" -> "新增"
+                        "updated" -> "修改"
+                        "revived" -> "恢复"
+                        "forgotten" -> "遗忘"
+                        "superseded" -> "覆盖"
+                        else -> c.optString("op")
+                    }
+                    sb.append(fmt.format(java.util.Date(c.optLong("ts")))).append(" [").append(op).append("] ")
+                        .append(c.optString("content").take(40)).append('\n')
+                }
+                content.addView(item(sb.toString().trim(), null))
+            }
+        } catch (e: Exception) {
+            content.addView(item("变更记录读取失败：${e.javaClass.simpleName}", null))
+        }
+
         section("用户画像")
         val profile = repos.profiles.all()
         if (profile.isEmpty()) content.addView(item("暂无画像信息（说「我叫…」「以后叫我…」即可建立）", null))

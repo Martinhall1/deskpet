@@ -50,6 +50,8 @@ enum class PersonaEvent {
     USER_MESSAGE, QUESTION, PRAISE, COMPLAINT, USER_SAD, LAUGH, INTERRUPT,
     TOOL_FAIL, PROACTIVE_ACCEPTED, PROACTIVE_REJECTED, PROACTIVE_IGNORED,
     SESSION_END, ALARM_RING, WAKE,
+    // P4.11 对话事件即时驱动
+    USER_SPEAK_START, USER_HAPPY, USER_TIRED, USER_CONFUSED, TASK_DONE,
 }
 
 class PersonaEngine(private val ctx: Context) {
@@ -224,6 +226,27 @@ class PersonaEngine(private val ctx: Context) {
                 state.arousal = bump(state.arousal, 0.05f)
                 state.curiosity = bump(state.curiosity, 0.03f)
             }
+            PersonaEvent.USER_SPEAK_START -> {
+                state.curiosity = bump(state.curiosity, 0.015f)
+                state.arousal = bump(state.arousal, 0.02f)
+            }
+            PersonaEvent.USER_HAPPY -> {
+                state.pleasure = bump(state.pleasure, 0.07f)
+                state.arousal = bump(state.arousal, 0.04f)
+            }
+            PersonaEvent.USER_TIRED -> {
+                state.care = bump(state.care, 0.12f)
+                state.arousal = bump(state.arousal, -0.04f)
+                state.pleasure = bump(state.pleasure, -0.02f)
+            }
+            PersonaEvent.USER_CONFUSED -> {
+                state.curiosity = bump(state.curiosity, 0.06f)
+                state.care = bump(state.care, 0.03f)
+            }
+            PersonaEvent.TASK_DONE -> {
+                state.pleasure = bump(state.pleasure, 0.06f)
+                state.arousal = bump(state.arousal, 0.04f)
+            }
         }
         persist()
     }
@@ -374,10 +397,13 @@ class PersonaEngine(private val ctx: Context) {
     fun classify(text: String): PersonaEvent {
         val t = text.trim()
         return when {
-            Regex("(谢谢|辛苦了|真好|喜欢你|厉害|棒)").containsMatchIn(t) -> PersonaEvent.PRAISE
+            Regex("(累死了|好累|累了|困了|没睡好|加班|疲惫|撑不住|压力好大|烦死了)").containsMatchIn(t) -> PersonaEvent.USER_TIRED
+            Regex("(不懂|没听懂|什么意思|糊涂|搞不清|怎么回事|疑惑)").containsMatchIn(t) -> PersonaEvent.USER_CONFUSED
+            Regex("(谢谢|辛苦了|真好|喜欢你|厉害|棒|可爱|聪明)").containsMatchIn(t) -> PersonaEvent.PRAISE
             Regex("(烦|讨厌|你怎么这样|不对|错了|笨)").containsMatchIn(t) -> PersonaEvent.COMPLAINT
-            Regex("(难过|伤心|累了|烦死了|压力大|不开心)").containsMatchIn(t) -> PersonaEvent.USER_SAD
-            Regex("哈哈|嘿嘿|笑死|真逗").containsMatchIn(t) -> PersonaEvent.LAUGH
+            Regex("(难过|伤心|不开心|郁闷)").containsMatchIn(t) -> PersonaEvent.USER_SAD
+            Regex("哈哈|嘿嘿|笑死|真逗|太好笑").containsMatchIn(t) -> PersonaEvent.LAUGH
+            Regex("(开心|高兴|太好了|好耶|真爽|棒极了)").containsMatchIn(t) -> PersonaEvent.USER_HAPPY
             t.endsWith("?") || t.endsWith("？") || Regex("(吗|呢|什么|怎么|为什么|哪)").containsMatchIn(t) -> PersonaEvent.QUESTION
             else -> PersonaEvent.USER_MESSAGE
         }

@@ -1,0 +1,424 @@
+{
+  "rid": "9018",
+  "steps": [
+    {
+      "cmd": "mem testadd 我叫林晓棠9018",
+      "r": {
+        "ok": true,
+        "uuid": "fc4d2e0b-748a-4b93-abbb-fd008c84b565",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem testadd 我养了一只猫叫团子9018",
+      "r": {
+        "ok": true,
+        "uuid": "68a8e49f-2814-4b6d-ba1f-7c4f1650633e",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem testadd 我最喜欢的水果是芒果9018",
+      "r": {
+        "ok": true,
+        "uuid": "f5d5d066-9936-428b-bf95-0c5104de4b6d",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem testadd 我的耳机放在床头柜第二个抽屉9018",
+      "r": {
+        "ok": true,
+        "uuid": "77d73514-df29-49d0-88fa-8713d931277d",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem consolidate pending",
+      "r": {
+        "ok": true,
+        "pending": 4
+      }
+    },
+    {
+      "cmd": "mem consolidate",
+      "r": {
+        "ok": true,
+        "users": 4,
+        "facts": 4,
+        "kept": 1,
+        "rejected": 3,
+        "ms": 3670,
+        "model": "qwen-flash",
+        "saved": [
+          {
+            "op": "created",
+            "content": "用户的耳机放在床头柜第二个抽屉",
+            "type": "ITEM_LOCATION"
+          }
+        ],
+        "pending_left": 0,
+        "until_ts": 1797952636126
+      }
+    },
+    {
+      "cmd": "mem related 林晓棠9018",
+      "r": {
+        "ok": true,
+        "query": "林晓棠9018",
+        "hits": [
+          {
+            "id": "d1c5649b-548a-4ab8-bbbf-9a53a604e075",
+            "type": "BASIC_INFO",
+            "content": "用户名叫林晓棠",
+            "importance": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem related 团子9018",
+      "r": {
+        "ok": true,
+        "query": "团子9018",
+        "hits": [
+          {
+            "id": "85b1e165-b2f0-4d3d-a856-b321739be497",
+            "type": "HABIT",
+            "content": "用户养了一只叫团子的猫",
+            "importance": 0.7
+          },
+          {
+            "id": "3de6e71b-15e9-44c3-a708-8e63a09c9bf7",
+            "type": "RELATIONSHIP",
+            "content": "用户养了一只叫团子的猫",
+            "importance": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem related 芒果9018",
+      "r": {
+        "ok": true,
+        "query": "芒果9018",
+        "hits": [
+          {
+            "id": "901285c6-b4bd-4fe9-bd71-d30c9f2fb643",
+            "type": "PREFERENCE",
+            "content": "用户喜欢芒果",
+            "importance": 0.8
+          },
+          {
+            "id": "c541132d-3398-4d6b-bab3-6dd6fd7e4a04",
+            "type": "PREFERENCE",
+            "content": "用户最喜欢吃芒果",
+            "importance": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem related 耳机9018",
+      "r": {
+        "ok": true,
+        "query": "耳机9018",
+        "hits": [
+          {
+            "id": "bbc148bb-566a-4ce3-bf5c-f749e2e709b0",
+            "type": "ITEM_LOCATION",
+            "content": "用户的耳机放在床头柜第二个抽屉",
+            "importance": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem extract 我妈妈叫周慧9018",
+      "r": {
+        "ok": true,
+        "result": {
+          "actions": [
+            {
+              "op": "created",
+              "id": "bf3bcc90-88ca-4bb1-85c1-ac2cec97dc8d",
+              "content": "用户的妈妈叫周慧9018"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "mem related 周慧9018",
+      "r": {
+        "ok": true,
+        "query": "周慧9018",
+        "hits": [
+          {
+            "id": "bf3bcc90-88ca-4bb1-85c1-ac2cec97dc8d",
+            "type": "RELATIONSHIP",
+            "content": "用户的妈妈叫周慧9018",
+            "importance": 0.85
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "tool forget_memory {\"id\":\"bf3bcc90-88ca-4bb1-85c1-ac2cec97dc8d\"}",
+      "r": {
+        "ok": true,
+        "forgotten": 1,
+        "message": "已遗忘 1 条记忆"
+      }
+    },
+    {
+      "cmd": "mem extract 我妈妈叫周慧9018",
+      "r": {
+        "ok": true,
+        "result": {
+          "actions": [
+            {
+              "op": "blocked_tombstone",
+              "content": "用户的妈妈叫周慧9018"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "mem testadd 我妈妈叫周慧9018，她是一名中学老师",
+      "r": {
+        "ok": true,
+        "uuid": "f92a0a2f-a6f4-42f6-b72e-f4741def8915",
+        "conversation": "50b3b7fe-ed17-4501-9005-a843466d218c"
+      }
+    },
+    {
+      "cmd": "mem consolidate",
+      "r": {
+        "ok": true,
+        "users": 1,
+        "facts": 1,
+        "kept": 0,
+        "rejected": 1,
+        "ms": 1075,
+        "model": "qwen-flash",
+        "saved": [],
+        "pending_left": 0,
+        "until_ts": 1797952676800
+      }
+    },
+    {
+      "cmd": "mem related 周慧9018",
+      "r": {
+        "ok": true,
+        "query": "周慧9018",
+        "hits": []
+      }
+    },
+    {
+      "cmd": "mem search2 林晓棠9018",
+      "r": {
+        "ok": true,
+        "query": "林晓棠9018",
+        "retrieval": "semantic",
+        "elapsed_ms": 1952,
+        "local_hits": 1,
+        "terms": [
+          "林晓棠9018",
+          "林晓",
+          "晓棠"
+        ],
+        "hits": [
+          {
+            "id": "d1c5649b-548a-4ab8-bbbf-9a53a604e075",
+            "type": "BASIC_INFO",
+            "content": "用户名叫林晓棠",
+            "importance": 0.9
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem search2 团子9018",
+      "r": {
+        "ok": true,
+        "query": "团子9018",
+        "retrieval": "semantic",
+        "elapsed_ms": 1395,
+        "local_hits": 2,
+        "terms": [
+          "团子9018",
+          "团子"
+        ],
+        "hits": [
+          {
+            "id": "85b1e165-b2f0-4d3d-a856-b321739be497",
+            "type": "HABIT",
+            "content": "用户养了一只叫团子的猫",
+            "importance": 0.7
+          },
+          {
+            "id": "3de6e71b-15e9-44c3-a708-8e63a09c9bf7",
+            "type": "RELATIONSHIP",
+            "content": "用户养了一只叫团子的猫",
+            "importance": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem search2 芒果9018",
+      "r": {
+        "ok": true,
+        "query": "芒果9018",
+        "retrieval": "semantic",
+        "elapsed_ms": 1338,
+        "local_hits": 2,
+        "terms": [
+          "芒果9018",
+          "芒果"
+        ],
+        "hits": [
+          {
+            "id": "901285c6-b4bd-4fe9-bd71-d30c9f2fb643",
+            "type": "PREFERENCE",
+            "content": "用户喜欢芒果",
+            "importance": 0.8
+          },
+          {
+            "id": "c541132d-3398-4d6b-bab3-6dd6fd7e4a04",
+            "type": "PREFERENCE",
+            "content": "用户最喜欢吃芒果",
+            "importance": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem search2 耳机9018",
+      "r": {
+        "ok": true,
+        "query": "耳机9018",
+        "retrieval": "semantic",
+        "elapsed_ms": 1425,
+        "local_hits": 1,
+        "terms": [
+          "耳机9018",
+          "耳机"
+        ],
+        "hits": [
+          {
+            "id": "bbc148bb-566a-4ce3-bf5c-f749e2e709b0",
+            "type": "ITEM_LOCATION",
+            "content": "用户的耳机放在床头柜第二个抽屉",
+            "importance": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem search2 周慧9018",
+      "r": {
+        "ok": true,
+        "query": "周慧9018",
+        "retrieval": "semantic",
+        "elapsed_ms": 1197,
+        "local_hits": 0,
+        "terms": [
+          "周慧9018",
+          "周慧"
+        ],
+        "hits": [
+          {
+            "id": "c541132d-3398-4d6b-bab3-6dd6fd7e4a04",
+            "type": "PREFERENCE",
+            "content": "用户最喜欢吃芒果",
+            "importance": 0.6
+          },
+          {
+            "id": "901285c6-b4bd-4fe9-bd71-d30c9f2fb643",
+            "type": "PREFERENCE",
+            "content": "用户喜欢芒果",
+            "importance": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "async clear",
+      "r": {
+        "ok": true
+      }
+    }
+  ],
+  "pending": 4,
+  "consolidate": {
+    "ok": true,
+    "users": 4,
+    "facts": 4,
+    "kept": 1,
+    "rejected": 3,
+    "ms": 3670,
+    "model": "qwen-flash",
+    "saved": [
+      {
+        "op": "created",
+        "content": "用户的耳机放在床头柜第二个抽屉",
+        "type": "ITEM_LOCATION"
+      }
+    ],
+    "pending_left": 0,
+    "until_ts": 1797952636126
+  },
+  "usage": [
+    "12-22 23:17:24.668  7376  7513 I DeskPetVoice: MEM_CONSOLIDATE_USAGE tokens=263/92/355 out_chars=263",
+    "12-22 23:17:27.035  7376  7513 I DeskPetVoice: MEM_CONSOLIDATE ok=true users=4 facts=4 kept=1 rejected=3 ms=3670 model=qwen-flash pending_left=0"
+  ],
+  "verify": {
+    "林晓棠": [
+      "用户名叫林晓棠"
+    ],
+    "团子": [
+      "用户养了一只叫团子的猫",
+      "用户养了一只叫团子的猫"
+    ],
+    "芒果": [
+      "用户喜欢芒果",
+      "用户最喜欢吃芒果"
+    ],
+    "耳机": [
+      "用户的耳机放在床头柜第二个抽屉"
+    ]
+  },
+  "forget": {
+    "ok": true,
+    "forgotten": 1,
+    "message": "已遗忘 1 条记忆"
+  },
+  "rule_reextract": {
+    "ok": true,
+    "result": {
+      "actions": [
+        {
+          "op": "blocked_tombstone",
+          "content": "用户的妈妈叫周慧9018"
+        }
+      ]
+    }
+  },
+  "reconsolidate": {
+    "ok": true,
+    "users": 1,
+    "facts": 1,
+    "kept": 0,
+    "rejected": 1,
+    "ms": 1075,
+    "model": "qwen-flash",
+    "saved": [],
+    "pending_left": 0,
+    "until_ts": 1797952676800
+  },
+  "after_tomb_hits": [],
+  "cleanup": []
+}

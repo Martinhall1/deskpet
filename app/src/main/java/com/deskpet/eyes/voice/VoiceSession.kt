@@ -148,6 +148,19 @@ class VoiceSession(
     private var latTool = ArrayList<Long>()
     private var bargeRequestAt = 0L
     private var bargeWhilePlaying = 0
+    // ---- P4.11 打断 / 抢答防护状态 ----
+    /** 云端 VAD 判定用户正在说话（speech_started → speech_stopped） */
+    @Volatile private var userSpeaking = false
+    /** 云端当前有回答正在生成（response.created → response.done） */
+    @Volatile private var responseActive = false
+    /** 本轮回答已被用户打断（用于忽略迟到的 audio.done / response.done 状态切换） */
+    @Volatile private var interruptedResponse = false
+    /** 「停一下」类指令触发后，取消紧随其后的那一次回答 */
+    @Volatile private var muteNextResponseOnce = false
+    private var bargeSrvCount = 0
+    private var bargeLocalCount = 0
+    private var stopCommandCount = 0
+    private var lastUserSpeakAt = 0L
 
     private val idleCheck = object : Runnable {
         override fun run() {
@@ -199,14 +212,108 @@ class VoiceSession(
     private val turnCapStop = Runnable { if (!closing && isActive) stop("max_turns") }
 
     init {
+        com.deskpet.eyes.core.metrics.LatencyRegistry.init(appCtx)
+        // P4.11 实际开始播放时刻（AudioTrack 写入第一帧），用于统计真实播放延迟
+        audio.onPlayStart = { at ->
+            if (tPlayStart == 0L) {
+                tPlayStart = at
+                if (tSpeechStopped > 0) {
+                    latPlay.add(at - tSpeechStopped)
+                    Log.i(TAG, "TURN_PLAY play_ms=${latPlay.last()}")
+                }
+            }
+        }
         // P4.9 异步任务完成后：会话中就注入一句话；否则交给主动关怀语音播报（失败则留在队列）
         AsyncTaskCenter.onResult = { job ->
             val p = provider
             val canInject = isActive && p is QwenOmniProvider &&
-                (state == State.LISTENING || state == State.FOLLOW_UP)
+                (state == State.FOLLOW_UP || (state == State.LISTENING && !userSpeaking))
             if (canInject) main.post { deliverAsyncResult(job) }
             canInject
         }
+    }
+
+    /** P4.11 本地双讲检测到用户插话：立刻停播 + 取消云端回答，无需等待服务端 VAD。 */
+    private fun handleLocalBargeIn(peak: Int, echo: Int) {
+        performBarge("local", peak, echo)
+    }
+
+    /** 打断统一处理：立即停播清队列（丢弃迟到帧）、取消云端回答、进入聆听态。 */
+    private fun performBarge(source: String, peak: Int, echo: Int) {
+        if (!isActive) return
+        val p = provider ?: return
+        val wasSpeaking = state == State.SPEAKING || audio.isPlaying || responseActive
+        if (!wasSpeaking) return
+        bargeRequestAt = SystemClock.elapsedRealtime()
+        val stopMs = audio.suppressOutput()
+        interruptedResponse = true
+        responseActive = false
+        latBarge.add(stopMs)
+        bargeWhilePlaying++
+        if (source == "server") bargeSrvCount++ else bargeLocalCount++
+        p.cancelResponse()
+        persona.onEvent(PersonaEvent.INTERRUPT)
+        engine.setEmotion(Emotion.SURPRISED, 0.35f, 600L)
+        setState(State.LISTENING)
+        Log.i(TAG, "TURN_BARGE source=$source stop_ms=$stopMs peak=$peak echo=$echo count=$bargeWhilePlaying")
+    }
+
+    /** P4.11 「停一下/等一下/别说了」：立即停播并取消当前回答，且取消紧随其后的一次回答。 */
+    fun triggerStopCommand(text: String): JSONObject {
+        val speakingNow = state == State.SPEAKING || audio.isPlaying || responseActive
+        if (!speakingNow) return JSONObject().put("ok", false).put("reason", "not_speaking")
+        val stopMs = audio.suppressOutput()
+        latBarge.add(stopMs)
+        interruptedResponse = true
+        responseActive = false
+        muteNextResponseOnce = true
+        stopCommandCount++
+        provider?.cancelResponse()
+        persona.onEvent(PersonaEvent.INTERRUPT)
+        setState(State.LISTENING)
+        Log.i(TAG, "STOP_COMMAND text=${text.take(20)} stop_ms=$stopMs")
+        return JSONObject().put("ok", true).put("stop_ms", stopMs).put("state", state.name)
+    }
+
+    /** 调试：模拟一次打断（local / server），验证停播、取消、迟到帧丢弃链路。 */
+    fun debugBarge(source: String): JSONObject {
+        val s = if (source == "server") "server" else "local"
+        val before = state.name
+        val playing = audio.isPlaying
+        performBarge(s, 5000, 1200)
+        return JSONObject().put("ok", true).put("source", s).put("state_before", before)
+            .put("playing_before", playing).put("state_after", state.name)
+            .put("stop_ms", audio.lastStopMs).put("stale_dropped", audio.staleDropped)
+    }
+
+    /** 调试：启动 Mock 会话并在指定延迟后模拟打断/停一下（相对 Mock 启动计时，精确命中播放窗口）。 */
+    fun startMockWithBarge(delayMs: Long, source: String, stopCommand: String = ""): JSONObject {
+        val started = startMock()
+        if (started) {
+            main.postDelayed({
+                if (stopCommand.isNotEmpty()) {
+                    triggerStopCommand(stopCommand)
+                } else {
+                    performBarge(if (source == "server") "server" else "local", 5000, 1200)
+                }
+            }, delayMs.coerceIn(0L, 8000L))
+        }
+        return JSONObject().put("ok", true).put("started", started).put("delay_ms", delayMs)
+            .put("source", source).put("stop_command", stopCommand)
+    }
+
+    /** 调试：延迟触发打断/停一下指令，便于在 Mock 播放窗口内精确命中。 */
+    fun debugBargeDelayed(source: String, delayMs: Long, stopCommand: String = ""): JSONObject {
+        val d = delayMs.coerceIn(0L, 8000L)
+        main.postDelayed({
+            if (stopCommand.isNotEmpty()) {
+                triggerStopCommand(stopCommand)
+            } else {
+                performBarge(if (source == "server") "server" else "local", 5000, 1200)
+            }
+        }, d)
+        return JSONObject().put("ok", true).put("delay_ms", d)
+            .put("source", source).put("stop_command", stopCommand)
     }
 
     /** 异步结果投递：会话内注入 / 空闲语音播报。 */
@@ -681,6 +788,104 @@ class VoiceSession(
         return """{"ok":true,"max_turns":${s.maxTurnsPerSession},"max_session_sec":${s.maxSessionSec}}"""
     }
 
+    // ---------------- P4.11 打断模式配置与调试 ----------------
+
+    /**
+     * 计算半双工 / 本地打断参数。
+     * stable：始终半双工（回退基线，不支持插话）；
+     * natural：全双工上行 + 本地双讲门控（profile 支持时），否则按 profile 的 fallback 规则退化。
+     */
+    private fun applyAudioMode(prof: AudioProfile) {
+        val stable = settings.interruptMode == "stable"
+        audio.halfDuplex = if (stable) {
+            true
+        } else {
+            prof.forceHalfDuplex || (settings.halfDuplex || !audio.aecEnabled) && prof.fallbackHalfDuplex
+        }
+        audio.localBargeIn = !stable && prof.bargeInCapable && !audio.halfDuplex
+        audio.bargeInThreshold = settings.bargeInThreshold
+        audio.bargeInConfirmMs = settings.bargeInConfirmMs
+        audio.bargeInEchoMargin = settings.bargeInEchoMargin
+        Log.i(
+            TAG,
+            "ECHO mode=${settings.interruptMode} halfDuplex=${audio.halfDuplex} aec=${audio.aecEnabled} " +
+                "ns=${audio.nsEnabled} localBargeIn=${audio.localBargeIn} profile=${prof.id} " +
+                "threshold=${settings.bargeInThreshold} confirm_ms=${settings.bargeInConfirmMs} echo_margin=${settings.bargeInEchoMargin}",
+        )
+    }
+
+    /** 切换打断模式：natural（自然打断）/ stable（稳定半双工回退）。下一次会话生效。 */
+    fun applyInterruptMode(mode: String): String {
+        val m = if (mode.trim().equals("stable", true)) "stable" else "natural"
+        val store = VoiceStore(appCtx)
+        val s = store.load()
+        s.interruptMode = m
+        store.save(s)
+        settings = s
+        Log.i(TAG, "INTERRUPT_MODE $m")
+        return JSONObject()
+            .put("ok", true).put("interrupt_mode", m)
+            .put("audio_profile", s.audioProfile)
+            .put("vad_silence_ms", s.vadSilenceMs)
+            .put("barge_threshold", s.bargeInThreshold)
+            .put("barge_confirm_ms", s.bargeInConfirmMs)
+            .put("barge_echo_margin", s.bargeInEchoMargin)
+            .put("note", "重新开始会话后生效；stable=半双工回退基线，natural=全双工+本地双讲门控")
+            .toString()
+    }
+
+    fun applyInterruptParams(threshold: Float?, confirmMs: Int?, echoMargin: Float?, vadSilenceMs: Int?): String {
+        val store = VoiceStore(appCtx)
+        val s = store.load()
+        if (threshold != null) s.bargeInThreshold = threshold.coerceIn(0.03f, 0.5f)
+        if (confirmMs != null) s.bargeInConfirmMs = confirmMs.coerceIn(40, 500)
+        if (echoMargin != null) s.bargeInEchoMargin = echoMargin.coerceIn(1.1f, 4f)
+        if (vadSilenceMs != null) s.vadSilenceMs = vadSilenceMs.coerceIn(400, 2000)
+        store.save(s)
+        settings = s
+        Log.i(
+            TAG,
+            "INTERRUPT_PARAMS threshold=${s.bargeInThreshold} confirm_ms=${s.bargeInConfirmMs} " +
+                "echo_margin=${s.bargeInEchoMargin} vad_silence_ms=${s.vadSilenceMs}",
+        )
+        return JSONObject()
+            .put("ok", true)
+            .put("barge_threshold", s.bargeInThreshold)
+            .put("barge_confirm_ms", s.bargeInConfirmMs)
+            .put("barge_echo_margin", s.bargeInEchoMargin)
+            .put("vad_silence_ms", s.vadSilenceMs)
+            .put("note", "重新开始会话后生效")
+            .toString()
+    }
+
+    fun interruptStatsJson(): String {
+        val diag = JSONObject(audio.diagnosticsJson())
+        return JSONObject()
+            .put("ok", true)
+            .put("interrupt_mode", settings.interruptMode)
+            .put("audio_profile", settings.audioProfile)
+            .put("half_duplex", audio.halfDuplex)
+            .put("local_barge_in", audio.localBargeIn)
+            .put("local_barge_count", maxOf(audio.localBargeCount, bargeLocalCount))
+            .put("server_barge_count", bargeSrvCount)
+            .put("barge_while_playing", bargeWhilePlaying)
+            .put("stop_command_count", stopCommandCount)
+            .put("stale_dropped", audio.staleDropped)
+            .put("last_stop_ms", audio.lastStopMs)
+            .put("last_barge_peak", audio.lastBargePeak)
+            .put("last_barge_echo", audio.lastBargeEcho)
+            .put("last_barge_confirm_ms", audio.lastBargeConfirmMs)
+            .put("echo_baseline", audio.echoBaseline)
+            .put("barge_stop_ms", com.deskpet.eyes.core.metrics.LatencyRegistry.stats("barge_stop"))
+            .put("user_speaking", userSpeaking)
+            .put("response_active", responseActive)
+            .put("interrupted", interruptedResponse)
+            .put("diag", diag)
+            .toString()
+    }
+
+    fun latencyJson(): String = com.deskpet.eyes.core.metrics.LatencyRegistry.json()
+
     // ---------------- 集中式唤醒测试模式（不建立云端会话、不产生费用） ----------------
 
     /**
@@ -862,9 +1067,8 @@ class VoiceSession(
         } else {
             audioStarted = false
         }
-        // 回声策略：baseline 强制半双工；实验配置在没有系统 AEC 时自动退化半双工，避免机器人自问自答
-        audio.halfDuplex = prof.forceHalfDuplex || (settings.halfDuplex || !audio.aecEnabled) && prof.fallbackHalfDuplex
-        Log.i(TAG, "ECHO halfDuplex=${audio.halfDuplex} aec=${audio.aecEnabled} ns=${audio.nsEnabled} profile=${prof.id}")
+        // P4.11 打断模式：stable=半双工（回退基线）；natural=全双工上行+本地双讲门控
+        applyAudioMode(prof)
         audio.onInput = { buf, len ->
             val p = provider
             if (p != null) {
@@ -872,6 +1076,7 @@ class VoiceSession(
                 p.sendAudio(buf, len)
             }
         }
+        audio.onLocalBargeIn = { peak, echo -> main.post { handleLocalBargeIn(peak, echo) } }
 
         conversationId = conversationManager.currentId()
         sessionId = store.startSession(resolvedModel)
@@ -926,7 +1131,21 @@ class VoiceSession(
         stopWakeOnly()
         stopDesktopOnly()
         audio.setUploading(false)
+        audio.onLocalBargeIn = null
         audio.interruptPlayback()
+        // P4.11 延迟样本落盘（跨会话统计）
+        try {
+            val reg = com.deskpet.eyes.core.metrics.LatencyRegistry
+            reg.recordAll("turn_first_audio", latFirstAudio)
+            reg.recordAll("turn_play_start", latPlay)
+            reg.recordAll("turn_done", latTurn)
+            reg.recordAll("barge_stop", latBarge)
+        } catch (_: Exception) {
+        }
+        userSpeaking = false
+        responseActive = false
+        interruptedResponse = false
+        muteNextResponseOnce = false
         try {
             provider?.close()
         } catch (_: Exception) {
@@ -1008,7 +1227,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}"}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}"}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -1154,7 +1373,7 @@ class VoiceSession(
                             return@post
                         }
                         audioStarted = true
-                        audio.halfDuplex = prof.forceHalfDuplex || (settings.halfDuplex || !audio.aecEnabled) && prof.fallbackHalfDuplex
+                        applyAudioMode(prof)
                     }
                     connectedAt = SystemClock.elapsedRealtime()
                     lastActivity = connectedAt
@@ -1179,6 +1398,14 @@ class VoiceSession(
                 main.post {
                     if (!alive()) return@post
                     lastActivity = SystemClock.elapsedRealtime()
+                    lastUserSpeakAt = lastActivity
+                    userSpeaking = true
+                    // P4.11 对话事件即时驱动：用户开始说话 → 眼神专注、轻微微动
+                    try {
+                        persona.onEvent(PersonaEvent.USER_SPEAK_START)
+                        engine.setEmotion(Emotion.CURIOUS, 0.22f, 700L)
+                    } catch (_: Exception) {
+                    }
                     // P4.6.4 长时间会话按需刷新时间上下文（每 60s 最多一次；准确时间仍以 get_datetime 工具为准）
                     val elapsed = SystemClock.elapsedRealtime() - lastTimeInjectAt
                     if (elapsed > 60_000L && p is QwenOmniProvider) {
@@ -1191,14 +1418,8 @@ class VoiceSession(
                     }
                     main.removeCallbacks(followUpCheck)
                     endRequested = false
-                    if (state == State.SPEAKING || audio.isPlaying) {
-                        bargeRequestAt = SystemClock.elapsedRealtime()
-                        audio.interruptPlayback()
-                        latBarge.add(SystemClock.elapsedRealtime() - bargeRequestAt)
-                        bargeWhilePlaying++
-                        persona.onEvent(PersonaEvent.INTERRUPT)
-                        Log.i(TAG, "TURN_BARGE stop_ms=${latBarge.last()} during_playing=true count=$bargeWhilePlaying")
-                        p.cancelResponse()
+                    if (state == State.SPEAKING || audio.isPlaying || responseActive) {
+                        performBarge("server", audio.lastRawPeak, audio.echoBaseline)
                     }
                     setState(State.LISTENING)
                     EventBus.emit(EventBus.Types.VOICE_SPEECH_STARTED)
@@ -1209,6 +1430,7 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    userSpeaking = false
                     tSpeechStopped = SystemClock.elapsedRealtime()
                     tFirstAudio = 0L
                     tPlayStart = 0L
@@ -1224,8 +1446,28 @@ class VoiceSession(
                     lastActivity = SystemClock.elapsedRealtime()
                     if (final) {
                         val msgUuid = store.addMessage(sessionId, "user", text)
+                        // P4.11 打断指令：用户说「停一下 / 等一下 / 别说了」时立即停播并取消当前回答
+                        val speakingNow = state == State.SPEAKING || audio.isPlaying || responseActive
+                        if (speakingNow && isStopCommand(text)) {
+                            triggerStopCommand(text)
+                        } else if (speakingNow && isEndPhrase(text)) {
+                            // 播放中用户明确结束：先停播，再在收尾时结束会话
+                            audio.suppressOutput()
+                            interruptedResponse = true
+                            responseActive = false
+                            p.cancelResponse()
+                            endRequested = true
+                            setState(State.LISTENING)
+                            Log.i(TAG, "USER_END_DURING_SPEAK text=${text.take(20)}")
+                        }
                         // P4.7 人格情绪随交互事件变化（本地规则，不调用模型）
-                        persona.onEvent(persona.classify(text), text)
+                        val ev = persona.classify(text)
+                        persona.onEvent(ev, text)
+                        // P4.11 对话事件即时驱动表情（复用现有动态表情引擎，低强度短保持，避免机械夸张）
+                        try {
+                            reactToUserEvent(ev, text)
+                        } catch (_: Exception) {
+                        }
                         // P4.8 条件提醒命中 / 主动提议的简短确认（好啊 / 不用了）
                         val proactive = EngineHolder.proactive
                         if (proactive != null) {
@@ -1286,7 +1528,21 @@ class VoiceSession(
                 main.post {
                     if (!alive()) return@post
                     lastActivity = SystemClock.elapsedRealtime()
+                    // 被「停一下」指令打断后，紧随其后的这一次回答直接取消，不再出声
+                    if (muteNextResponseOnce) {
+                        muteNextResponseOnce = false
+                        interruptedResponse = true
+                        responseActive = false
+                        audio.suppressOutput()
+                        p.cancelResponse()
+                        setState(State.LISTENING)
+                        Log.i(TAG, "STOP_COMMAND_MUTE_RESPONSE")
+                        return@post
+                    }
                     assistantBuf = StringBuilder()
+                    responseActive = true
+                    interruptedResponse = false
+                    audio.allowOutput()
                     setState(State.SPEAKING)
                 }
             }
@@ -1303,10 +1559,7 @@ class VoiceSession(
                         Log.i(TAG, "TURN_LAT first_audio_ms=${latFirstAudio.last()}")
                     }
                 }
-                if (tPlayStart == 0L) {
-                    tPlayStart = now
-                    if (tSpeechStopped > 0) latPlay.add(now - tSpeechStopped)
-                }
+                // 打断后迟到的音频帧由 AudioEngine.play 丢弃并计数
                 audio.play(pcm)
             }
 
@@ -1314,6 +1567,7 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    if (interruptedResponse) return@post
                     if (state == State.SPEAKING) setState(State.FOLLOW_UP)
                 }
             }
@@ -1337,9 +1591,17 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
-                    turns++
+                    responseActive = false
                     addUsage(usage)
                     lastActivity = SystemClock.elapsedRealtime()
+                    // 被用户打断的回答：不计数、不进入连续交流窗口、不触发结束，保持 LISTENING 等待用户继续
+                    if (interruptedResponse) {
+                        interruptedResponse = false
+                        Log.i(TAG, "RESPONSE_INTERRUPTED_DONE state=${state.name}")
+                        if (state == State.SPEAKING) setState(State.LISTENING)
+                        return@post
+                    }
+                    turns++
                     if (tSpeechStopped > 0) {
                         latTurn.add(lastActivity - tSpeechStopped)
                         Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
@@ -1439,6 +1701,52 @@ class VoiceSession(
 
     private fun normalizeEndText(text: String): String =
         text.trim().lowercase().trim { it.isWhitespace() || it in END_TRIM_CHARS }
+
+    /** P4.11 打断指令：只停止当前这一句，不结束会话（「停一下 / 等一下 / 别说了」等）。 */
+    private fun isStopCommand(text: String): Boolean {
+        val t = normalizeEndText(text)
+        if (t.isEmpty()) return false
+        val core = END_NAME_PREFIX.replace(END_NAME_SUFFIX.replace(t, ""), "")
+            .trim().trimEnd(*END_TRAILING_PARTICLES)
+        if (core in STOP_COMMAND_EXACT) return true
+        return STOP_COMMAND_CONTAINS.any { core == it || (core.length <= 8 && core.contains(it)) }
+    }
+
+    /** P4.11 对话事件 → 即时表情反应（低强度、短保持、复用现有动态表情引擎）。 */
+    private fun reactToUserEvent(ev: PersonaEvent, text: String) {
+        when (ev) {
+            PersonaEvent.PRAISE -> {
+                // 夸奖：害羞/开心，轻微歪头
+                engine.lookAt(0.12f, -0.06f)
+                engine.setEmotion(Emotion.SHY, 0.35f, 1800L)
+            }
+            PersonaEvent.LAUGH -> {
+                engine.setEmotion(Emotion.PLAYFUL, 0.35f, 1600L)
+            }
+            PersonaEvent.USER_HAPPY -> {
+                engine.setEmotion(Emotion.HAPPY, 0.32f, 1800L)
+            }
+            PersonaEvent.USER_TIRED -> {
+                // 用户疲惫：关切眼神，身体轻微前倾
+                engine.lookAt(0f, 0.08f)
+                engine.setEmotion(Emotion.CONCERNED, 0.38f, 2600L)
+            }
+            PersonaEvent.USER_SAD -> {
+                engine.lookAt(0f, 0.1f)
+                engine.setEmotion(Emotion.CONCERNED, 0.42f, 3000L)
+            }
+            PersonaEvent.USER_CONFUSED -> {
+                engine.lookAt(-0.1f, -0.08f)
+                engine.setEmotion(Emotion.CURIOUS, 0.32f, 1800L)
+            }
+            PersonaEvent.COMPLAINT -> {
+                engine.lookAt(0f, 0.1f)
+                engine.setEmotion(Emotion.CONCERNED, 0.3f, 2200L)
+            }
+            else -> {
+            }
+        }
+    }
 
     /** Debug：验证结束语判定，不建立会话、不产生费用。 */
     fun debugEndPhrase(text: String): String =
@@ -1571,6 +1879,11 @@ class VoiceSession(
         sb.append(",\"barge\":").append(pct(latBarge))
         sb.append(",\"tool\":").append(pct(latTool))
         sb.append(",\"barge_while_playing\":").append(bargeWhilePlaying)
+        sb.append(",\"barge_local\":").append(audio.localBargeCount)
+        sb.append(",\"barge_server\":").append(bargeSrvCount)
+        sb.append(",\"stop_commands\":").append(stopCommandCount)
+        sb.append(",\"stale_dropped\":").append(audio.staleDropped)
+        sb.append(",\"last_stop_ms\":").append(audio.lastStopMs)
         sb.append(",\"tokens\":").append(tokenSummary())
         sb.append(",\"reconnect_attempt\":").append(reconnectAttempt)
         sb.append('}')
@@ -1608,6 +1921,19 @@ class VoiceSession(
             "安静点", "安静一点", "你安静点", "你安静一点", "安静吧",
             // 英文短词
             "bye", "stop", "quiet",
+        )
+
+        /** P4.11 打断指令（只停当前播放，不结束会话）：整句精确匹配。 */
+        private val STOP_COMMAND_EXACT = setOf(
+            "停一下", "停一停", "停下", "停", "暂停", "暂停一下", "先停一下", "你停一下", "你先停一下",
+            "等一下", "等一等", "等等", "先等一下", "你等一下", "别说了", "先别说了", "不要说了",
+            "别讲了", "别念了", "够了", "可以了", "好了", "行了", "闭嘴", "安静", "安静一下",
+            "stop", "wait", "pause",
+        )
+
+        /** 打断指令：短句内包含即可（长度 ≤ 8 才会走包含匹配，避免正常长句误判）。 */
+        private val STOP_COMMAND_CONTAINS = setOf(
+            "停一下", "等一下", "别说了", "先别", "暂停", "等等", "够了", "可以了", "好了好了",
         )
 
         /** 长短语/语义明确词：允许在句中任意位置出现（ASR 常带“好了/那/吧”等前后缀）。 */

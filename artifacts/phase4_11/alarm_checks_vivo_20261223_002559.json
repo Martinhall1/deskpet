@@ -1,0 +1,40 @@
+{
+  "target": "vivo",
+  "results": [
+    {
+      "name": "ALM1 后台触发：TASK_FIRED + ALARM_RING",
+      "pass": true,
+      "detail": "{\"fired\": 1, \"ring\": \"ger=67485d83-b905-41f2-9aa1-3b3d6425945e source=local_backup title=ALM后台06f4 type=REMINDER\"}"
+    },
+    {
+      "name": "ALM2 后台触发后处于响铃状态",
+      "pass": true,
+      "detail": "{\"active\": true, \"trigger_id\": \"67485d83-b905-41f2-9aa1-3b3d6425945e\", \"task_id\": \"2ae8b40d-22f7-4dd2-9198-2877ca3038a5\", \"title\": \"ALM后台06f4\", \"content\": \"ALM后台06f4\", \"task_type\": \"REMINDER\", \"from_backup\": true, \"muted_for_voice\": false, \"tts_ready\": true, \"tone_active\": true, \"preplans\": 0}"
+    },
+    {
+      "name": "ALM3 锁屏触发闹钟",
+      "pass": false,
+      "detail": "{\"fired\": 0, \"ring\": \"\"}"
+    },
+    {
+      "name": "ALM4 进程被杀后闹钟仍触发",
+      "pass": true,
+      "detail": "{\"fired\": 1, \"ring\": \"ger=3262b86f-17b7-4ae3-a831-2125f8a36ddf source=local_backup title=ALM重建06f4 type=REMINDER\"}"
+    },
+    {
+      "name": "ALM5 断网（关闭 WiFi/数据）闹钟触发",
+      "pass": true,
+      "detail": "{\"rc\": [0, 0], \"fired\": 1, \"ring\": \"ger=54744f1b-ec9f-467a-addb-c0b3eba0fd91 source=local_backup title=ALM断网06f4 type=REMINDER\"}"
+    },
+    {
+      "name": "ALM6 周期任务触发后自动排下一次",
+      "pass": true,
+      "detail": "{\"fired\": 1, \"next\": \"5343c trigger=376ae9ee-15a5-4cff-bc5b-7e1f4ed118df at=2026-12-24T00:28:01+08:00 rule=daily\", \"open\": true}"
+    },
+    {
+      "name": "ALM7 主动播报 TTS 正常（含重试路径）",
+      "pass": true,
+      "detail": "12-23 00:28:05.472 I/DeskPetVoice( 4094): PROACTIVE_SPEAK_DONE"
+    }
+  ]
+}

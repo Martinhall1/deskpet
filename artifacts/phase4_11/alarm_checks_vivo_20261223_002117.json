@@ -1,0 +1,40 @@
+{
+  "target": "vivo",
+  "results": [
+    {
+      "name": "ALM1 后台触发：TASK_FIRED + ALARM_RING",
+      "pass": false,
+      "detail": "{\"fired\": 0, \"ring\": \"\"}"
+    },
+    {
+      "name": "ALM2 后台触发后处于响铃状态",
+      "pass": false,
+      "detail": "{\"ok\": false, \"error\": \"timeout_no_result\", \"raw\": \"\"}"
+    },
+    {
+      "name": "ALM3 锁屏触发闹钟",
+      "pass": false,
+      "detail": "{\"fired\": 0, \"ring\": \"\"}"
+    },
+    {
+      "name": "ALM4 进程被杀后闹钟仍触发",
+      "pass": true,
+      "detail": "{\"fired\": 1, \"ring\": \"ger=4c6e51fb-d22a-446e-895f-f41fc952460c source=local_backup title=ALM重建0415 type=REMINDER\"}"
+    },
+    {
+      "name": "ALM5 断网（关闭 WiFi/数据）闹钟触发",
+      "pass": true,
+      "detail": "{\"rc\": [0, 0], \"fired\": 1, \"ring\": \"ger=820628e8-64c1-4c8e-b9e0-64117d4a10fa source=local_backup title=ALM断网0415 type=REMINDER\"}"
+    },
+    {
+      "name": "ALM6 周期任务触发后自动排下一次",
+      "pass": true,
+      "detail": "{\"fired\": 1, \"next\": \"3d284 trigger=eb964871-e887-47e1-9b94-c4602198f26c at=2026-12-24T00:24:45+08:00 rule=daily\", \"open\": true}"
+    },
+    {
+      "name": "ALM7 主动播报 TTS 正常（含重试路径）",
+      "pass": true,
+      "detail": "12-23 00:24:46.977 I/DeskPetVoice( 4094): PROACTIVE_TTS_RETRY attempt=1"
+    }
+  ]
+}

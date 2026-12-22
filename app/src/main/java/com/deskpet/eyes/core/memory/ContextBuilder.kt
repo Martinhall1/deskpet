@@ -120,7 +120,7 @@ class ContextBuilder(ctx: Context) {
         text.contains("测试第") || text.contains("本地测试语音") || text.startsWith("DEBUG")
 
     private fun containsTombstone(text: String, tombstones: List<String>): Boolean =
-        tombstones.any { it.length >= 2 && text.contains(it) }
+        MemoryRules.isTombstoned(text, tombstones)
 
     companion object {
         private const val TAG = "DeskPetVoice"

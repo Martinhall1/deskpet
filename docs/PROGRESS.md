@@ -1,6 +1,105 @@
 # 项目进度
 
-更新时间：2026-12-22（Phase 4.7～4.10 人格成长 / 智能记忆 / 主动关怀 / 异步查询完成，WSA 26/26 PASS，vivo 已部署并验证 TTS）
+更新时间：2026-12-23（新增家庭视觉感知分级架构规划，待用户确认后开工）
+
+## 2026-12-23 家庭视觉感知分级架构规划（待确认）
+
+定案：**fnos 作为 24×7 硬解 + 高频轻量感知节点；PC（RTX 3060 Ti 8GB）作为低频 VLM 语义理解节点；手机作为事件接收与交互终端**。
+
+### 分层流水线
+
+| 层级 | 运行位置 | 频率 | 职责 |
+|---|---|---|---|
+| L0 采集解码 | fnos（Docker + ffmpeg VAAPI `/dev/dri`） | 持续 | 拉 `stream1` H265 2K 主码流 + PCMA 8k 音频；VAAPI 解码；抽样 2fps 送检测，保留最近帧环形缓冲供抓拍 |
+| L1 轻量感知 | fnos（ONNX Runtime CPU，INT8） | 高频（1~2fps 或事件触发） | 帧差运动、人/宠物/包裹检测（YOLO-nano 类）、区域/停留规则；音频能量/突变/持续异常声检测 |
+| L2 事件引擎 | fnos（规则状态机 + SQLite） | 持续 | 人来/人走/停留/夜间异常/包裹出现/异常响声等结构化事件；冷却、去重、免打扰、抓拍留存（本地 3~7 天） |
+| L3 VLM 语义理解 | PC（RTX 3060 Ti，本地 VLM，LAN API） | 低频（事件升级/主动询问/每日摘要） | 对 1~3 张关键帧做开放语义理解（门口是否有包裹、老人是否摔倒、画面在做什么），返回结构化标注；限流、PC 离线则跳过或排队 |
+| L4 交互 | vivo 手机 DeskPet | 事件驱动 | 通过局域网接收事件，走现有 ProactiveManager 决定表情/语音/通知；不承担视频分析 |
+
+### 关键原则
+
+1. **VLM 不进关键路径**：基础事件（有人/有动静/响声）由 fnos 本地闭环完成，PC 关机不影响基本看护。
+2. **事件驱动而非持续推流**：只把事件关键帧送 PC，不送连续视频；PC 调用设上限（如每小时 ≤10 次）并去重。
+3. **半双工协调**：摄像头对讲 `MULTITRANS` 会抢占 RTSP 会话，fnos 拉流器需检测断流并自动重连，对讲期间暂停检测。
+4. **音频限制**：摄像头只有 PCMA 8kHz，可可靠做响度突变/持续异常声告警，精细声类识别（玻璃碎/哭声）精度有限，不夸大。
+5. **隐私与安全**：RTSP 凭据放 fnos 本地配置不入 git；抓拍仅存本地、设保留期与隐私遮罩；默认不上传云端；PC API 仅 LAN + Token。
+
+### 分阶段交付（无时间承诺）
+
+- **P1 fnos 感知 MVP**：Docker 容器（VAAPI 解码 + 2fps + 运动/人形检测 + 抓拍 + SQLite + 本地 HTTP/WS），实测 CPU/内存/延迟。
+- **P2 事件规则 + 手机接入**：人来/离开/停留/夜间/包裹/异常声；DeskPet 局域网事件客户端 + 主动提醒；隐私留存策略。
+- **P3 PC VLM 低频升级**：PC 本地 VLM 服务（Ollama/llama.cpp + 薄封装），fnos 队列/限流/健康检查/离线降级；实测显存与耗时。
+- **P4 可选增强**：人脸身份、更好音频源/声类模型、用户明确授权后的云端 VL 兜底。
+
+### 待用户拍板
+
+1. PC 是否允许长期开机/局域网待机（或需 Wake-on-LAN）？
+2. 是否允许在 PC 离线时用云端 VL 兜底（付费+图片出本机，默认关闭）？
+3. 是否需要人脸身份识别（熟人/陌生人区分），还是只做“有没有人”？
+
+### 感知能力边界（2026-12-23 讨论结论，待实拍校准）
+
+- **fnos 本地可靠**：画面运动、有人/没人/几人、进入/离开/停留时长/区域、猫狗等常见宠物、COCO 常见物体（包裹/背包/行李箱）出现消失、突然或持续大声/夜间异响、人脸“有没有/是否正对”。
+- **需要 PC VLM 低频理解**：场景语义（门口有快递盒、小孩写作业、老人躺地疑似摔倒）、动作与物体属性、异常复核、自然语言问答、每日摘要。
+- **默认做不到/很难**：身份识别（需注册人脸+额外模型，侧脸/遮挡/夜间显著下降）、细粒度动作、玻璃碎/哭声等精细声类（摄像头仅 8k 音频）、声音方向定位、情绪/健康判断。
+- **主要误报源**：电视画面里的人、窗帘/光影、宠物、红外切换、云台转动；靠区域屏蔽+停留阈值+冷却+关键事件 VLM 复核压制。
+- 以上为技术预估，实际召回率/误报率需用真实画面（白天/夜晚/逆光）实测校准。
+
+## 2026-12-22 家庭 TP-Link 摄像头接入可行性调研（三项能力实测通过，待接入方案设计）
+
+目标：评估用家里 TP-Link 摄像头的画面、麦克风、扬声器作为朵朵家庭感知终端。
+
+设备：**TL-IPC48AW-PLUS 5.0**，`192.168.31.22`，MAC `60-A3-E3-D4-C1-AC`，Web 端口 80，本地账户 `admin`（密码不入库，仅本机临时使用）。
+
+### 只读探测证据（未改动摄像头设置）
+
+- 本机 WLAN `192.168.31.93/24`，网关 `192.168.31.1`。
+- 开放端口：`80`（Web 管理页 title=IPC）、`554`（RTSP）、`2020`（ONVIF）。
+- RTSP `OPTIONS` → `Public: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE, GET_PARAMETER, SET_PARAMETER, MULTITRANS`；未认证 `DESCRIBE` 返回 `401`，`WWW-Authenticate: Basic/Digest realm="TP-LINK IP-Camera"`；Digest 认证后 `200`。
+- ONVIF `2020/onvif/device_service`：`GetSystemDateAndTime` 免认证可通；`GetDeviceInformation` 返回 `ter:NotAuthorized`。
+- WS-Discovery（UDP 3702）：`name/TP-IPC`、`Profile/Streaming`（仅 Profile S）、`location/ShenZhen`、XAddr `http://192.168.31.22:2020/onvif/device_service`。
+
+### RTSP SDP（Digest 认证后实测）
+
+- `/stream1` 主码流：`H265/90000`（track1）+ `PCMA/8000`（track2）+ `application/TP-LINK`（track3），`b=AS:4096`。
+- `/stream2` 子码流：`H264/90000`（profile-level-id=64001E, packetization-mode=1）+ `PCMA/8000`（track2）+ 私有 track3。
+- 结论：**画面用 stream2（H264，手机端硬解最省电）**；音频为 G.711 A-law 8kHz 单声道。
+
+### 实测结果（本机脚本，TCP 交织 RTP）
+
+| 能力 | 结论 | 实测证据 |
+|---|---|---|
+| 摄像头画面 | **PASS** | `stream2` TCP 交织拉流 6s：视频包 328 个 / 320,551 字节，NAL 类型 `{7:SPS 3, 8:PPS 3, 28:FU-A 321, 1:非IDR 1}`，码流正常无断流 |
+| 麦克风拾音 | **PASS（可用但偏安静）** | 同一次拉流：音频包 93 个 / 47,616 字节 → 5.95s PCMA 解码为 16bit PCM，RMS≈10、峰值 136（房间安静时电平很低，接入时需软件增益/AGC） |
+| 扬声器播报 | **PASS（用户听觉确认）** | `MULTITRANS rtsp://IP:554/multitrans` 未认证返回 401 + Digest 挑战，认证后 `200 OK` 并返回 `Session`；随后发 JSON `{"type":"request","seq":1,"params":{"method":"do","talk":{"mode":"half_duplex","channel":1}}}` 返回 `error_code:0`；再以 RTSP 交织帧 `0x24 + chid(0x00) + len + G.711 μ-law` 推流，**用户确认摄像头喇叭出声** |
+
+### 接入要点（已验证可复用的技术事实）
+
+1. 取流：`rtsp://admin:<pass>@192.168.31.22:554/stream2`（H264+PCMA），TCP 交织模式可穿透 NAT；纯 Python 实现 Digest 即可拉流，不依赖 ffmpeg。
+2. 对讲：私有 `MULTITRANS` 扩展，流程 = Digest 认证 → 200 返回 Session → JSON talk 命令（`half_duplex`/`full_duplex`，`channel`）→ 交织帧推 G.711 μ-law；**不需要** ONVIF 双向音频 Profile。
+3. 半双工限制：talk 会话期间摄像头麦克风被静音，无法回采自身喇叭声音；且 talk 会话会抢占 RTSP 会话（实测并发拉流时音频包为 0），接入时必须做「说/听」互斥调度。
+4. 编码：喇叭路径用 μ-law，麦克风路径用 A-law，两端需分别转换；建议手机端统一转 PCM16 后按需编码。
+5. 本机（Windows 开发机）无 ffmpeg/ffprobe/opencv/PyAV，脚本均为纯 Python 实现。
+
+### 下一步（待用户确认后开工）
+
+1. 设计 DeskPet 接入方案：手机直连 RTSP vs `xiaoqi-core` 服务器中转；触发方式（人多/有声音/定时）；半双工互斥调度；AGC 增益；带宽与功耗预算。
+2. 明确隐私边界：摄像头类别数据默认本地处理，不上传云端；对讲音频不入库。
+3. 先做只读「看+听」最小闭环，再开「说」。
+
+### 附：NAS/服务器 H265 解码能力实测（2026-12-22）
+
+样本：ffmpeg 生成 `1280x720@30 3s` 与 `2560x1440@25 3s` H265（libx265），测试后已清理远端样本。
+
+| 机器 | 硬件 | H265 软解（2K 3s） | 硬件解码 | 结论 |
+|---|---|---|---|---|
+| `ander@xubuntu` | i5-6200U / HD Graphics 520 / AMD R5 M315 | 1609ms（≈1.9x 实时） | **VAAPI 可用**：2K 489ms（≈6x 实时），720p 230ms；QSV 失败（MFX session -9，驱动配置问题） | 可解 H265，建议 VAAPI 硬解；软解 2K 勉强实时 |
+| `ander@fnos` | Intel N100 / UHD Graphics（Alder Lake-N） | 317ms（≈9.5x 实时），720p 153ms（≈19.6x） | **已授予 video/render 组权限**：VAAPI 2K 117ms（≈25.6x）、720p 66ms（≈45x）；QSV 2K 166ms（≈18x）、720p 67ms；vainfo 支持 HEVC Main/Main10 VLD | **硬解可用且最优**（约软解 2.7 倍，CPU 占用大幅降低） |
+
+四台设备（PC / fnos / xubuntu / vivo）完整硬件能力表与 fnos 图像识别能力评估见 `docs/HARDWARE_INVENTORY.md`（2026-12-23）。
+
+- 2026-12-23 追加 vivo 真机 H265 硬解实测：Debug 版新增 `decodebench <文件名>` 命令（MediaExtractor + MediaCodec，仅 Debug 源码），arm64 包重新编译安装；`c2.qti.hevc.decoder`（hardware=true）2K 3s=361ms（≈8.3x）、720p 3s=207ms（≈14.5x），首帧 41~45ms；测试样本已从手机删除。
+
 
 ## 2026-12-22 Phase 4.7～4.10（智能记忆升级 / 人格成长 / 主动关怀 / 异步查询 / 分架构打包）
 
@@ -50,6 +149,60 @@
 3. 会话结束后的记忆整理真实调用未跑（付费项，建议用户手动点「整理记忆」一次核对费用）。
 4. 主动提议 + 语音回复的完整链路（TTS 播报 → 用户口述「好啊」→ 本地创建提醒）逻辑已通，真人口述验收待做。
 5. 全双工/AEC 仍暂缓。
+
+## 2026-12-22 Phase 4.11 语音交互、智能记忆及综合体验优化（v1.4 / code 5）
+
+### 语音打断（P0）
+
+根因（代码证据）：原默认 `baseline` 配置 `forceHalfDuplex=true`，播放期间 `AudioEngine` 采集循环不上行，云端 VAD 永远收不到用户声音；打断后未丢弃迟到音频，`onResponseDone` 仍把被打断回答当正常轮次进入 FOLLOW_UP；`silence_duration_ms=600` 偏短易抢答。
+
+实现：
+- 新增 `natural` 自然打断（默认，旧 `baseline` 配置一次性迁移）：`halfDuplex=false`，播放期间持续采集上行；`AudioEngine` 本地双讲检测（回声基线自适应、250ms 稳定期、确认 100ms、阈值 0.12 满量程、回声门限 max(echo×1.7, echo+900)、冷却 900ms）→ `VoiceSession.performBarge("local")`；同时保留服务端 VAD 触发（`source=server`）。
+- `performBarge`：`audio.suppressOutput()`（pause/flush/clear、outputMuted、epoch++，日志 `PLAYBACK_INTERRUPTED stop_ms=.. epoch=..`）+ `cancelResponse()` + `interruptedResponse=true` + 回到 LISTENING；迟到音频帧在 `AudioEngine.play()` 被丢弃并计入 `stale_dropped`；被打断回答不计数、不进 FOLLOW_UP。
+- “停一下/等一下/别说了”指令：`isStopCommand()` 在播放/回答中只停当前播放并取消当前回答（`muteNextResponseOnce`），不结束会话；非播放时保留原结束语逻辑。
+- 回退：`interrupt mode stable` / 设置页「稳定模式」强制半双工 + 关闭本地打断，保留原基线配置。
+- 防抢答：`vadSilenceMs` 默认 800（可调 400..2000）；本地打断阈值/确认时长/回声系数可在设置页或调试命令调整。
+
+验证（`tools/phase411_regression.py`，F1–F11）：WSA 56/56 PASS（`artifacts/phase4_11/regression_wsa_20261223_011053.json`）；vivo 最新构建 56/56 PASS（`artifacts/phase4_11/regression_vivo_20261223_011558.json`）。实测：`ECHO mode=natural halfDuplex=false aec=false ns=false localBargeIn=true`；`PLAYBACK_INTERRUPTED stop_ms=4~135`、`stale_dropped` 递增、`TURN_BARGE source=local`、`RESPONSE_INTERRUPTED_DONE state=LISTENING`；`barge_stop` vivo n=78 avg 6ms / p95 10ms / max 12ms（Mock 调试触发）；停一下 `STOP_COMMAND_MUTE_RESPONSE` 通过；稳定模式 `ECHO mode=stable halfDuplex=true` 通过。**真人语音打断效果、真实回声场景停播延迟、AEC/NS/AGC 方案 B/C/E 对比未做（需真人配合，NOT TESTED）**。
+
+### 智能长期记忆（P0）
+
+- 整理：`MemoryConsolidator` 按 `consolidated_until_ts` 跨会话/重启累计未整理用户消息，≥4 条才调 `qwen-flash`，成功才推进进度、失败不推进；不逐句调模型；保留规则即时抽取与墓碑防复活；`mem testadd` 验证跨会话累积；`consolidated_until_ts` 重启保留（H2 PASS）。
+- 检索：`MemoryManager.searchSmart()` = 本地同义词/口语扩展 + 二元组 + 类型加权 → 弱命中且显式检索时用 `qwen-flash` 对候选重排（5 分钟缓存，usage 记 `semantic:<model>`）；ContextBuilder 只走本地检索，不逐句调用模型、不上传全部历史、不引入向量库。
+- 审计：`recordChange` + 记忆页「最近记忆变更」显示新增/修改/恢复/遗忘/覆盖。
+- 修复：墓碑词改为“强词匹配”（≥3 字或非通用词、过滤跨词边界碎片与通用词），避免遗忘“充电器位置”后因共有“放在/抽屉/喜欢”等误拦无关新记忆；`MemoryConsolidator` 拒绝日志 `MEM_FACT_REJECT reason=..`；`recentChanges` 限制返回条数避免调试日志超长。
+
+实测（WSA，真实付费）：4 条用户消息 → `qwen-flash` 整理 `facts=4`，新内容创建成功、重复内容判重不重复保存；token 约 261/67~270/113；耗时 3.0~6.0s（含网络）；二次整理 `no_pending` 不重复；遗忘后规则再抽取 `blocked_tombstone`、整理再抽取 `kept=0`、检索无命中（不复活）。语义检索测试集 10 条：recall@3 legacy 0.8 / local 1.0 / semantic 1.0；top1 legacy 0.8 / local 1.0 / semantic 1.0；本地检索 2~46ms，语义重排 0.9~2.3s（6~8 次调用，约 822 tokens/次）。证据：`artifacts/phase4_11/paid_checks_*.json`、`consolidate_verify_wsa_*.json`。
+
+### 人格、情绪与主动关怀（P0）
+
+- `PersonaEngine` 新增即时事件：`USER_SPEAK_START/USER_HAPPY/USER_TIRED/USER_CONFUSED/TASK_DONE`；`VoiceSession.reactToUserEvent` 映射即时表情（表扬→害羞、玩笑→俏皮、开心→高兴、疲惫/难过/抱怨→关切、疑惑→好奇）；工具成功/失败驱动 `TASK_DONE`/`TOOL_FAIL`。每 25s 低强度刷新保留。
+- 主动关怀 A/B/C 分类：`isUserInitiated(kind)=ASYNC_RESULT||TASK_DUE` 不占 C 类额度/冷却/免打扰；C 类按最近 14 次回应动态调整意愿（0.6~1.3）、最小间隔与每日上限；10 分钟无回应记 ignored；提议 TTL 10 分钟，支持接受/拒绝/延后/已存在/话题切换/过期；`shouldTrigger` 过滤否定/假设/历史引用/转述/疑问句（D4.1–D4.5、D5/D6、D8–D11 全部 PASS）。
+- 验证：B1–B6 情绪事件/提示词/待机基线/成长字段/事件分类 PASS；H1 重启后熟悉度与情绪保留 PASS；WSA/vivo 回归全过。**切换不同实时模型后人格称呼一致性、真人肉眼表情连贯性未验证（NOT TESTED）**。
+
+### 异步任务与联网查询（P1）
+
+- 保留 2 线程池、取消（`ASYNC_DISCARD_CANCELLED`/`ASYNC_CANCELLED_DONE` 丢弃迟到结果且不统计）、去重、不抢话（`userSpeaking` 时不投递）、结果不计 C 类额度；回归 E1–E4 PASS。
+- 真实搜索（WSA）：`2026年元旦放假安排` 2832ms / 5 来源；`上海今天黄金价格` 3285ms / 5 来源；PC 同请求对比：qwen-flash 1611ms/7 源、3598ms/9 源；qwen-plus 5069ms/10 源、5219ms/9 源；两者均带引用，flash 更快更省；准确度观察：flash 元旦“1月1日至3日放假调休”与官方安排一致，plus 称“仅1天不调休”存疑（来源中 flash 含低质站点、plus 权威站点更多）。实时语音模型原生搜索+工具调用组合未实测（当前方案为实时语音+独立文本搜索模型，NOT TESTED）。
+
+### 真实延迟与费用统计（P1）
+
+- 新增 `LatencyRegistry`（SharedPreferences `deskpet_metrics`，每 key ≤80 样本）：`turn_first_audio / turn_play_start / turn_done / barge_stop / time_query / weather_cold / weather_cache / search_ack / search_answer / mem_local / mem_semantic / mem_consolidate`。`onPlayStart` 由 AudioEngine 真实首帧写入时刻触发，修正 `first_feedback_ms=0` 只代表工具返回的问题。
+- vivo 当前统计（含大量 Mock/调试样本，非真人）：`turn_first_audio` n=80 avg 687ms p50 782 p95 799 max 799（Mock 固定模拟延迟）；`turn_play_start` n=80 avg 844 p50 878 p95 889 max 892；`barge_stop` n=78 avg 6ms p95 10ms max 12ms；`mem_local` n=80 avg 12ms p50 4 p95 30 max 45；`time_query/weather_cold/weather_cache/search_ack/mem_semantic/mem_consolidate` n=0（回归未覆盖）。WSA 真实付费测试：整理 3.0~6.0s、语义重排 0.9~2.3s、真实搜索 2.8~3.3s。**真人普通聊天/打断/时间/天气/搜索语音反馈的真实延迟样本不足（NOT TESTED，需真人验收采集）**。
+- 用量核查：vivo `usage_records` 已记录 `consolidate:qwen-flash`（5 次 1756 tokens）、`qwen-audio-3.1-realtime-flash`（35 次 120759）、`qwen3.8-omni-flash-realtime`（253 次 593663）、`search:qwen-flash`（1 次 5757）；语义检索记 `semantic:<model>`；**音频 Token 未单列、联网搜索工具费未单列**（仅 token 记录），费用均为估算（ESTIMATE），真实账单以阿里云控制台为准。本轮 WSA 真实付费测试估算合计约 0.01~0.02 元（整理 6 次 + 语义重排 8 次 + 真实搜索 6 次），未做付费压测。
+
+### 闹钟与长期运行可靠性（P1）
+
+- 修复：`LocalTaskManager.schedule` 改用 `setAlarmClock`（用户可见闹钟级调度，降低 OEM 后台冻结影响）；`MainActivity.onPause` 切后台前 `rescheduleAll()` 重申待触发提醒。
+- vivo 实测（`tools/phase411_alarm_checks.py`，`artifacts/phase4_11/alarm_checks_vivo_*.json`）：后台触发 PASS、进程被杀后触发 PASS、断网（关 WiFi/数据后恢复）PASS、周期任务自动排下一次 PASS、主动 TTS PASS。**锁屏闹钟 PARTIAL**：一次通过；多次实测发现创建后立即熄屏时 OriginOS 会把闹钟广播延迟到亮屏/回前台才触发（日志 `TASK_FIRED` 与亮屏同时发生），创建后停留约 2.5s 再切后台/熄屏更稳定；建议在 vivo「电池→后台耗电管理/自启动」允许 DeskPet 后台运行。**手机重启后任务恢复未测（需提前通知用户，NOT TESTED）**；长会话 60s 刷新、跨天日期更新、麦克风/WebSocket 异常恢复、长时资源增长未单独长测（PARTIAL/NOT TESTED）。当前 vivo 资源：PSS 267MB / RSS 430MB / 线程 66（单次采样，未做长时间对比）。
+
+### 回归与产物
+
+- WSA 最新构建 56/56 PASS（`artifacts/phase4_11/regression_wsa_20261223_011053.json`）；vivo 最新构建 56/56 PASS（`artifacts/phase4_11/regression_vivo_20261223_011558.json`，含原 26 项，持续 logcat 采集，全程约 3~4 分钟）。真机回归脚本对只读/幂等调试命令增加超时重发，避免 vivo 日志延迟造成误报。
+- APK：vivo arm64-v8a `app-arm64-v8a-debug.apk` 50,325.9 KB（约 49.1MB）；WSA x86_64 `app-x86_64-debug.apk` 55,008 KB（约 53.7MB）；未生成通用包；无新增第三方依赖（新增代码均在既有 Kotlin/OkHttp/SQLite 内）。
+- 调试新增命令：`interrupt stats|mode|threshold|confirm|echo`、`latency`、`voice barge|bargedelay|stopcmd|mockbarge|mockstopcmd`、`mem searchlegacy|searchlocal|search2|recent|testadd|consolidate pending|reset|semantic on/off`、`proactive shouldtrigger|offerclear|setoffer`、`persona classify`。
+- 新增脚本：`tools/phase411_regression.py`、`tools/phase411_paid_checks.py`、`tools/phase411_consolidate_verify.py`、`tools/phase411_search_bench.py`、`tools/phase411_alarm_checks.py`、`tools/phase411_collect_stats.py`、`tools/phase411_cancel_task.py`。
+- 遗留：真人语音打断/回声对比、锁屏闹钟稳定性（需系统白名单）、重启恢复、真实延迟长样本、音频 Token/搜索工具费单列。
 
 ## 2026-12-22 口语唤醒词与关闭词丰富（v1.2 调整）
 

@@ -1,0 +1,261 @@
+{
+  "target": "vivo",
+  "ts": "2026-12-23 01:03:41",
+  "latency": {
+    "turn_first_audio": {
+      "n": 80,
+      "avg": 687,
+      "p50": 782,
+      "p95": 799,
+      "max": 799,
+      "min": 15
+    },
+    "turn_play_start": {
+      "n": 80,
+      "avg": 844,
+      "p50": 878,
+      "p95": 889,
+      "max": 892,
+      "min": 108
+    },
+    "turn_done": {
+      "n": 14,
+      "avg": 1204,
+      "p50": 1535,
+      "p95": 1542,
+      "max": 1561,
+      "min": 121
+    },
+    "barge_stop": {
+      "n": 78,
+      "avg": 6,
+      "p50": 7,
+      "p95": 10,
+      "max": 12,
+      "min": 3
+    },
+    "time_query": {
+      "n": 0
+    },
+    "weather_cold": {
+      "n": 0
+    },
+    "weather_cache": {
+      "n": 0
+    },
+    "search_ack": {
+      "n": 0
+    },
+    "search_answer": {
+      "n": 20,
+      "avg": 1,
+      "p50": 1,
+      "p95": 3,
+      "max": 3,
+      "min": 0
+    },
+    "mem_local": {
+      "n": 80,
+      "avg": 12,
+      "p50": 4,
+      "p95": 30,
+      "max": 45,
+      "min": 0
+    },
+    "mem_semantic": {
+      "n": 0
+    },
+    "mem_consolidate": {
+      "n": 0
+    }
+  },
+  "interrupt_stats": {
+    "ok": true,
+    "interrupt_mode": "natural",
+    "audio_profile": "natural",
+    "half_duplex": false,
+    "local_barge_in": false,
+    "local_barge_count": 0,
+    "server_barge_count": 0,
+    "barge_while_playing": 0,
+    "stop_command_count": 0,
+    "stale_dropped": 0,
+    "last_stop_ms": 0,
+    "last_barge_peak": 0,
+    "last_barge_echo": 0,
+    "last_barge_confirm_ms": 0,
+    "echo_baseline": 0,
+    "barge_stop_ms": {
+      "n": 78,
+      "avg": 6,
+      "p50": 7,
+      "p95": 10,
+      "max": 12,
+      "min": 3
+    },
+    "user_speaking": false,
+    "response_active": false,
+    "interrupted": false,
+    "diag": {
+      "profile": "baseline",
+      "source": 7,
+      "source_name": "VOICE_COMMUNICATION",
+      "audio_mode": 0,
+      "in_rate": 16000,
+      "out_rate": 24000,
+      "route": "1,2,18,earpiece",
+      "aec_available": false,
+      "aec_enabled": false,
+      "ns_available": false,
+      "ns_enabled": false,
+      "agc_available": false,
+      "agc_enabled": false,
+      "soft_gain": 1,
+      "agc_max": 8,
+      "agc_target": 6000,
+      "vad": 0.35,
+      "half_duplex": false,
+      "clip_pct": 0,
+      "raw_peak": 0,
+      "session_id": 0,
+      "uploading": false,
+      "playing": false,
+      "local_barge_in": false,
+      "output_muted": false,
+      "stale_dropped": 0,
+      "echo_baseline": 0,
+      "barge_count": 0,
+      "last_barge_peak": 0,
+      "last_barge_echo": 0,
+      "last_barge_confirm_ms": 0,
+      "last_stop_ms": 0,
+      "aec_desc": "已验证稳定配置：VOICE_COMMUNICATION + 关闭AEC/NS + 自适应增益上限8x + 半双工 + VAD 0.35（不支持打断，作为回退方案）"
+    }
+  },
+  "voice_state": {
+    "ok": true,
+    "session": {
+      "state": "LOCAL_LISTENING",
+      "wake_listening": true,
+      "wake_test": false,
+      "wake_loaded": true,
+      "privacy": false,
+      "desktop_mode": true,
+      "desktop_listening": true,
+      "desktop_vad": 0.08,
+      "desktop_require_name": true,
+      "max_turns": 12,
+      "max_session_sec": 120,
+      "audio_profile": "natural",
+      "interrupt_mode": "natural",
+      "vad_silence_ms": 800,
+      "aec": false,
+      "ns": false,
+      "half_duplex": false,
+      "local_barge_in": false,
+      "output_muted": false,
+      "stale_dropped": 0,
+      "gain": 1.0,
+      "playing": false,
+      "uplink_ms": 0,
+      "downlink_ms": 0,
+      "turns": 0,
+      "follow_up_sec": 30,
+      "reconnect_attempt": 0,
+      "conversation": "",
+      "tools_enabled": true,
+      "alarm_ringing": false,
+      "model": "auto",
+      "configured_model": "auto"
+    }
+  },
+  "task_pending": {
+    "ok": true,
+    "pending": 1,
+    "exact": true
+  },
+  "meminfo": [
+    "Native Heap   107686   107456      200      198   108964   120276   101496    14949",
+    "Native Heap:   107456                         108964",
+    "TOTAL PSS:   288592            TOTAL RSS:   446076       TOTAL SWAP PSS:     5638"
+  ],
+  "pid": "20736",
+  "threads": 66,
+  "fds": 1,
+  "proc_status": [
+    "VmRSS:\t  359232 kB",
+    "Threads:\t66"
+  ],
+  "db_tables": [
+    "android_metadata",
+    "sessions",
+    "sqlite_sequence",
+    "messages",
+    "devices",
+    "users",
+    "households",
+    "household_members",
+    "assistant_profiles",
+    "conversations",
+    "memories",
+    "memory_sources",
+    "user_profiles",
+    "conversation_summaries",
+    "events",
+    "tasks",
+    "reminders",
+    "tool_definitions",
+    "usage_records",
+    "sync_outbox",
+    "schema_migrations"
+  ],
+  "usage_by_model": [
+    {
+      "model": "consolidate:qwen-flash",
+      "n": 5,
+      "in": 1709,
+      "out": 47,
+      "total": 1756
+    },
+    {
+      "model": "qwen-audio-3.1-realtime-flash",
+      "n": 35,
+      "in": 118842,
+      "out": 1917,
+      "total": 120759
+    },
+    {
+      "model": "qwen3.8-omni-flash-realtime",
+      "n": 253,
+      "in": 581298,
+      "out": 12365,
+      "total": 593663
+    },
+    {
+      "model": "search:qwen-flash",
+      "n": 1,
+      "in": 5573,
+      "out": 184,
+      "total": 5757
+    }
+  ],
+  "memories": 22,
+  "messages": 860,
+  "tasks": [
+    [
+      "cancelled",
+      40
+    ],
+    [
+      "done",
+      3
+    ],
+    [
+      "open",
+      1
+    ]
+  ],
+  "apks": {
+    "app-arm64-v8a-debug.apk": 50325.9
+  }
+}

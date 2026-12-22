@@ -1,0 +1,387 @@
+{
+  "run_id": "bf23",
+  "target": "wsa",
+  "steps": [],
+  "consolidate": {
+    "result": {
+      "ok": true,
+      "users": 17,
+      "facts": 0,
+      "kept": 0,
+      "rejected": 0,
+      "ms": 3624,
+      "model": "qwen-flash",
+      "saved": [],
+      "pending_left": 0,
+      "until_ts": 1797908392910
+    },
+    "wall_ms": 6193,
+    "usage_log": "12-22 22:08:11.930  2080  2287 I DeskPetVoice: MEM_CONSOLIDATE_USAGE tokens=816/4/820 out_chars=12",
+    "consolidate_log": "12-22 22:08:11.951  2080  2287 I DeskPetVoice: MEM_CONSOLIDATE ok=true users=17 facts=0 kept=0 rejected=0 ms=3624 model=qwen-flash pending_left=0",
+    "pending_before": 17,
+    "verify_hits": [
+      "备用钥匙放在客厅电视柜第二个抽屉",
+      "用户的钥匙放在书房柜子",
+      "用户的钥匙放在书房柜子"
+    ],
+    "second_run": {
+      "ok": false,
+      "reason": "no_pending",
+      "pending": 0
+    }
+  },
+  "tombstone": {
+    "forget": {
+      "ok": true,
+      "forgotten": 0,
+      "message": "没有找到对应的记忆"
+    },
+    "after_forget_hits": [],
+    "rule_reextract": {
+      "actions": [
+        {
+          "op": "created",
+          "id": "2a590291-d45a-4494-a85c-61b0f0b7f702",
+          "content": "用户的妈妈叫王芳bf23"
+        }
+      ]
+    },
+    "reconsolidate": {
+      "ok": false,
+      "reason": "no_pending",
+      "pending": 0
+    },
+    "reconsolidate_log": "",
+    "after_re_hits": [
+      {
+        "id": "2a590291-d45a-4494-a85c-61b0f0b7f702",
+        "type": "RELATIONSHIP",
+        "content": "用户的妈妈叫王芳bf23",
+        "importance": 0.85
+      }
+    ]
+  },
+  "semantic_eval": {
+    "rows": [
+      {
+        "query": "之前那把备用的开门钥匙放哪了？",
+        "expected": [
+          "钥匙"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 12
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 11
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 153,
+          "retrieval": "local"
+        }
+      },
+      {
+        "query": "我前几天一直在搞的板子问题是什么？",
+        "expected": [
+          "PCIe",
+          "链路",
+          "板子"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 4
+        },
+        "local": {
+          "hit3": true,
+          "hit1": false,
+          "ms": 8
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 1684,
+          "retrieval": "semantic"
+        }
+      },
+      {
+        "query": "我之前假期打算去哪里来着？",
+        "expected": [
+          "温州"
+        ],
+        "legacy": {
+          "hit3": false,
+          "hit1": false,
+          "ms": 10
+        },
+        "local": {
+          "hit3": false,
+          "hit1": false,
+          "ms": 46
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 1107,
+          "retrieval": "semantic"
+        }
+      },
+      {
+        "query": "我平时爱喝什么咖啡？",
+        "expected": [
+          "冰美式",
+          "咖啡"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 4
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 22
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 368,
+          "retrieval": "local"
+        }
+      },
+      {
+        "query": "我妈叫什么名字？",
+        "expected": [
+          "王芳"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 66
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 13
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 1337,
+          "retrieval": "semantic"
+        }
+      },
+      {
+        "query": "我的充电器搁哪儿了",
+        "expected": [
+          "充电器",
+          "书房"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 23
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 12
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 89,
+          "retrieval": "local"
+        }
+      },
+      {
+        "query": "我每天晚上有什么习惯",
+        "expected": [
+          "跑步"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 7
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 9
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 1741,
+          "retrieval": "semantic"
+        }
+      },
+      {
+        "query": "我上周去哪出差了",
+        "expected": [
+          "杭州"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 10
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 34
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 1251,
+          "retrieval": "semantic"
+        }
+      },
+      {
+        "query": "我在做的那个宠物项目叫什么",
+        "expected": [
+          "朵朵",
+          "手机宠物"
+        ],
+        "legacy": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 8
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 4
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 214,
+          "retrieval": "local"
+        }
+      },
+      {
+        "query": "我忌口什么",
+        "expected": [
+          "香菜"
+        ],
+        "legacy": {
+          "hit3": false,
+          "hit1": false,
+          "ms": 14
+        },
+        "local": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 22
+        },
+        "semantic": {
+          "hit3": true,
+          "hit1": true,
+          "ms": 1247,
+          "retrieval": "semantic"
+        }
+      }
+    ],
+    "recall_at3": {
+      "legacy": 0.8,
+      "local": 0.9,
+      "semantic": 1.0
+    },
+    "top1": {
+      "legacy": 0.8,
+      "local": 0.8,
+      "semantic": 1.0
+    },
+    "semantic_logs": [
+      "12-22 22:10:01.905  2080  3045 I DeskPetVoice: MEM_SEMANTIC ok=true candidates=15 picked=2 ms=1191 tokens=851"
+    ],
+    "semantic_calls": 6
+  },
+  "real_search": {
+    "submit": [
+      {
+        "ok": true,
+        "status": "pending",
+        "async": true,
+        "dedup": false,
+        "task_id": "job-mxys6dnf-1",
+        "query": "2026年元旦放假安排",
+        "message": "正在查询，查到马上告诉你",
+        "first_feedback_ms": 36,
+        "note": "结果会在查完后主动告知，不用重复问；普通对话不受影响"
+      },
+      {
+        "ok": true,
+        "status": "pending",
+        "async": true,
+        "dedup": false,
+        "task_id": "job-mxys6fi6-2",
+        "query": "上海今天黄金价格",
+        "message": "正在查询，查到马上告诉你",
+        "first_feedback_ms": 2,
+        "note": "结果会在查完后主动告知，不用重复问；普通对话不受影响"
+      }
+    ],
+    "list": {
+      "jobs": [
+        {
+          "id": "job-mxys6dnf-1",
+          "kind": "SEARCH",
+          "state": "DONE",
+          "query": "2026年元旦放假安排",
+          "submitted_at": 1797948604075,
+          "finished_at": 1797948609021,
+          "answer_ms": 4946,
+          "sources": 5,
+          "error": ""
+        },
+        {
+          "id": "job-mxys6fi6-2",
+          "kind": "SEARCH",
+          "state": "DONE",
+          "query": "上海今天黄金价格",
+          "submitted_at": 1797948606462,
+          "finished_at": 1797948610578,
+          "answer_ms": 4116,
+          "sources": 5,
+          "error": ""
+        }
+      ],
+      "stats": {
+        "count": 19,
+        "failed": 16,
+        "avg_ms": 934,
+        "p50_ms": 76,
+        "p95_ms": 4946,
+        "max_ms": 6808,
+        "running": 0,
+        "pending_delivery": 2,
+        "first_feedback_ms": 0,
+        "note": "first_feedback_ms 指工具立即返回「正在查询」的耗时（毫秒级）；其余为真正拿到答案的耗时"
+      }
+    },
+    "stats": {
+      "count": 19,
+      "failed": 16,
+      "avg_ms": 934,
+      "p50_ms": 76,
+      "p95_ms": 4946,
+      "max_ms": 6808,
+      "running": 0,
+      "pending_delivery": 2,
+      "first_feedback_ms": 0,
+      "note": "first_feedback_ms 指工具立即返回「正在查询」的耗时（毫秒级）；其余为真正拿到答案的耗时"
+    },
+    "done_logs": [
+      "12-22 22:10:09.024  2080  3070 I DeskPetVoice: ASYNC_DONE kind=SEARCH id=job-mxys6dnf-1 state=DONE answer_ms=4946 sources=5 query=2026年元旦放假安排",
+      "12-22 22:10:10.588  2080  3087 I DeskPetVoice: ASYNC_DONE kind=SEARCH id=job-mxys6fi6-2 state=DONE answer_ms=4116 sources=5 query=上海今天黄金价格"
+    ]
+  }
+}

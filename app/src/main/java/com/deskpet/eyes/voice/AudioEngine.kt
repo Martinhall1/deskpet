@@ -12,6 +12,7 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import kotlin.math.sqrt
 
@@ -37,12 +38,45 @@ class AudioEngine(private val ctx: Context) {
     /** 采集到一帧 16k PCM16（回调在采集线程，禁止阻塞）。 */
     var onInput: ((ByteArray, Int) -> Unit)? = null
 
+    /** P4.11 播放期间本地双讲检测到用户开口（回调在采集线程，调用方自行切主线程）。 */
+    @Volatile var onLocalBargeIn: ((Int, Int) -> Unit)? = null
+    /** 真正开始向 AudioTrack 写入第一帧的时刻（elapsedRealtime），用于统计「实际开始播放」延迟。 */
+    @Volatile var onPlayStart: ((Long) -> Unit)? = null
+
     @Volatile var aecEnabled = false
         private set
     @Volatile var nsEnabled = false
         private set
     @Volatile var halfDuplex = false
     @Volatile var isPlaying = false
+        private set
+    /** 播放期间是否允许本地人声检测触发快速停播（自然打断模式）。 */
+    @Volatile var localBargeIn = false
+    /** 本地打断门限：占满量程比例（0..1）。 */
+    @Volatile var bargeInThreshold = 0.12f
+    /** 本地打断确认时长（毫秒）：连续超过门限才判定为人声，过滤键盘/瞬态噪声。 */
+    @Volatile var bargeInConfirmMs = 100
+    /** 回声门限系数：采集峰值需高于「回声基线 × 该系数」才算双讲，避免被自己的扬声器触发。 */
+    @Volatile var bargeInEchoMargin = 1.7f
+    /** 打断冷却（毫秒）：避免连续误触发。 */
+    @Volatile var bargeInCooldownMs = 900L
+
+    /** 输出是否被抑制（打断后丢弃迟到的音频帧，直到下一次 response.created）。 */
+    @Volatile var outputMuted = false
+        private set
+    @Volatile var staleDropped = 0
+        private set
+    @Volatile var localBargeCount = 0
+        private set
+    @Volatile var lastBargePeak = 0
+        private set
+    @Volatile var lastBargeEcho = 0
+        private set
+    @Volatile var lastBargeConfirmMs = 0
+        private set
+    @Volatile var lastStopMs = 0
+        private set
+    @Volatile var echoBaseline = 0
         private set
     /** 播放音量 0..1，供眼睛 SPEAKING 状态使用。 */
     @Volatile var level = 0f
@@ -86,6 +120,10 @@ class AudioEngine(private val ctx: Context) {
     private var focusRequest: AudioFocusRequest? = null
     private val queue = ArrayDeque<ByteArray>()
     private val queueLock = Object()
+    /** 输出代次：打断时递增，播放线程据此丢弃过期帧、不刷新音量。 */
+    @Volatile private var outputEpoch = 0
+    @Volatile private var responseStartedAt = 0L
+    @Volatile private var lastBargeAt = 0L
     /** 上行软件增益（自适应，1.0 表示不放大）。 */
     @Volatile private var agcGain = 1f
 
@@ -190,6 +228,17 @@ class AudioEngine(private val ctx: Context) {
 
         running = true
         uploading = false
+        outputMuted = false
+        outputEpoch = 0
+        responseStartedAt = 0L
+        lastBargeAt = 0L
+        echoBaseline = 0
+        lastBargePeak = 0
+        lastBargeEcho = 0
+        lastBargeConfirmMs = 0
+        lastStopMs = 0
+        staleDropped = 0
+        localBargeCount = 0
         startCapture(rec, frameBytes)
         startPlayer(trk)
         return true
@@ -219,6 +268,7 @@ class AudioEngine(private val ctx: Context) {
         track = null
         level = 0f
         isPlaying = false
+        outputMuted = false
         am?.mode = AudioManager.MODE_NORMAL
         Log.i(TAG, "AUDIO_RELEASED")
     }
@@ -230,11 +280,52 @@ class AudioEngine(private val ctx: Context) {
 
     fun play(pcm: ByteArray) {
         if (pcm.isEmpty()) return
+        // P4.11 打断后迟到的音频帧直接丢弃，避免「取消了还在说」
+        if (outputMuted) {
+            staleDropped++
+            return
+        }
         synchronized(queueLock) {
+            if (outputMuted) {
+                staleDropped++
+                return
+            }
             if (queue.size >= MAX_QUEUE_CHUNKS) queue.removeFirst()
             queue.addLast(pcm)
             queueLock.notifyAll()
         }
+    }
+
+    /** 新一轮回答开始：解除输出抑制，允许后续音频入队。 */
+    fun allowOutput() {
+        outputMuted = false
+        responseStartedAt = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * P4.11 立即停播并清空队列，同时抑制后续迟到帧（直到 [allowOutput]）。
+     * 返回实际停播耗时（毫秒）。
+     */
+    fun suppressOutput(): Long {
+        val t0 = SystemClock.elapsedRealtime()
+        outputMuted = true
+        outputEpoch++
+        synchronized(queueLock) {
+            queue.clear()
+        }
+        val trk = track
+        try {
+            trk?.pause()
+            trk?.flush()
+            trk?.play()
+        } catch (_: Exception) {
+        }
+        isPlaying = false
+        level = 0f
+        val ms = SystemClock.elapsedRealtime() - t0
+        lastStopMs = ms.toInt()
+        Log.i(TAG, "PLAYBACK_INTERRUPTED stop_ms=$ms epoch=$outputEpoch")
+        return ms
     }
 
     /** 用户打断：立刻停止出声并清空待播内容。 */
@@ -250,7 +341,7 @@ class AudioEngine(private val ctx: Context) {
             "unavailable"
         }
         val clipPct = if (captureSamples > 0) clippedSamples * 100.0 / captureSamples else 0.0
-        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
+        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"local_barge_in":$localBargeIn,"output_muted":$outputMuted,"stale_dropped":$staleDropped,"echo_baseline":$echoBaseline,"barge_count":$localBargeCount,"last_barge_peak":$lastBargePeak,"last_barge_echo":$lastBargeEcho,"last_barge_confirm_ms":$lastBargeConfirmMs,"last_stop_ms":$lastStopMs,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
     }
 
     private fun sourceName(src: Int): String = when (src) {
@@ -278,18 +369,7 @@ class AudioEngine(private val ctx: Context) {
     }
 
     fun interruptPlayback() {
-        synchronized(queueLock) {
-            queue.clear()
-        }
-        try {
-            track?.pause()
-            track?.flush()
-            track?.play()
-        } catch (_: Exception) {
-        }
-        isPlaying = false
-        level = 0f
-        Log.i(TAG, "PLAYBACK_INTERRUPTED")
+        suppressOutput()
     }
 
     private fun startCapture(rec: AudioRecord, frameBytes: Int) {
@@ -304,6 +384,11 @@ class AudioEngine(private val ctx: Context) {
             var framesSinceLog = 0
             var peakSinceLog = 0
             var silentRuns = 0
+            // P4.11 本地双讲检测状态
+            var bargeRunMs = 0
+            var bargeRunPeak = 0
+            var echoSeeded = false
+            val frameMs = FRAME_MS
             while (running) {
                 val n = try {
                     rec.read(buf, 0, frameBytes)
@@ -317,6 +402,58 @@ class AudioEngine(private val ctx: Context) {
                 lastRawPeak = rawPeak
                 if (rawPeak > peakHold) peakHold = rawPeak
                 captureSamples += n
+
+                // ---- 播放期间本地双讲（用户插话）检测：回声基线自适应 + 连续确认 + 冷却 ----
+                val playingNow = isPlaying && !outputMuted
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if (playingNow && localBargeIn) {
+                    if (!echoSeeded) {
+                        echoBaseline = rawPeak
+                        echoSeeded = true
+                    }
+                    // 只在播放开始 250ms 后、且不处于冷却期时判定
+                    val settled = responseStartedAt > 0 && nowElapsed - responseStartedAt > 250L
+                    val cooled = nowElapsed - lastBargeAt > bargeInCooldownMs
+                    if (settled && cooled) {
+                        val thresholdPeak = (bargeInThreshold * 32767f).toInt()
+                        val echoGate = maxOf((echoBaseline * bargeInEchoMargin).toInt(), echoBaseline + 900)
+                        if (rawPeak > thresholdPeak && rawPeak > echoGate) {
+                            bargeRunMs += frameMs
+                            if (rawPeak > bargeRunPeak) bargeRunPeak = rawPeak
+                        } else {
+                            bargeRunMs = 0
+                            bargeRunPeak = 0
+                            // 只有「不像人声」的帧才用来更新回声基线，避免把用户声音学进回声里
+                            echoBaseline = ((echoBaseline * 0.85f) + (rawPeak * 0.15f)).toInt()
+                        }
+                        if (bargeRunMs >= bargeInConfirmMs) {
+                            lastBargeAt = nowElapsed
+                            localBargeCount++
+                            lastBargePeak = bargeRunPeak
+                            lastBargeEcho = echoBaseline
+                            lastBargeConfirmMs = bargeRunMs.toInt()
+                            bargeRunMs = 0
+                            bargeRunPeak = 0
+                            Log.i(
+                                TAG,
+                                "BARGE_LOCAL peak=$lastBargePeak echo=$lastBargeEcho confirm_ms=$lastBargeConfirmMs",
+                            )
+                            try {
+                                onLocalBargeIn?.invoke(lastBargePeak, lastBargeEcho)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    } else {
+                        // 刚开播/冷却中：用采集峰值平滑更新回声基线
+                        echoBaseline = ((echoBaseline * 0.8f) + (rawPeak * 0.2f)).toInt()
+                        bargeRunMs = 0
+                        bargeRunPeak = 0
+                    }
+                } else {
+                    bargeRunMs = 0
+                    bargeRunPeak = 0
+                    if (!playingNow) echoSeeded = false
+                }
                 // 软件增益：按当前 AudioProfile 的上限/目标电平把过小输入拉回云端 VAD 能感知的电平
                 val agcMax = profile.agcMax
                 val agcTarget = profile.agcTarget
@@ -379,8 +516,26 @@ class AudioEngine(private val ctx: Context) {
                     }
                     continue
                 }
+                if (outputMuted) {
+                    staleDropped++
+                    continue
+                }
+                val epoch = outputEpoch
+                val wasPlaying = isPlaying
                 try {
                     trk.write(data, 0, data.size)
+                    if (epoch != outputEpoch || outputMuted) {
+                        // 写入期间被打断：这一帧可能仍被播放，但不再计入播放状态
+                        staleDropped++
+                        continue
+                    }
+                    if (!wasPlaying) {
+                        val now = SystemClock.elapsedRealtime()
+                        try {
+                            onPlayStart?.invoke(now)
+                        } catch (_: Exception) {
+                        }
+                    }
                     isPlaying = true
                     updateLevel(data)
                 } catch (e: Exception) {

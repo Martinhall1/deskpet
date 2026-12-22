@@ -77,6 +77,14 @@ class SettingsActivity : Activity() {
     private lateinit var asyncSearchCheck: CheckBox
     private lateinit var consolidateCheck: CheckBox
     private lateinit var searchModelField: EditText
+    // ---- P4.11 ----
+    private lateinit var interruptModeField: EditText
+    private lateinit var vadSilenceField: EditText
+    private lateinit var bargeThresholdField: EditText
+    private lateinit var bargeConfirmField: EditText
+    private lateinit var bargeEchoField: EditText
+    private lateinit var semanticMemoryCheck: CheckBox
+    private lateinit var semanticModelField: EditText
 
     private val bg = Color.parseColor("#0B0F14")
     private val fg = Color.parseColor("#DDF1F6")
@@ -303,6 +311,27 @@ class SettingsActivity : Activity() {
             setTextColor(fg)
         }
         root.addView(consolidateCheck)
+
+        // ---------------- P4.11 语音打断 / 语义检索 ----------------
+        root.addView(hint("语音打断（P4.11）：natural=自然打断（播放期间持续上行 + 本地双讲门控，说「停一下/等一下/别说了」立即停播）；stable=稳定模式（半双工，不支持插话，作为回退）。修改后需重新开始会话生效。"))
+        interruptModeField = field("打断模式：natural / stable（默认 natural）", s.interruptMode, InputType.TYPE_CLASS_TEXT)
+        root.addView(interruptModeField)
+        vadSilenceField = field("云端 VAD 尾部静音毫秒（默认 800，越大越不容易抢答）", s.vadSilenceMs.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(vadSilenceField)
+        bargeThresholdField = field("本地打断门限（占满量程比例 0.03~0.5，默认 0.12）", s.bargeInThreshold.toString(), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        root.addView(bargeThresholdField)
+        bargeConfirmField = field("本地打断确认毫秒（默认 100，过滤键盘/瞬态噪声）", s.bargeInConfirmMs.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(bargeConfirmField)
+        bargeEchoField = field("本地打断回声门限系数（默认 1.7，越大越不易被自己声音触发）", s.bargeInEchoMargin.toString(), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        root.addView(bargeEchoField)
+        semanticMemoryCheck = CheckBox(this).apply {
+            text = "记忆检索命中弱时允许低成本模型语义重排（仅在明确检索时调用，不逐句调用）"
+            isChecked = s.semanticMemoryEnabled
+            setTextColor(fg)
+        }
+        root.addView(semanticMemoryCheck)
+        semanticModelField = field("语义检索模型（默认 qwen-flash）", s.semanticMemoryModel, InputType.TYPE_CLASS_TEXT)
+        root.addView(semanticModelField)
 
         // ---------------- P4.1/P4.5 家庭助手服务器 ----------------
         val ss = com.deskpet.eyes.server.ServerStore(this).load()
@@ -532,6 +561,13 @@ class SettingsActivity : Activity() {
             asyncSearchEnabled = asyncSearchCheck.isChecked,
             memoryConsolidateEnabled = consolidateCheck.isChecked,
             searchModel = searchModelField.text.toString().trim().ifBlank { "qwen-flash" },
+            interruptMode = if (interruptModeField.text.toString().trim().equals("stable", true)) "stable" else "natural",
+            vadSilenceMs = vadSilenceField.text.toString().toIntOrNull() ?: 800,
+            bargeInThreshold = bargeThresholdField.text.toString().toFloatOrNull() ?: 0.12f,
+            bargeInConfirmMs = bargeConfirmField.text.toString().toIntOrNull() ?: 100,
+            bargeInEchoMargin = bargeEchoField.text.toString().toFloatOrNull() ?: 1.7f,
+            semanticMemoryEnabled = semanticMemoryCheck.isChecked,
+            semanticMemoryModel = semanticModelField.text.toString().trim().ifBlank { "qwen-flash" },
         )
         store.save(settings)
         com.deskpet.eyes.core.persona.PersonaEngine(this).setEnabled(settings.personaEnabled)

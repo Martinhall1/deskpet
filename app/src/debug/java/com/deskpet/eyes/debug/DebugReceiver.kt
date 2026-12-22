@@ -26,7 +26,9 @@ class DebugReceiver : BroadcastReceiver() {
         // 可能联网/耗时的调试命令放到后台线程执行，避免主线程 NetworkOnMainThreadException
         val slow = cmd.startsWith("tool ") || cmd == "loc get" || cmd == "loc refresh" ||
             cmd.startsWith("info search") || cmd == "perf" || cmd == "mem consolidate" ||
-            cmd.startsWith("async search") || cmd == "proactive eval"
+            cmd.startsWith("mem search2") ||
+            cmd.startsWith("async search") || cmd == "proactive eval" ||
+            cmd.startsWith("decodebench")
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -109,6 +111,8 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "perf" -> perfResult(context)
 
+            cmd.startsWith("decodebench") -> decodeBenchResult(context, cmd)
+
             cmd.startsWith("wake ") -> wakeResult(context, cmd, voice)
 
             cmd.startsWith("camera ") -> presenceResult(context, cmd)
@@ -142,6 +146,10 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("persona") -> personaResult(context, cmd)
             cmd.startsWith("proactive") -> proactiveResult(context, cmd)
             cmd.startsWith("async") -> asyncResult(context, cmd)
+
+            // P4.11 打断 / 延迟统计
+            cmd.startsWith("interrupt") -> interruptResult(context, cmd, voice)
+            cmd.startsWith("latency") -> latencyResult(context, cmd)
 
             cmd.startsWith("server") -> serverResult(context, cmd)
 
@@ -406,6 +414,40 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
+            // P4.11 打断链路调试（Mock 会话下验证停播/取消/迟到帧丢弃/停一下指令）
+            cmd.startsWith("voice barge ") -> voice.debugBarge(cmd.removePrefix("voice barge ").trim()).toString()
+            cmd.startsWith("voice mockbarge ") -> {
+                val rest = cmd.removePrefix("voice mockbarge ").trim()
+                val parts = rest.split(" ", limit = 2)
+                val ms = parts.getOrNull(0)?.toLongOrNull() ?: 2000L
+                val src = parts.getOrNull(1)?.trim() ?: "local"
+                voice.startMockWithBarge(ms, src).toString()
+            }
+            cmd.startsWith("voice mockstopcmd ") -> {
+                val rest = cmd.removePrefix("voice mockstopcmd ").trim()
+                val parts = rest.split(" ", limit = 2)
+                val ms = parts.getOrNull(0)?.toLongOrNull() ?: 2000L
+                val txt = parts.getOrNull(1)?.trim().orEmpty().ifBlank { "停一下" }
+                voice.startMockWithBarge(ms, "", txt).toString()
+            }
+            cmd.startsWith("voice bargedelay ") -> {
+                val rest = cmd.removePrefix("voice bargedelay ").trim()
+                val parts = rest.split(" ", limit = 2)
+                val ms = parts.getOrNull(0)?.toLongOrNull() ?: 1500L
+                val src = parts.getOrNull(1)?.trim() ?: "local"
+                voice.debugBargeDelayed(src, ms).toString()
+            }
+            cmd.startsWith("voice stopcmddelay ") -> {
+                val rest = cmd.removePrefix("voice stopcmddelay ").trim()
+                val parts = rest.split(" ", limit = 2)
+                val ms = parts.getOrNull(0)?.toLongOrNull() ?: 1500L
+                val txt = parts.getOrNull(1)?.trim().orEmpty().ifBlank { "停一下" }
+                voice.debugBargeDelayed("", ms, txt).toString()
+            }
+            cmd.startsWith("voice stopcmd ") -> voice.triggerStopCommand(cmd.removePrefix("voice stopcmd ").trim()).toString()
+            cmd == "voice stopcmdt" -> voice.triggerStopCommand("停一下").toString()
+            cmd == "voice isstop 停一下" -> """{"ok":true,"is_stop":true}"""
+
             // 配置体检：只报告来源与长度，不输出 Key 明文
             cmd == "voice cfg" -> {
                 val s = com.deskpet.eyes.voice.VoiceStore(context).load()
@@ -516,6 +558,106 @@ class DebugReceiver : BroadcastReceiver() {
         return out.toString()
     }
 
+    /** 调试：MediaCodec 视频解码基准（仅 Debug 版；文件放在应用外部目录 files/ 下）。 */
+    private fun decodeBenchResult(context: Context, cmd: String): String {
+        val arg = cmd.removePrefix("decodebench").trim().ifBlank { "hevc_test_1440p.mp4" }
+        val dir = context.getExternalFilesDir(null)
+        val file = java.io.File(dir, arg)
+        if (!file.exists()) {
+            return org.json.JSONObject().put("ok", false).put("error", "file_not_found")
+                .put("file", file.absolutePath).toString()
+        }
+        val extractor = android.media.MediaExtractor()
+        var codec: android.media.MediaCodec? = null
+        try {
+            extractor.setDataSource(file.absolutePath)
+            var track = -1
+            var format: android.media.MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val m = f.getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                if (m.startsWith("video/")) {
+                    track = i
+                    format = f
+                    break
+                }
+            }
+            if (track < 0 || format == null) {
+                return org.json.JSONObject().put("ok", false).put("error", "no_video_track").toString()
+            }
+            extractor.selectTrack(track)
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME)!!
+            val durationUs = if (format.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+                format.getLong(android.media.MediaFormat.KEY_DURATION)
+            } else 0L
+            codec = android.media.MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val info = android.media.MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            var frames = 0
+            var guard = 0
+            val t0 = android.os.SystemClock.elapsedRealtimeNanos()
+            var firstFrameNs = 0L
+            while (!outputDone && guard < 500_000) {
+                guard++
+                if (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(10_000)
+                    if (inIdx >= 0) {
+                        val buf = codec.getInputBuffer(inIdx)!!
+                        val size = extractor.readSampleData(buf, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIdx = codec.dequeueOutputBuffer(info, 10_000)
+                if (outIdx >= 0) {
+                    if (info.size > 0) {
+                        frames++
+                        if (firstFrameNs == 0L) firstFrameNs = android.os.SystemClock.elapsedRealtimeNanos()
+                    }
+                    if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true
+                    }
+                    codec.releaseOutputBuffer(outIdx, false)
+                }
+            }
+            val elapsedMs = (android.os.SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000.0
+            val durMs = durationUs / 1000.0
+            val hw: Boolean? = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                try { codec.codecInfo.isHardwareAccelerated } catch (_: Exception) { null }
+            } else null
+            return org.json.JSONObject()
+                .put("ok", true)
+                .put("file", arg)
+                .put("mime", mime)
+                .put("codec", codec.name)
+                .put("hardware", hw ?: org.json.JSONObject.NULL)
+                .put("width", format.getInteger(android.media.MediaFormat.KEY_WIDTH))
+                .put("height", format.getInteger(android.media.MediaFormat.KEY_HEIGHT))
+                .put("frames", frames)
+                .put("elapsed_ms", "%.1f".format(elapsedMs))
+                .put("first_frame_ms", "%.1f".format(
+                    if (firstFrameNs > 0) (firstFrameNs - t0) / 1_000_000.0 else -1.0))
+                .put("realtime_x", if (elapsedMs > 0) "%.1f".format(durMs / elapsedMs) else "0")
+                .toString()
+        } catch (e: Exception) {
+            return org.json.JSONObject().put("ok", false)
+                .put("error", e.javaClass.simpleName + ": " + (e.message ?: "")).toString()
+        } finally {
+            try { codec?.stop() } catch (_: Exception) {}
+            try { codec?.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
     /** P4.6 本地位置/任务/信息调试命令（WSA 自动化验证用，不消耗付费模型）。 */
     private fun locationResult(context: Context, cmd: String): String {
         val lp = com.deskpet.eyes.core.assistant.LocationProvider(context)
@@ -606,6 +748,9 @@ class DebugReceiver : BroadcastReceiver() {
                 pe.setEnabled(true)
                 pe.json()
             }
+            cmd.startsWith("persona classify ") -> org.json.JSONObject()
+                .put("ok", true).put("event", pe.classify(cmd.removePrefix("persona classify ").trim()).name)
+                .put("state", org.json.JSONObject(pe.json())).toString()
             else -> pe.json()
         }
     }
@@ -627,6 +772,25 @@ class DebugReceiver : BroadcastReceiver() {
                 pr.addCondition(trigger, message).toString()
             }
             cmd.startsWith("proactive utter ") -> pr.debugHandleUtterance(cmd.removePrefix("proactive utter ").trim())
+            cmd.startsWith("proactive shouldtrigger ") -> {
+                val body = cmd.removePrefix("proactive shouldtrigger ").trim()
+                val trigger = body.substringBefore("|").trim()
+                val text = body.substringAfter("|", "").trim()
+                org.json.JSONObject().put("ok", true).put("trigger", trigger).put("text", text)
+                    .put("triggered", pr.shouldTrigger(text, trigger)).toString()
+            }
+            cmd.startsWith("proactive offerclear") -> {
+                pr.clearOfferDebug()
+                """{"ok":true}"""
+            }
+            cmd.startsWith("proactive setoffer ") -> {
+                val body = cmd.removePrefix("proactive setoffer ").trim()
+                val parts = body.split("|")
+                val minutes = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 30
+                val title = parts.getOrNull(1)?.trim().orEmpty()
+                val text = parts.getOrNull(2)?.trim().orEmpty()
+                pr.setOfferDebug(minutes, title, text).toString()
+            }
             cmd == "proactive stop" -> {
                 pr.stopSpeech()
                 """{"ok":true,"stopped":true}"""
@@ -650,6 +814,42 @@ class DebugReceiver : BroadcastReceiver() {
             }
             rest == "drain" -> """{"ok":true,"delivered":${EngineHolder.voice?.drainAsyncResults() ?: 0}}"""
             else -> """{"ok":false,"error":"unknown_async_cmd"}"""
+        }
+    }
+
+    // ---------------- P4.11 打断 / 延迟 ----------------
+
+    private fun interruptResult(context: Context, cmd: String, voice: com.deskpet.eyes.voice.VoiceSession?): String {
+        val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
+        val rest = cmd.removePrefix("interrupt").trim()
+        return when {
+            rest.isEmpty() || rest == "stats" -> v.interruptStatsJson()
+            rest.startsWith("mode ") -> v.applyInterruptMode(rest.removePrefix("mode ").trim())
+            rest.startsWith("threshold ") ->
+                v.applyInterruptParams(rest.removePrefix("threshold ").trim().toFloatOrNull(), null, null, null)
+            rest.startsWith("confirm ") ->
+                v.applyInterruptParams(null, rest.removePrefix("confirm ").trim().toIntOrNull(), null, null)
+            rest.startsWith("echo ") ->
+                v.applyInterruptParams(null, null, rest.removePrefix("echo ").trim().toFloatOrNull(), null)
+            rest.startsWith("vad ") ->
+                v.applyInterruptParams(null, null, null, rest.removePrefix("vad ").trim().toIntOrNull())
+            rest == "stopcommand" -> """{"ok":true,"note":"请使用 voice mock + 真实/模拟打断，或调用 voice 内调试"}"""
+            else -> """{"ok":false,"error":"unknown_interrupt_cmd"}"""
+        }
+    }
+
+    private fun latencyResult(context: Context, cmd: String): String {
+        val rest = cmd.removePrefix("latency").trim()
+        return when {
+            rest == "reset" -> {
+                com.deskpet.eyes.core.metrics.LatencyRegistry.reset()
+                """{"ok":true,"reset":true}"""
+            }
+            rest.isEmpty() || rest == "all" -> com.deskpet.eyes.core.metrics.LatencyRegistry.json()
+            else -> {
+                val key = rest.removePrefix("show ").trim()
+                org.json.JSONObject().put("ok", true).put(key, com.deskpet.eyes.core.metrics.LatencyRegistry.stats(key)).toString()
+            }
         }
     }
 
@@ -736,6 +936,77 @@ class DebugReceiver : BroadcastReceiver() {
                     arr.put(org.json.JSONObject().put("id", m.id).put("content", m.content).put("expires_at", m.expiresAt ?: 0L))
                 }
                 """{"ok":true,"items":$arr}"""
+            }
+
+            // P4.11 自然语言关联检索（本地 + 必要时低成本模型语义重排）
+            // 优化前基线：仅 SQL 关键词匹配（用于对比召回率）
+            cmd.startsWith("mem searchlegacy ") -> {
+                val q = cmd.removePrefix("mem searchlegacy ").trim()
+                val t0 = System.currentTimeMillis()
+                val hits = repos.memories.search(q, limit = 10)
+                val arr = org.json.JSONArray()
+                for (m in hits) arr.put(org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("content", m.content))
+                org.json.JSONObject().put("ok", true).put("query", q).put("retrieval", "legacy_keyword")
+                    .put("elapsed_ms", System.currentTimeMillis() - t0).put("hits", arr).toString()
+            }
+            cmd.startsWith("mem searchlocal ") -> {
+                val q = cmd.removePrefix("mem searchlocal ").trim()
+                val r = mm.searchSmart(q, limit = 10, allowSemantic = false)
+                val arr = org.json.JSONArray()
+                for (m in r.memories) {
+                    arr.put(org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("content", m.content))
+                }
+                org.json.JSONObject().put("ok", true).put("query", q).put("retrieval", r.retrieval)
+                    .put("elapsed_ms", r.elapsedMs).put("local_hits", r.localHits)
+                    .put("terms", org.json.JSONArray(r.expandedTerms)).put("hits", arr).toString()
+            }
+            cmd.startsWith("mem search2 ") -> {
+                val q = cmd.removePrefix("mem search2 ").trim()
+                val r = mm.searchSmart(q, limit = 10, allowSemantic = true)
+                val arr = org.json.JSONArray()
+                for (m in r.memories) {
+                    arr.put(
+                        org.json.JSONObject().put("id", m.id).put("type", m.type.name)
+                            .put("content", m.content).put("importance", m.importance),
+                    )
+                }
+                org.json.JSONObject().put("ok", true).put("query", q).put("retrieval", r.retrieval)
+                    .put("elapsed_ms", r.elapsedMs).put("local_hits", r.localHits)
+                    .put("terms", org.json.JSONArray(r.expandedTerms)).put("hits", arr).toString()
+            }
+
+            cmd == "mem recent" -> {
+                val arr = org.json.JSONArray()
+                for (c in mm.recentChanges(8)) arr.put(c)
+                org.json.JSONObject().put("ok", true).put("changes", arr).toString()
+            }
+
+            // 调试：写入一条测试用用户消息（用于真实调用 qwen-flash 验证整理链路）
+            cmd.startsWith("mem testadd ") -> {
+                val text = cmd.removePrefix("mem testadd ").trim()
+                val store = com.deskpet.eyes.voice.ChatStore(context)
+                val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
+                val uuid = store.addMessage(1L, "user", text)
+                org.json.JSONObject().put("ok", true).put("uuid", uuid).put("conversation", conv).toString()
+            }
+
+            cmd == "mem consolidate pending" ->
+                org.json.JSONObject().put("ok", true)
+                    .put("pending", com.deskpet.eyes.core.memory.MemoryConsolidator(context).pendingUserMessages().size).toString()
+
+            cmd == "mem consolidate reset" -> {
+                context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE).edit()
+                    .remove("consolidated_until_ts").apply()
+                """{"ok":true,"reset":true}"""
+            }
+
+            cmd == "mem semantic on" || cmd == "mem semantic off" -> {
+                val on = cmd.endsWith(" on")
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.semanticMemoryEnabled = on
+                store.save(s)
+                org.json.JSONObject().put("ok", true).put("semantic_memory", on).toString()
             }
 
             // 删除单个画像键（调试/测试数据清理用）

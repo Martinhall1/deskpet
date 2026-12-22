@@ -19,13 +19,14 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * P4.7 会话结束后的「记忆整理」（借鉴 Mem0 的自动提取 + Letta 的后台整理思路，轻量本地版）。
+ * P4.7 / P4.11 会话结束后的「记忆整理」（借鉴 Mem0 的自动提取 + Letta 的后台整理思路，轻量本地版）。
  *
- * - 默认开启但强约束：每个会话最多一次、10 分钟内不重复、用户消息少于 4 条不跑；
- * - 用低成本文本模型（默认 qwen-flash）把整段对话整理成结构化事实（人物关系/偏好/物品位置/项目进展/计划等）；
- * - 输出必须通过本地校验：类型白名单、长度、敏感信息拒绝、墓碑词过滤；
- * - 写入走 MemoryManager 的统一去重/防复活逻辑，不产生重复记忆；
- * - 整个过程在会话结束后异步执行，不影响对话延迟；会记录 token 与耗时，便于费用核算。
+ * 策略（P4.11 调整）：
+ * - 累计至少 4 条未整理的用户消息才触发一次整理；不足 4 条跨会话累积，应用重启后继续保留（按消息时间戳推进，不丢进度）；
+ * - 已处理的消息不重复整理（consolidated_until_ts 只前进不后退）；
+ * - 整理成功才推进进度；模型失败保持待整理状态，下次再试（不无限重试、不压测）；
+ * - 用低成本文本模型（默认 qwen-flash）整理成结构化事实，经本地白名单/敏感词/墓碑词校验后写入统一去重逻辑；
+ * - 整理过程在会话结束后异步执行，不阻塞对话；记录 token 与耗时，费用可核算。
  */
 class MemoryConsolidator(private val ctx: Context) {
 
@@ -47,44 +48,78 @@ class MemoryConsolidator(private val ctx: Context) {
         prefs.edit().putString("consolidate_model", id.trim().ifBlank { DEFAULT_MODEL }).apply()
     }
 
-    /** 会话结束后的整理入口（后台线程调用）。 */
-    fun consolidate(conversationId: String, sessionId: Long, force: Boolean = false): JSONObject {
-        val result = JSONObject()
-        if (!memory.isMemoryAllowed()) return result.put("ok", false).put("reason", "memory_disabled")
-        if (!enabled() && !force) return result.put("ok", false).put("reason", "disabled")
-        val now = System.currentTimeMillis()
-        val last = prefs.getLong("consolidate_last_at", 0L)
-        if (!force && now - last < MIN_INTERVAL_MS) {
-            return result.put("ok", false).put("reason", "rate_limited").put("since_min", (now - last) / 60_000L)
-        }
-        val all = try {
-            repos.messages.recent(200, conversationId)
+    fun consolidatedUntil(): Long = prefs.getLong("consolidated_until_ts", 0L)
+
+    /** 未整理的用户消息（跨会话、跨重启累计，过滤调试/测试消息）。 */
+    fun pendingUserMessages(): List<com.deskpet.eyes.core.domain.Message> {
+        val until = consolidatedUntil()
+        return try {
+            repos.messages.recent(400, null).filter {
+                it.role == "user" && it.createdAt > until && !isNoise(it.text)
+            }
         } catch (_: Exception) {
             emptyList()
         }
-        val msgs = if (sessionId > 0) all.filter { it.sessionId == sessionId } else all.takeLast(60)
-        val users = msgs.filter { it.role == "user" }
-            .filterNot { it.text.contains("测试第") || it.text.startsWith("DEBUG") }
-        if (users.size < MIN_USER_MSGS && !force) {
-            return result.put("ok", false).put("reason", "too_short").put("user_msgs", users.size)
+    }
+
+    private fun isNoise(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return true
+        if (t.contains("测试第") || t.startsWith("DEBUG")) return true
+        if (t.contains("测试主动关怀语音")) return true
+        return false
+    }
+
+    /**
+     * 执行一次整理。
+     * @param force true 时忽略「至少 4 条」限制（记忆页手动触发/调试）；仍按未整理消息为准。
+     */
+    fun consolidate(conversationId: String = "", sessionId: Long = -1L, force: Boolean = false): JSONObject {
+        val result = JSONObject()
+        if (!memory.isMemoryAllowed()) return result.put("ok", false).put("reason", "memory_disabled")
+        if (!enabled() && !force) return result.put("ok", false).put("reason", "disabled")
+        val pending = pendingUserMessages()
+        if (!force && pending.size < MIN_USER_MSGS) {
+            return result.put("ok", false).put("reason", "insufficient")
+                .put("pending", pending.size).put("need", MIN_USER_MSGS)
         }
-        val transcript = buildString {
-            for (m in msgs) {
-                if (m.role != "user" && m.role != "assistant") continue
+        if (pending.isEmpty()) {
+            return result.put("ok", false).put("reason", "no_pending").put("pending", 0)
+        }
+        val batch = pending.take(MAX_BATCH_USERS)
+        val fromTs = batch.first().createdAt
+        val toTs = batch.last().createdAt
+        // 上下文只取这一批消息窗口内的对话（不发送全部聊天历史）
+        val window = try {
+            repos.messages.recent(300, null).filter {
+                it.createdAt in fromTs..toTs && (it.role == "user" || it.role == "assistant") && !isNoise(it.text)
+            }
+        } catch (_: Exception) {
+            batch
+        }
+        val fullTranscript = buildString {
+            for (m in window.takeLast(60)) {
                 append(if (m.role == "user") "用户：" else "朵朵：")
                 append(m.text.replace('\n', ' ').take(160)).append('\n')
             }
-        }.take(3000)
-        if (transcript.length < 40 && !force) return result.put("ok", false).put("reason", "too_short")
+        }
+        // 超长时保留最近的内容（而不是最早的内容）
+        val transcript = if (fullTranscript.length > 3000) fullTranscript.takeLast(3000) else fullTranscript
+        if (transcript.length < 20) return result.put("ok", false).put("reason", "too_short")
 
-        prefs.edit().putLong("consolidate_last_at", now).apply()
         val t0 = System.currentTimeMillis()
         val parsed = callModel(transcript)
         val ms = System.currentTimeMillis() - t0
         if (parsed == null) {
-            Log.i(TAG, "MEM_CONSOLIDATE_FAIL ms=$ms")
-            return result.put("ok", false).put("reason", "model_failed").put("ms", ms)
+            // 失败不推进进度：消息保留待整理
+            Log.i(TAG, "MEM_CONSOLIDATE_FAIL ms=$ms pending=${pending.size}")
+            return result.put("ok", false).put("reason", "model_failed").put("ms", ms).put("pending", pending.size)
         }
+        // 成功：推进进度到本批最后一条用户消息
+        val prevUntil = consolidatedUntil()
+        if (toTs > prevUntil) prefs.edit().putLong("consolidated_until_ts", toTs).apply()
+        prefs.edit().putLong("consolidate_last_at", System.currentTimeMillis()).apply()
+
         val tombstones = memory.tombstoneTerms()
         var kept = 0
         var rejected = 0
@@ -92,22 +127,26 @@ class MemoryConsolidator(private val ctx: Context) {
         val arr = parsed.optJSONArray("facts") ?: JSONArray()
         for (i in 0 until minOf(arr.length(), MAX_FACTS)) {
             val o = arr.optJSONObject(i) ?: continue
+            val content = o.optString("content").trim().take(80)
             val type = runCatching { MemoryType.valueOf(o.optString("type").uppercase()) }.getOrNull()
                 ?: MemoryType.EXPLICIT_MEMORY
             if (type !in ALLOWED_TYPES) {
+                Log.i(TAG, "MEM_FACT_REJECT reason=type type=${o.optString("type")} content=${content.take(24)}")
                 rejected++
                 continue
             }
-            val content = o.optString("content").trim().take(80)
             if (content.length < 4) {
+                Log.i(TAG, "MEM_FACT_REJECT reason=short content=${content.take(24)}")
                 rejected++
                 continue
             }
             if (SENSITIVE.containsMatchIn(content)) {
+                Log.i(TAG, "MEM_FACT_REJECT reason=sensitive content=${content.take(24)}")
                 rejected++
                 continue
             }
-            if (tombstones.any { it.length >= 2 && content.contains(it) }) {
+            if (MemoryRules.isTombstoned(content, tombstones)) {
+                Log.i(TAG, "MEM_FACT_REJECT reason=tombstone content=${content.take(24)}")
                 rejected++
                 continue
             }
@@ -118,18 +157,29 @@ class MemoryConsolidator(private val ctx: Context) {
                 keywords = MemoryRules.keywordsOf(content),
                 importance = importance,
             )
-            val r = memory.saveExtracted(fact, "")
+            val r = memory.saveExtracted(fact, "consolidate:${fromTs}-$toTs")
             val op = r.optString("op")
             if (op == "created" || op == "revived" || op == "updated") {
                 kept++
                 saved.put(JSONObject().put("op", op).put("content", content).put("type", type.name))
             } else {
+                Log.i(TAG, "MEM_FACT_REJECT reason=save op=$op content=${content.take(24)}")
                 rejected++
             }
         }
-        Log.i(TAG, "MEM_CONSOLIDATE ok=true facts=${arr.length()} kept=$kept rejected=$rejected ms=$ms model=${model()}")
-        return result.put("ok", true).put("facts", arr.length()).put("kept", kept).put("rejected", rejected)
-            .put("ms", ms).put("model", model()).put("saved", saved)
+        try {
+            com.deskpet.eyes.core.metrics.LatencyRegistry.record("mem_consolidate", ms)
+        } catch (_: Exception) {
+        }
+        Log.i(
+            TAG,
+            "MEM_CONSOLIDATE ok=true users=${batch.size} facts=${arr.length()} kept=$kept rejected=$rejected " +
+                "ms=$ms model=${model()} pending_left=${pendingUserMessages().size}",
+        )
+        return result.put("ok", true).put("users", batch.size).put("facts", arr.length())
+            .put("kept", kept).put("rejected", rejected).put("ms", ms).put("model", model())
+            .put("saved", saved).put("pending_left", pendingUserMessages().size)
+            .put("until_ts", consolidatedUntil())
     }
 
     private fun callModel(transcript: String): JSONObject? {
@@ -234,21 +284,24 @@ class MemoryConsolidator(private val ctx: Context) {
 
     fun statsJson(): String {
         val last = prefs.getLong("consolidate_last_at", 0L)
+        val pending = pendingUserMessages().size
         return JSONObject()
             .put("enabled", enabled())
             .put("model", model())
+            .put("pending_users", pending)
+            .put("need", MIN_USER_MSGS)
+            .put("consolidated_until_ts", consolidatedUntil())
             .put("last_age_min", if (last > 0) (System.currentTimeMillis() - last) / 60_000L else -1)
-            .put("min_interval_min", MIN_INTERVAL_MS / 60_000L)
-            .put("min_user_msgs", MIN_USER_MSGS)
-            .put("note", "会话结束后异步整理；不在对话中同步调用，不影响响应速度")
+            .put("latency", com.deskpet.eyes.core.metrics.LatencyRegistry.stats("mem_consolidate"))
+            .put("note", "会话结束后异步整理；累计≥4条未整理用户消息触发一次，跨会话/重启保留待整理状态；不阻塞对话")
             .toString()
     }
 
     companion object {
         private const val TAG = "DeskPetVoice"
         private const val DEFAULT_MODEL = "qwen-flash"
-        private const val MIN_INTERVAL_MS = 10 * 60_000L
         private const val MIN_USER_MSGS = 4
+        private const val MAX_BATCH_USERS = 40
         private const val MAX_FACTS = 8
         private val ALLOWED_TYPES = setOf(
             MemoryType.BASIC_INFO, MemoryType.PREFERENCE, MemoryType.RELATIONSHIP,

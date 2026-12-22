@@ -124,6 +124,23 @@ data class VoiceSettings(
     var memoryConsolidateEnabled: Boolean = true,
     /** 联网查询使用的文本模型（qwen-plus / qwen-flash / qwen-turbo） */
     var searchModel: String = "qwen-flash",
+    // ---- Phase 4.11 ----
+    /** 打断模式：natural=自然打断（全双工上行+本地双讲门控）；stable=稳定模式（半双工，不支持打断，作为回退） */
+    var interruptMode: String = "natural",
+    /** 云端 VAD 尾部静音时长（毫秒）：越大越不容易在用户思考停顿时抢答 */
+    var vadSilenceMs: Int = 800,
+    /** 本地打断门限（占满量程比例 0..1） */
+    var bargeInThreshold: Float = 0.12f,
+    /** 本地打断确认时长（毫秒） */
+    var bargeInConfirmMs: Int = 100,
+    /** 本地打断回声门限系数 */
+    var bargeInEchoMargin: Float = 1.7f,
+    /** 允许在「明确记忆检索」时用低成本模型做语义重排序（每句话不调用） */
+    var semanticMemoryEnabled: Boolean = true,
+    /** 语义检索使用的低成本模型 */
+    var semanticMemoryModel: String = "qwen-flash",
+    /** C 类主动交流按用户回应动态调整频率 */
+    var proactiveAdaptive: Boolean = true,
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -257,6 +274,14 @@ class VoiceStore(private val ctx: Context) {
     fun load(): VoiceSettings {
         migrateDesktopTuning()
         migrateAssistantName()
+        // P4.11 默认切到「自然打断」配置；旧安装的 baseline 一次性迁移（用户仍可手动切回）
+        if (!prefs.getBoolean("interrupt_migrated_v1", false)) {
+            val oldProfile = prefs.getString("audio_profile", "baseline") ?: "baseline"
+            if (oldProfile == "baseline" || oldProfile.isBlank()) {
+                prefs.edit().putString("audio_profile", "natural").apply()
+            }
+            prefs.edit().putBoolean("interrupt_migrated_v1", true).apply()
+        }
         // P4.6 本地工具默认开启（一次性迁移旧安装；之后用户手动关闭会被保留）
         if (!prefs.getBoolean("tools_default_v2", false)) {
             prefs.edit().putBoolean("tools_enabled", true).putBoolean("tools_default_v2", true).apply()
@@ -278,7 +303,7 @@ class VoiceStore(private val ctx: Context) {
         wakeThreshold = prefs.getFloat("wake_threshold", 0.25f),
         wakeScore = prefs.getFloat("wake_score", 1.5f),
         privacyMode = prefs.getBoolean("privacy_mode", false),
-        audioProfile = prefs.getString("audio_profile", "baseline") ?: "baseline",
+        audioProfile = prefs.getString("audio_profile", "natural") ?: "natural",
         memoryEnabled = prefs.getBoolean("memory_enabled", true),
         summaryEnabled = prefs.getBoolean("summary_enabled", true),
         cameraEnabled = prefs.getBoolean("camera_enabled", false),
@@ -308,6 +333,14 @@ class VoiceStore(private val ctx: Context) {
         asyncSearchEnabled = prefs.getBoolean("async_search", true),
         memoryConsolidateEnabled = prefs.getBoolean("memory_consolidate", true),
         searchModel = prefs.getString("search_model", "qwen-flash") ?: "qwen-flash",
+        interruptMode = prefs.getString("interrupt_mode", "natural") ?: "natural",
+        vadSilenceMs = prefs.getInt("vad_silence_ms", 800),
+        bargeInThreshold = prefs.getFloat("barge_in_threshold", 0.12f),
+        bargeInConfirmMs = prefs.getInt("barge_in_confirm_ms", 100),
+        bargeInEchoMargin = prefs.getFloat("barge_in_echo_margin", 1.7f),
+        semanticMemoryEnabled = prefs.getBoolean("semantic_memory", true),
+        semanticMemoryModel = prefs.getString("semantic_memory_model", "qwen-flash") ?: "qwen-flash",
+        proactiveAdaptive = prefs.getBoolean("proactive_adaptive", true),
     )
     }
 
@@ -359,6 +392,14 @@ class VoiceStore(private val ctx: Context) {
             .putBoolean("async_search", s.asyncSearchEnabled)
             .putBoolean("memory_consolidate", s.memoryConsolidateEnabled)
             .putString("search_model", s.searchModel.trim().ifBlank { "qwen-flash" })
+            .putString("interrupt_mode", if (s.interruptMode == "stable") "stable" else "natural")
+            .putInt("vad_silence_ms", s.vadSilenceMs.coerceIn(400, 2000))
+            .putFloat("barge_in_threshold", s.bargeInThreshold.coerceIn(0.03f, 0.5f))
+            .putInt("barge_in_confirm_ms", s.bargeInConfirmMs.coerceIn(40, 500))
+            .putFloat("barge_in_echo_margin", s.bargeInEchoMargin.coerceIn(1.1f, 4f))
+            .putBoolean("semantic_memory", s.semanticMemoryEnabled)
+            .putString("semantic_memory_model", s.semanticMemoryModel.trim().ifBlank { "qwen-flash" })
+            .putBoolean("proactive_adaptive", s.proactiveAdaptive)
             .putBoolean("desktop_tuning_v2", true)
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())

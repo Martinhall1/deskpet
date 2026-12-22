@@ -70,7 +70,12 @@ class QwenOmniProvider : RealtimeProvider {
 
     override fun cancelResponse() {
         cancelRequested = true
-        ws?.send("""{"type":"response.cancel"}""")
+        val ok = try {
+            ws?.send("""{"type":"response.cancel"}""") ?: false
+        } catch (_: Exception) {
+            false
+        }
+        Log.i(TAG, "CANCEL_SENT ok=$ok active=$responseActive")
     }
 
     override fun close() {
@@ -128,7 +133,8 @@ class QwenOmniProvider : RealtimeProvider {
                         } else {
                             put("type", "server_vad")
                             put("threshold", profile.vadThreshold)
-                            put("silence_duration_ms", 600)
+                            // P4.11 尾部静音可调（默认 800ms）：避免用户思考停顿时被抢答
+                            put("silence_duration_ms", settings.vadSilenceMs)
                         }
                     })
                     // 文档示例未列出 tool_choice，Qwen-Audio 默认自动决定是否调用工具
@@ -151,9 +157,9 @@ class QwenOmniProvider : RealtimeProvider {
                     put("input_audio_transcription", JSONObject().put("model", "qwen3-asr-flash-realtime"))
                     put("turn_detection", JSONObject().apply {
                         put("type", "server_vad")
-                        // 手机外放/手持场景输入电平偏低，baseline 阈值 0.35（不同 AudioProfile 可独立调整），尾部静音 600ms
+                        // 手机外放/手持场景输入电平偏低，阈值按 profile（默认 0.35）；尾部静音可调（默认 800ms）
                         put("threshold", profile.vadThreshold)
-                        put("silence_duration_ms", 600)
+                        put("silence_duration_ms", settings.vadSilenceMs)
                     })
                     // Function Calling：只开放最小表情/动作集合，默认关闭（避免未验证链路与额外延迟）
                     if (settings.toolsEnabled) {

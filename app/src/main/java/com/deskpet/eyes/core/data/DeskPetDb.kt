@@ -26,11 +26,21 @@ class DeskPetDb private constructor(ctx: Context) :
     override fun onCreate(db: SQLiteDatabase) {
         createV1(db)
         migrateV1toV2(db, backup = false)
+        migrateV2toV3(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Log.i(TAG, "DB_UPGRADE old=$oldVersion new=$newVersion")
         if (oldVersion < 2) migrateV1toV2(db, backup = true)
+        if (oldVersion < 3) migrateV2toV3(db)
+    }
+
+    /** v3（P4.6）：本地任务系统补充 task_type 字段（幂等加列，不删旧数据）。 */
+    private fun migrateV2toV3(db: SQLiteDatabase) {
+        addColumn(db, "tasks", "task_type TEXT NOT NULL DEFAULT 'REMINDER'")
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (3, $now, 'v3 p4.6 local tasks')")
+        Log.i(TAG, "DB_MIGRATED v3")
     }
 
     private fun createV1(db: SQLiteDatabase) {
@@ -353,7 +363,7 @@ class DeskPetDb private constructor(ctx: Context) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
 
         @Volatile private var instance: DeskPetDb? = null
 

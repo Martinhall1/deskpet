@@ -85,8 +85,8 @@ data class VoiceSettings(
     var nearEnter: Float = 0.15f,
     var nearExit: Float = 0.12f,
     var nearConfirmFrames: Int = 3,
-    /** 是否允许云端实时模型调用本地工具（Function Calling，默认关闭，不影响已验证的语音链路） */
-    var toolsEnabled: Boolean = false,
+    /** 是否允许云端实时模型调用本地工具（P4.6 起默认开启，全部本地执行） */
+    var toolsEnabled: Boolean = true,
     // ---- Phase 4.0 ----
     /** DESKTOP 模式：无需唤醒词、无需点击，检测到用户开口即开始对话（本地轻量 VAD，待机音频不上传） */
     var desktopMode: Boolean = false,
@@ -210,17 +210,8 @@ class VoiceStore(private val ctx: Context) {
         return m
     }
 
-    /** 为本次会话选定模型：auto 时在免费额度模型间轮换；指定模型则固定使用。 */
-    fun resolveModelForSession(): String {
-        val configured = load().model.trim()
-        if (configured.isNotBlank() && configured != VoiceModels.AUTO) return configured
-        val list = VoiceModels.rotationModels()
-        if (list.isEmpty()) return VoiceModels.PRESETS.first().id
-        val idx = prefs.getInt("model_rotation_index", 0)
-        val picked = list[Math.floorMod(idx, list.size)]
-        prefs.edit().putInt("model_rotation_index", Math.floorMod(idx + 1, list.size)).apply()
-        return picked
-    }
+    /** 为本次会话选定模型：auto 时按免费额度估算轮换、付费兜底；指定模型则固定使用。 */
+    fun resolveModelForSession(): String = ModelRouter.selectForSession(ctx, load().model)
 
     /** 旧版 VAD 门限/确认时长迁移到更灵敏的新默认值（仅迁移旧默认值，不动用户自定义值）。 */
     private fun migrateDesktopTuning() {
@@ -244,6 +235,10 @@ class VoiceStore(private val ctx: Context) {
     fun load(): VoiceSettings {
         migrateDesktopTuning()
         migrateAssistantName()
+        // P4.6 本地工具默认开启（一次性迁移旧安装；之后用户手动关闭会被保留）
+        if (!prefs.getBoolean("tools_default_v2", false)) {
+            prefs.edit().putBoolean("tools_enabled", true).putBoolean("tools_default_v2", true).apply()
+        }
         return VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
@@ -272,7 +267,7 @@ class VoiceStore(private val ctx: Context) {
         nearEnter = prefs.getFloat("near_enter", 0.15f),
         nearExit = prefs.getFloat("near_exit", 0.12f),
         nearConfirmFrames = prefs.getInt("near_confirm_frames", 3),
-        toolsEnabled = prefs.getBoolean("tools_enabled", false),
+        toolsEnabled = prefs.getBoolean("tools_enabled", true),
         desktopMode = prefs.getBoolean("desktop_mode", false),
         desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.08f),
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
@@ -312,6 +307,7 @@ class VoiceStore(private val ctx: Context) {
             .putFloat("near_exit", s.nearExit.coerceIn(0.01f, 0.85f))
             .putInt("near_confirm_frames", s.nearConfirmFrames.coerceIn(1, 10))
             .putBoolean("tools_enabled", s.toolsEnabled)
+            .putBoolean("tools_default_v2", true)
             .putBoolean("desktop_mode", s.desktopMode)
             .putFloat("desktop_vad_threshold", s.desktopVadThreshold.coerceIn(0.02f, 0.6f))
             .putInt("desktop_preroll_ms", s.desktopPrerollMs.coerceIn(200, 3000))

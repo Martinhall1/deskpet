@@ -79,6 +79,10 @@ class QwenOmniProvider : RealtimeProvider {
         } catch (_: Exception) {
         }
         ws = null
+        try {
+            toolExec.shutdown()
+        } catch (_: Exception) {
+        }
         reportClosed("client_close")
     }
 
@@ -197,6 +201,24 @@ class QwenOmniProvider : RealtimeProvider {
     /** 每次工具执行耗时回调（用于延迟统计）。 */
     @Volatile var onToolExec: ((String, Long, Boolean) -> Unit)? = null
 
+    /** 工具在后台单线程执行（天气/搜索可能联网数秒），避免阻塞 WebSocket 事件线程。 */
+    private val toolExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "deskpet-tool").apply { isDaemon = true }
+    }
+
+    /** 长时间会话按需刷新系统指令（只更新 instructions，不重连）。 */
+    fun updateInstructions(text: String) {
+        val socket = ws ?: return
+        try {
+            val payload = JSONObject()
+                .put("type", "session.update")
+                .put("session", JSONObject().put("instructions", text))
+            socket.send(payload.toString())
+        } catch (e: Exception) {
+            Log.w(TAG, "INSTR_UPDATE_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
     private fun toolsPayload(): org.json.JSONArray {
         fun fn(name: String, desc: String, params: org.json.JSONObject) = org.json.JSONObject()
             .put("type", "function")
@@ -259,29 +281,31 @@ class QwenOmniProvider : RealtimeProvider {
         } catch (e: Exception) {
             org.json.JSONObject()
         }
-        val result = try {
-            toolHandler?.invoke(name, args) ?: org.json.JSONObject().put("ok", false).put("error", "tool_unavailable")
-        } catch (e: Exception) {
-            org.json.JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
-        }
-        val execMs = SystemClock.elapsedRealtime() - callAt
-        Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} exec_ms=$execMs call_id=$callId -> ${result.toString().take(120)}")
-        onToolExec?.invoke(name, execMs, result.optBoolean("ok"))
-        val socket = ws ?: return
-        try {
-            // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
-            val payload = org.json.JSONObject()
-                .put("type", "conversation.item.create")
-                .put(
-                    "item",
-                    org.json.JSONObject().put("type", "function_call_output")
-                        .put("call_id", callId).put("output", result.toString()),
-                )
-            socket.send(payload.toString())
-            socket.send(org.json.JSONObject().put("type", "response.create").toString())
-            Log.i(TAG, "TOOL_OUTPUT call_id=$callId total_ms=${SystemClock.elapsedRealtime() - callAt}")
-        } catch (e: Exception) {
-            Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName}")
+        toolExec.execute {
+            val result = try {
+                toolHandler?.invoke(name, args) ?: org.json.JSONObject().put("ok", false).put("error", "tool_unavailable")
+            } catch (e: Exception) {
+                org.json.JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
+            }
+            val execMs = SystemClock.elapsedRealtime() - callAt
+            Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} exec_ms=$execMs call_id=$callId -> ${result.toString().take(120)}")
+            onToolExec?.invoke(name, execMs, result.optBoolean("ok"))
+            val socket = ws ?: return@execute
+            try {
+                // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
+                val payload = org.json.JSONObject()
+                    .put("type", "conversation.item.create")
+                    .put(
+                        "item",
+                        org.json.JSONObject().put("type", "function_call_output")
+                            .put("call_id", callId).put("output", result.toString()),
+                    )
+                socket.send(payload.toString())
+                socket.send(org.json.JSONObject().put("type", "response.create").toString())
+                Log.i(TAG, "TOOL_OUTPUT call_id=$callId total_ms=${SystemClock.elapsedRealtime() - callAt}")
+            } catch (e: Exception) {
+                Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -375,8 +399,22 @@ class QwenOmniProvider : RealtimeProvider {
             "response.done" -> {
                 responseActive = false
                 cancelRequested = false
-                val usage = o.optJSONObject("response")?.optJSONObject("usage")?.toString()
-                listener?.onResponseDone(usage)
+                val resp = o.optJSONObject("response")
+                val usageObj = resp?.optJSONObject("usage")
+                // 若模型原生联网搜索生效，记录搜索来源数量与搜索次数（不把来源数当搜索次数）
+                try {
+                    val searchInfo = resp?.optJSONObject("search_info")
+                    val searchResults = searchInfo?.optJSONArray("search_results")
+                    val pluginsSearch = usageObj?.optJSONObject("plugins")?.optJSONObject("search")
+                    if (searchResults != null || pluginsSearch != null) {
+                        Log.i(
+                            TAG,
+                            "SRV_SEARCH sources=${searchResults?.length() ?: 0} count=${pluginsSearch?.optInt("count", 0) ?: 0} strategy=${pluginsSearch?.optString("strategy", "")}",
+                        )
+                    }
+                } catch (_: Exception) {
+                }
+                listener?.onResponseDone(usageObj?.toString())
             }
 
             "error" -> {

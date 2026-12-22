@@ -24,6 +24,8 @@ data class RealtimeModelInfo(
     val supportsLanguage31: Boolean,
     val rotationEligible: Boolean,
     val note: String,
+    val supportsTools: Boolean = true,
+    val supportsNativeSearch: Boolean = false,
 )
 
 object VoiceModels {
@@ -44,7 +46,9 @@ object VoiceModels {
             supportsSmartTurnV2 = true,
             supportsLanguage31 = true,
             rotationEligible = true,
-            note = "Qwen-Audio-Realtime 3.1 Flash：北京 100 万免费 Token（90天）；smart_turn_v2 语义轮次；支持工具调用；音色 longanqian_v3.1",
+            note = "Qwen-Audio-Realtime 3.1 Flash：北京 100 万免费 Token（90天）；smart_turn_v2 语义轮次；支持 Function Calling 与原生联网搜索；音色 longanqian_v3.1",
+            supportsTools = true,
+            supportsNativeSearch = true,
         ),
         RealtimeModelInfo(
             id = "qwen3.8-omni-flash-realtime",
@@ -56,7 +60,9 @@ object VoiceModels {
             supportsSmartTurnV2 = false,
             supportsLanguage31 = false,
             rotationEligible = true,
-            note = "Qwen3.8-Omni Flash Realtime：北京 100 万免费 Token（90天）；已验证可用；默认音色 Tina",
+            note = "Qwen3.8-Omni Flash Realtime：北京 100 万免费 Token（90天）；已验证可用；默认音色 Tina；部分 Omni 模型不支持联网与工具同时开启，本 App 优先保证 Function Calling，联网由本地 search_information 工具完成",
+            supportsTools = true,
+            supportsNativeSearch = false,
         ),
         RealtimeModelInfo(
             id = "qwen-audio-3.1-realtime-plus",
@@ -69,6 +75,8 @@ object VoiceModels {
             supportsLanguage31 = true,
             rotationEligible = false,
             note = "效果更好但免费额度用完后单价高（音频入 40 / 出 150 元每百万 Token）",
+            supportsTools = true,
+            supportsNativeSearch = true,
         ),
         RealtimeModelInfo(
             id = "qwen-audio-3.0-realtime-flash",

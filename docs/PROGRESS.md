@@ -1,6 +1,86 @@
 # 项目进度
 
-更新时间：2026-12-21（Phase 4.1～4.5：小七家庭助手核心服务器 + Android 桌宠接入 + Web 管理页 + 模拟设备测试）
+更新时间：2026-12-22（Phase 4.6 朵朵手机独立运行版开发完成并完成 WSA/vivo 验收）
+
+## 2026-12-22 Phase 4.6 手机独立运行版（核心实用功能）
+
+### 交付版本与体积
+
+- `versionCode 3 / versionName 1.2`，`app/build/outputs/apk/debug/app-debug.apk`（通用包 104.2 MiB）。
+- 分架构包（`-PabiSplit=true` 评估产物，位于 `dist/phase4_6/`）：`DeskPet-1.2-arm64-v8a.apk` 48.74 MB、`DeskPet-1.2-x86_64.apk` 53.60 MB、`DeskPet-1.2-universal.apk` 104.20 MB。
+- 本阶段未新增任何 Gradle 依赖 / SDK / 数据库 / so；APK 主体为 4 个 ABI 的 onnxruntime（21.2–24.4 MB/架构）、face_detector（5.1–9.2 MB）、sherpa-onnx（6.6–7.2 MB）、KWS 模型（4.56 MB）与 dex（11.93 MB）。分包后 vivo 专用包约减半。
+- 已部署：vivo（10AD141NKB0011G）与 WSA（emulator-5558）均为 1.2 最终构建；vivo 原有设置与数据保留（数据库 v2→v3 幂等加列迁移成功）。
+
+### 本地独立架构（不依赖服务器/电脑/ADB）
+
+- `core/assistant/`：`TimeProvider`（纯 Kotlin 时间/日期/相对时间/春节等）、`LocationProvider`（原生 LocationManager + Geocoder，仅大致位置权限，只输出城市/区县）、`WeatherProvider`（Open-Meteo 真实数据 + 本地常用城市坐标兜底 + 15 分钟缓存）、`InformationProvider`（现有百炼 Key + `qwen-plus` + `enable_search`，有来源才返回，敏感词拒绝）。
+- `core/tasks/LocalTaskManager`：SQLite tasks/reminders（DB v3 新增 `task_type`）+ AlarmManager 精确调度；支持闹钟/倒计时/提醒/周期（daily/weekdays/weekends/weekly/monthly/interval）、查询/修改/取消/贪睡/停止、触发去重、周期下一轮、重启/时间变化重排。
+- `core/tools/ToolRegistry` + `ToolExecutor`：15 个本地工具 Schema 与执行端（get_datetime、calculate_date、get_location、get_weather、search_information、create_task、list_tasks、update_task、cancel_task、snooze_task、stop_alarm、save_memory、search_memory、update_memory、forget_memory），保留 set_emotion/play_action。**已移除对 serverConfigured/Connected/Paired 的依赖**，启动/前台不再自动连接服务器（保留 ServerClient 协议、Outbox 与旧备用计划逻辑）。
+- `voice/ModelRouter` + `VoiceModels`：auto 优先按本机 90 天用量估算选择仍有免费额度的模型并轮换，耗尽时按单价选低成本付费模型，保留手动指定；`VoiceSettings.toolsEnabled` 默认 true 并一次性迁移。百炼无公开可靠剩余额度接口，本机仅做估算，不冒充真实余额。
+- `core/memory/`：打通 ChatStore 与 `repos.messages`（消息 uuid 作为来源引用）；偏好纠正（同领域新偏好替换旧偏好并软删除/墓碑）、遗忘/删除一致、墓碑阻止历史/摘要/批处理复活、`search_memory` 语义补充（喜欢/偏好类查询纳入偏好记忆）、摘要生成本地过滤墓碑内容。
+- 权限：Manifest 新增 `ACCESS_COARSE_LOCATION`、`POST_NOTIFICATIONS`、`RECEIVE_BOOT_COMPLETED`、`SCHEDULE_EXACT_ALARM`、`USE_FULL_SCREEN_INTENT`；`AlarmReceiver` 支持本地任务去重/周期调度/通知与拉起；新增 `BootReceiver`。
+
+### 功能验收状态
+
+| 功能 | 执行位置 | 开发状态 | 自动测试 | 真机测试 | 实测耗时 |
+|---|---|---|---|---|---|
+| 时间/日期/星期/时区/计算/倒计时 | 手机本地 | PASS | PASS（WSA 工具） | PASS（vivo 工具 + 真实语音 get_datetime） | vivo 0.09ms；WSA 8.45ms |
+| 长会话 60s 时间上下文刷新 | 手机本地+云端 | PARTIAL | NOT TESTED | NOT TESTED | - |
+| 位置感知（大致位置→城市/区县/缓存/默认城市） | 手机本地 | PASS | PASS（WSA 降级） | PASS（vivo 网络定位 上海市/浦东新区，Geocoder 可用） | vivo 刷新 1.1s；缓存命中 <1ms |
+| 天气查询（Open-Meteo 真实数据/带伞/穿衣/追问） | 手机本地+公网 | PASS | PASS（WSA 真实接口+缓存） | PASS（vivo 真实接口 + 语音“明天需要带伞吗”正确引用工具数据） | 首次 ~2.0s；缓存 1.97ms |
+| 实时信息查询（公开信息/来源/拒绝敏感） | 手机本地+百炼文本 | PASS | PASS（WSA 真实 qwen-plus 4 次，来源/缓存/敏感拒绝） | NOT TESTED（未在 vivo 发起付费搜索） | 7.5–10.2s/次 |
+| 模型原生联网搜索 + 工具同时启用 | 云端 | PARTIAL | NOT TESTED | NOT TESTED | 已记录 response.done 搜索字段，本阶段未开启原生搜索，优先 Function Calling + 本地 search_information |
+| 本地 Function Calling 完整链路 | 手机本地执行 + 云端理解 | PASS | PASS（15 工具绑定；WSA/vivo 真实语音工具调用） | PASS（vivo 语音 get_datetime/get_weather） | 工具执行 7ms（时间）~3.3s（记忆写） |
+| 闹钟/倒计时/提醒/周期/查询/修改/取消/贪睡/停止 | 手机本地 | PASS | PASS（WSA 全部操作 + 周期下次 + 去重 + 贪睡） | PASS（vivo 10s 定时精确触发 tts_ready=true/tone_active=true/停止成功） | vivo 创建 8.1ms / 取消 3.3ms |
+| 断网触发本地闹钟 | 手机本地 | PASS | PASS（WSA 关闭 wifi/data 后定时触发并停止） | NOT TESTED | - |
+| 重启/时间变化恢复调度 | 手机本地 | PARTIAL | PASS（`rescheduleAll` 调试命令 rescheduled=1） | NOT TESTED（未真实重启 vivo） | - |
+| 长期记忆保存/检索/纠正/遗忘/去重/跨会话 | 手机本地 | PASS | PASS（WSA 工具 + 真实语音四会话：记住→新会话回忆→忘掉→新会话不再恢复） | NOT TESTED（保留 vivo 真实数据，未写入测试记忆） | vivo 检索 0.21ms；WSA 搜索 15ms |
+| 动态模型选择与费用策略 | 手机本地决策 + 云端调用 | PASS | PASS（auto 在 audio-3.1-flash 与 omni-3.8-flash 间轮换，真实会话验证） | PASS（两模型均完成真实工具调用） | - |
+| 响应速度（本地目标） | 手机本地 | PASS | PASS（vivo `perf` 实测：时间 0.09ms / 记忆 0.21ms / 任务 8.1ms / 天气缓存 1.97ms） | PASS | 见左 |
+| APK 分架构评估 | 构建 | PASS | PASS（arm64 48.74MB / x86_64 53.60MB / 通用 104.20MB） | PASS（vivo/WSA 均已安装通用最终包） | - |
+
+### 真实用量与费用估算（本机记录，非账户余额）
+
+- 本阶段真实 Realtime 调用：WSA `qwen-audio-3.1-realtime-flash` 34,331 tokens / `qwen3.8-omni-flash-realtime` 61,519 tokens；vivo `qwen-audio-3.1-realtime-flash` 9,027 tokens（历史累计 omni 383,016 tokens）。均在各自 100 万免费额度估算内，**估算付费 0 元**。
+- 信息查询 `search:qwen-plus` 4 次，共 25,555 tokens（入 24,506 / 出 1,049），按 qwen-plus 单价估算约 **¥0.0217**。
+- 未做任何付费压测；Mock 回归不计费。余额/额度以百炼控制台为准。
+
+### 已知问题与后续
+
+1. 信息查询单次延迟 7.5–10.2s（联网检索本身耗时）；后续可评估更低延迟模型/策略或模型原生搜索（需实测 session 字段与工具共存）。
+2. 位置缓存过期后重新定位约 1.1s；已限制仅按需定位，不在每轮聊天前定位。
+3. 真机未实测：设备重启后闹钟恢复、真实长时间会话 60s 时间刷新、vivo 上真实搜索、vivo 记忆写入（为避免污染用户数据，记忆全链路在 WSA 测试）。
+4. vivo 日常安装需系统授权：大致位置、通知、闹钟和提醒（精确闹钟）、后台高耗电允许；本阶段已通过 adb 授权并验证。
+5. `xiaoqi-core` 服务器工程未修改、未部署新服务、未配对；仅保留代码与协议。
+
+## 2026-12-22 开发进度审计（只读检查 + 验证，无大规模改动）
+
+### 实际状态核查（源码 + Git + 设备 + 远端服务 + 测试）
+
+- 独立服务器工程 `xiaoqi-core/` 存在；本机 `pytest -q` → **36 passed in 10.61s**（复跑）。
+- xubuntu 远端：systemd user `xiaoqi-core.service` **active**（linger=yes），`127.0.0.1:8787/healthz` 正常；uptime≈21.5h，ticks=385157，errors=0，fire_count=0；provider=`MockSearchProvider`，`qwen_configured=false`，`devices_online=0`；`.env` 仅监听 127.0.0.1，未填百炼 Key。
+- vivo（10AD141NKB0011G）：versionCode 2 / versionName 1.1，lastUpdateTime=2026-12-22 07:42，为当前最新构建（HEAD 00450ce）。`voice state`：LOCAL_LISTENING、desktop_mode=true、desktop_require_name=true、model=qwen-audio-3.1-realtime-flash（configured=auto）、**tools_enabled=false**；`server status`：**configured=false / connected=false（未配置服务器）**、default_city 为空；`mem list` 为空。
+- WSA（emulator-5558）：versionCode 2 / 1.1，lastUpdateTime=2026-12-21 22:15，**落后于最新构建**（缺改名朵朵与 KWS 音源修复）；已配对旧设备记录但 connected=false（本机服务器未运行），缓存 12 工具，tools_enabled=false。
+- 本机 8787 未运行；本机 `xiaoqi-core/data/xiaoqi.db` 为开发测试数据。
+- 工具层示例链路（临时脚本，FakeClock 2026-12-22 09:00，Mock 搜索，未付费）：get_datetime、calculate_date 倒计时 46 天、天气 today/tomorrow/umbrella（provider=mock）、新闻 search_information（mock，二次 cached=true）、create_task（提醒 +10min / 闹钟 12-23 07:00）、list_tasks、cancel_task、save_memory/search_memory、敏感信息拒绝 全部 ok；`/admin/usage` totals=0（Mock 不计费）。
+- 审计期间未发起任何付费模型调用；未重装 vivo APK；未重启/修改远端服务；仅通过只读调试命令读取状态（过程中打开过设置页，已切回 MainActivity，状态恢复 LOCAL_LISTENING）。
+
+### 关键结论
+
+1. **端到端语音工具链当前未打通**：vivo 未配对服务器且 tools_enabled=false → 语音无法调用时间/天气/闹钟/记忆/搜索工具，模型只能凭自身知识回答；服务器侧工具本身可用（36 测试 + 工具层审计通过）。
+2. **真实联网未启用**：远端无百炼 Key，天气/新闻/金价/汇率仅 Mock；真实 QwenSearchProvider 代码已实现但未验证。
+3. **服务器网络不可达真机**：xubuntu 仅监听 127.0.0.1，vivo 无法局域网直连。
+4. **语音打断不可用**：当前 aec=false / half_duplex，历史上 barge-in 仍 BLOCKED。
+5. **时间/节假日短板**：系统提示词未注入当前时间、长会话无自动刷新；无节假日/调休数据源，"距离春节多少天"依赖模型自行给出日期。
+6. **真机未验收项**：vivo 闹钟响铃/TTS/贪睡/锁屏后台备用计划、真实 Function Calling、真实搜索、Web 管理页浏览器验收均 NOT TESTED。
+
+### 下一步建议顺序
+
+1. 最小闭环接通：xubuntu 监听局域网（受控防火墙）+ vivo 配对 + 开启 toolsEnabled → 真实语音验证时间/闹钟/记忆工具链（付费调用需用户授权）。
+2. 远端填百炼 Key，验证真实天气/搜索来源、耗时与费用。
+3. vivo 真机验证闹钟响铃/TTS/贪睡/锁屏后台；必要时补前台 Service 与精确闹钟权限。
+4. 补时间注入/节假日数据；再评估语音打断与 AEC。
+5. 最后做小爱音箱 DeviceAdapter 接入。
 
 ## 当前阶段：Phase 4.1～4.5 小七家庭智能助手核心服务（已交付，待真机/真实云端集中验证）
 

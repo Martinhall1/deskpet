@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         val sc = com.deskpet.eyes.server.ServerClient.get(this)
         serverClient = sc
         sc.listener = ac
-        sc.start()
+        // P4.6：保留服务器协议与 Outbox，但启动时不主动连接服务器（本地功能独立运行）
         if (intent?.hasExtra("local_alarm") == true) {
             ac.firePendingLocalAlarm()
         }
@@ -163,6 +163,27 @@ class MainActivity : Activity() {
         }
 
         Log.i(EyeView.TAG, "APP_START version=2.0 style=${eyeView.engine.config.style.id}")
+        requestOptionalPermissionsOnce()
+    }
+
+    /** P4.6 一次性申请通知与大致位置权限（不申请后台定位；不阻塞启动与语音）。 */
+    private fun requestOptionalPermissionsOnce() {
+        val prefs = getSharedPreferences("deskpet_permissions", MODE_PRIVATE)
+        if (prefs.getBoolean("p4_6_asked", false)) return
+        prefs.edit().putBoolean("p4_6_asked", true).apply()
+        val need = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) need.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (need.isNotEmpty()) {
+            try {
+                requestPermissions(need.toTypedArray(), REQ_EXTRA)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     // ---------------- P4.5 闹钟叠层 ----------------
@@ -298,6 +319,10 @@ class MainActivity : Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_EXTRA) {
+            Log.i(EyeView.TAG, "EXTRA_PERM_RESULT granted=${grantResults.count { it == PackageManager.PERMISSION_GRANTED }}/${grantResults.size}")
+            return
+        }
         if (requestCode != REQ_MIC) return
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (granted && pendingStart) {
@@ -341,7 +366,7 @@ class MainActivity : Activity() {
         // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式 / 摄像头感知 / 低功耗管理
         voice?.onForeground()
         alarmController?.onForeground()
-        serverClient?.start()
+        // P4.6：不自动连接服务器；需要时由用户在设置页或调试命令显式连接
         val s = com.deskpet.eyes.voice.VoiceStore(this).load()
         // 先应用开关（desired），再通知前前台：onForeground 会强制校验真实相机状态并重建绑定
         if (s.cameraEnabled && presence?.hasPermission() == true) {
@@ -393,5 +418,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_MIC = 1001
+        private const val REQ_EXTRA = 1002
     }
 }

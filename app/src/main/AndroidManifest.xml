@@ -4,6 +4,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- P4.6.5 位置感知：仅使用期间的大致位置（不申请后台定位） -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- P4.6.8 本地闹钟/提醒：通知、精确闹钟、开机/时间变化恢复 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Phase 3.5 摄像头环境感知：仅本地人脸检测，不保存/不上传画面；未开启时不会访问摄像头 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
@@ -61,6 +68,17 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.deskpet.eyes.LOCAL_ALARM" />
+            </intent-filter>
+        </receiver>
+        <!-- P4.6.8 重启/时间变化后恢复本地任务闹钟 -->
+        <receiver
+            android:name=".server.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

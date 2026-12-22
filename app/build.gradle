@@ -19,14 +19,26 @@ android {
         applicationId "com.deskpet.eyes"
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
         // 仅个人调试版内置；正式分发应改为服务端临时凭证
         buildConfigField "String", "QWEN_API_KEY", "\"${qwenApiKey}\""
     }
 
     buildFeatures {
         buildConfig true
+    }
+
+    // 可选 ABI 分包：-PabiSplit=true 时分别产出 arm64-v8a（vivo）与 x86_64（WSA）APK，减小单包体积
+    if (project.hasProperty("abiSplit") && project.property("abiSplit").toString() == "true") {
+        splits {
+            abi {
+                enable true
+                reset()
+                include 'arm64-v8a', 'x86_64'
+                universalApk true
+            }
+        }
     }
 
     buildTypes {

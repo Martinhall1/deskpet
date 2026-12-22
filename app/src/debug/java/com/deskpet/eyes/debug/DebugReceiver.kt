@@ -23,9 +23,47 @@ class DebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val cmd = intent.getStringExtra("cmd")?.trim()
         if (cmd.isNullOrBlank()) return
+        // 可能联网/耗时的调试命令放到后台线程执行，避免主线程 NetworkOnMainThreadException
+        val slow = cmd.startsWith("tool ") || cmd == "loc get" || cmd == "loc refresh" || cmd.startsWith("info search") || cmd == "perf"
+        if (slow) {
+            Thread({
+                val result = dispatch(context, cmd)
+                finish(context, cmd, result)
+            }, "deskpet-debug").apply { isDaemon = true; start() }
+            return
+        }
+        val result = dispatch(context, cmd)
+        finish(context, cmd, result)
+    }
+
+    private fun finish(context: Context, cmd: String, result: String) {
+        // 命令可能把动画从停帧状态唤醒
+        try {
+            EngineHolder.view?.ensureRunning()
+        } catch (_: Exception) {
+        }
+        Log.i(TAG, "DBG $result")
+        // 结果同时写入应用外部目录：自动化脚本用文件读取代替 logcat 解析，避免并发日志错行/超时
+        try {
+            val dir = context.getExternalFilesDir(null)
+            if (dir != null) {
+                val f = java.io.File(dir, "last_result.json")
+                f.writeText(
+                    org.json.JSONObject()
+                        .put("cmd", cmd)
+                        .put("ts", System.currentTimeMillis())
+                        .put("result", result)
+                        .toString()
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun dispatch(context: Context, cmd: String): String {
         val engine = EngineHolder.engine
         val voice = EngineHolder.voice
-        val result = when {
+        return when {
             cmd == "settings" -> {
                 context.startActivity(
                     Intent(context, SettingsActivity::class.java)
@@ -60,6 +98,14 @@ class DebugReceiver : BroadcastReceiver() {
 
             // ---- Phase 3 记忆 / 画像 / 导出调试入口 ----
             cmd.startsWith("mem ") || cmd == "mem" -> memoryResult(context, cmd)
+
+            cmd.startsWith("loc") -> locationResult(context, cmd)
+
+            cmd.startsWith("task") -> taskResult(context, cmd)
+
+            cmd.startsWith("info") -> infoResult(context, cmd)
+
+            cmd == "perf" -> perfResult(context)
 
             cmd.startsWith("wake ") -> wakeResult(context, cmd, voice)
 
@@ -98,24 +144,6 @@ class DebugReceiver : BroadcastReceiver() {
             engine == null -> """{"ok":false,"error":"engine_not_ready"}"""
 
             else -> DebugCommands.handle(engine, cmd)
-        }
-        // 命令可能把动画从停帧状态唤醒
-        EngineHolder.view?.ensureRunning()
-        Log.i(TAG, "DBG $result")
-        // 结果同时写入应用外部目录：自动化脚本用文件读取代替 logcat 解析，避免并发日志错行/超时
-        try {
-            val dir = context.getExternalFilesDir(null)
-            if (dir != null) {
-                val f = java.io.File(dir, "last_result.json")
-                f.writeText(
-                    org.json.JSONObject()
-                        .put("cmd", cmd)
-                        .put("ts", System.currentTimeMillis())
-                        .put("result", result)
-                        .toString()
-                )
-            }
-        } catch (_: Exception) {
         }
     }
 
@@ -425,6 +453,133 @@ class DebugReceiver : BroadcastReceiver() {
         }
     }
 
+    /** P4.6 本地性能实测（真实 SystemClock 耗时，供验收报告引用）。 */
+    private fun perfResult(context: Context): String {
+        val out = org.json.JSONObject().put("ok", true)
+        val t0 = android.os.SystemClock.elapsedRealtimeNanos()
+        repeat(100) { com.deskpet.eyes.core.assistant.TimeProvider.getDatetime() }
+        val dtAvg = (android.os.SystemClock.elapsedRealtimeNanos() - t0) / 100.0 / 1_000_000.0
+        val t1 = android.os.SystemClock.elapsedRealtimeNanos()
+        repeat(100) {
+            com.deskpet.eyes.core.assistant.TimeProvider.calculateDate(
+                org.json.JSONObject().put("operation", "countdown").put("target_date", "春节")
+            )
+        }
+        val calcAvg = (android.os.SystemClock.elapsedRealtimeNanos() - t1) / 100.0 / 1_000_000.0
+        out.put("time_get_ms", "%.2f".format(dtAvg))
+        out.put("date_calc_ms", "%.2f".format(calcAvg))
+
+        val repos = com.deskpet.eyes.core.data.SqliteRepositories.get(context)
+        val t2 = android.os.SystemClock.elapsedRealtimeNanos()
+        repeat(30) { repos.memories.search("喜欢什么", limit = 8) }
+        val memSearchAvg = (android.os.SystemClock.elapsedRealtimeNanos() - t2) / 30.0 / 1_000_000.0
+        val t3 = android.os.SystemClock.elapsedRealtimeNanos()
+        repeat(30) { repos.memories.listActive(limit = 100) }
+        val memListAvg = (android.os.SystemClock.elapsedRealtimeNanos() - t3) / 30.0 / 1_000_000.0
+        out.put("memory_search_ms", "%.2f".format(memSearchAvg))
+        out.put("memory_list_ms", "%.2f".format(memListAvg))
+
+        val tm = com.deskpet.eyes.core.tasks.LocalTaskManager(context)
+        val t4 = android.os.SystemClock.elapsedRealtimeNanos()
+        val created = tm.create(org.json.JSONObject().put("title", "perf_test").put("in_seconds", 3600))
+        val createMs = (android.os.SystemClock.elapsedRealtimeNanos() - t4) / 1_000_000.0
+        out.put("task_create_ms", "%.2f".format(createMs)).put("task_create_ok", created.optBoolean("ok"))
+        val taskId = created.optString("task_id")
+        if (taskId.isNotEmpty()) {
+            val t5 = android.os.SystemClock.elapsedRealtimeNanos()
+            tm.cancel(org.json.JSONObject().put("task_id", taskId))
+            out.put("task_cancel_ms", "%.2f".format((android.os.SystemClock.elapsedRealtimeNanos() - t5) / 1_000_000.0))
+        }
+
+        val wp = com.deskpet.eyes.core.assistant.WeatherProvider(context)
+        val w1t = android.os.SystemClock.elapsedRealtimeNanos()
+        val w1 = wp.getWeather("上海", "today")
+        out.put("weather_first_ms", "%.2f".format((android.os.SystemClock.elapsedRealtimeNanos() - w1t) / 1_000_000.0))
+            .put("weather_ok", w1.optBoolean("ok"))
+        if (w1.optBoolean("ok")) {
+            val w2t = android.os.SystemClock.elapsedRealtimeNanos()
+            val w2 = wp.getWeather("上海", "today")
+            out.put("weather_cached_ms", "%.2f".format((android.os.SystemClock.elapsedRealtimeNanos() - w2t) / 1_000_000.0))
+                .put("weather_cached", w2.optBoolean("cached"))
+        }
+        val lp = com.deskpet.eyes.core.assistant.LocationProvider(context)
+        val lt = android.os.SystemClock.elapsedRealtimeNanos()
+        lp.getLocation(false)
+        out.put("location_cache_ms", "%.2f".format((android.os.SystemClock.elapsedRealtimeNanos() - lt) / 1_000_000.0))
+        return out.toString()
+    }
+
+    /** P4.6 本地位置/任务/信息调试命令（WSA 自动化验证用，不消耗付费模型）。 */
+    private fun locationResult(context: Context, cmd: String): String {
+        val lp = com.deskpet.eyes.core.assistant.LocationProvider(context)
+        val rest = cmd.removePrefix("loc").trim()
+        return when {
+            rest.isEmpty() || rest == "state" -> org.json.JSONObject()
+                .put("ok", true)
+                .put("permission", lp.hasPermission())
+                .put("default_city", lp.defaultCity())
+                .put("cache", lp.cacheInfo())
+                .put("timezone", com.deskpet.eyes.core.assistant.TimeProvider.tzName())
+                .toString()
+            rest == "get" -> lp.getLocation(refresh = false).toString()
+            rest == "refresh" -> lp.getLocation(refresh = true).toString()
+            rest.startsWith("city ") -> {
+                val city = rest.removePrefix("city ").trim()
+                lp.setDefaultCity(city)
+                org.json.JSONObject().put("ok", true).put("default_city", lp.defaultCity()).toString()
+            }
+            else -> """{"ok":false,"error":"unknown_loc_cmd"}"""
+        }
+    }
+
+    private fun taskResult(context: Context, cmd: String): String {
+        val tm = com.deskpet.eyes.core.tasks.LocalTaskManager(context)
+        val rest = cmd.removePrefix("task").trim()
+        return when {
+            rest.isEmpty() || rest == "list" -> tm.list(org.json.JSONObject()).toString()
+            rest == "pending" -> org.json.JSONObject().put("ok", true).put("pending", tm.pendingCount())
+                .put("exact", tm.canScheduleExact()).toString()
+            rest == "reschedule" -> org.json.JSONObject().put("ok", true).put("rescheduled", tm.rescheduleAll()).toString()
+            rest == "exactperm" -> {
+                try {
+                    val i = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .setData(android.net.Uri.parse("package:${context.packageName}"))
+                    context.startActivity(i)
+                } catch (_: Exception) {
+                }
+                org.json.JSONObject().put("ok", true).put("exact", tm.canScheduleExact()).toString()
+            }
+            rest.startsWith("fire ") -> {
+                val payload = try {
+                    org.json.JSONObject(rest.removePrefix("fire ").trim())
+                } catch (_: Exception) {
+                    return """{"ok":false,"error":"bad_json"}"""
+                }
+                tm.handleFired(payload).toString()
+            }
+            rest.startsWith("create ") -> {
+                val args = try {
+                    org.json.JSONObject(rest.removePrefix("create ").trim())
+                } catch (_: Exception) {
+                    return """{"ok":false,"error":"bad_json"}"""
+                }
+                tm.create(args).toString()
+            }
+            else -> """{"ok":false,"error":"unknown_task_cmd"}"""
+        }
+    }
+
+    private fun infoResult(context: Context, cmd: String): String {
+        val ip = com.deskpet.eyes.core.assistant.InformationProvider(context)
+        val rest = cmd.removePrefix("info").trim()
+        return when {
+            rest == "stats" -> ip.lastStatsJson()
+            rest.startsWith("search ") -> ip.search(rest.removePrefix("search ").trim()).toString()
+            else -> """{"ok":false,"error":"unknown_info_cmd"}"""
+        }
+    }
+
     private fun memoryResult(context: Context, cmd: String): String {
         val mm = com.deskpet.eyes.core.memory.MemoryManager(context)
         val repos = com.deskpet.eyes.core.data.SqliteRepositories.get(context)
@@ -436,6 +591,8 @@ class DebugReceiver : BroadcastReceiver() {
                 }
                 """{"ok":true,"memories":$arr}"""
             }
+
+            cmd == "mem tombstones" -> """{"ok":true,"tombstones":${org.json.JSONArray(mm.tombstoneTerms())}}"""
 
             cmd == "mem profile" -> {
                 val arr = org.json.JSONArray()

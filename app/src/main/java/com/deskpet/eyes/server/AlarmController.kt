@@ -86,9 +86,13 @@ class AlarmController(
 
     // ---------------- 生命周期 ----------------
 
-    /** MainActivity onResume 调用：重新装载本地备用计划并补排未来备份。 */
+    /** MainActivity onResume 调用：重新装载本地备用计划并补排未来备份；同时恢复本地任务闹钟。 */
     fun onForeground() {
         main.post {
+            try {
+                com.deskpet.eyes.core.tasks.LocalTaskManager(appCtx).rescheduleAll()
+            } catch (_: Exception) {
+            }
             loadPreplans()
             val now = System.currentTimeMillis()
             val it = ArrayList(preplans.values)
@@ -343,8 +347,15 @@ class AlarmController(
             engine.setEmotion(Emotion.RELAXED, 0.5f, 900)
             removePreplan(a.triggerId)
             cancelBackup(a.triggerId)
+            // P4.6.8 本地贪睡：不依赖服务器，直接创建一个延后提醒
+            try {
+                com.deskpet.eyes.core.tasks.LocalTaskManager(appCtx)
+                    .createSnooze(a.taskId, a.title, a.content, minutes)
+            } catch (e: Exception) {
+                Log.w(TAG, "ALARM_SNOOZE_LOCAL_FAIL ${e.javaClass.simpleName}")
+            }
             ServerClient.get(appCtx).ack(a.triggerId, "snoozed", minutes)
-            Log.i(TAG, "ALARM_SNOOZE trigger=${a.triggerId} minutes=$minutes")
+            Log.i(TAG, "ALARM_SNOOZE trigger=${a.triggerId} minutes=$minutes local=true")
         }
     }
 
@@ -535,6 +546,8 @@ class AlarmController(
             .put("task_type", a.taskType)
             .put("from_backup", a.fromBackup)
             .put("muted_for_voice", mutedForVoice)
+            .put("tts_ready", ttsReady)
+            .put("tone_active", tone != null)
             .put("preplans", preplans.size)
     }
 

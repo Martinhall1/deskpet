@@ -229,7 +229,7 @@ class SettingsActivity : Activity() {
         root.addView(cameraCheck)
 
         toolsCheck = CheckBox(this).apply {
-            text = "允许云端模型自主选择表情/动作（Function Calling，仅 set_emotion/play_action，会略增首包延迟）"
+            text = "启用本地工具（Function Calling：表情/动作、时间日期、位置天气、联网信息、闹钟任务、长期记忆；全部在手机本地执行）"
             isChecked = s.toolsEnabled
             setTextColor(fg)
         }
@@ -244,7 +244,8 @@ class SettingsActivity : Activity() {
         root.addView(deviceNameField)
         roomField = field("设备所属房间", ss.room, InputType.TYPE_CLASS_TEXT)
         root.addView(roomField)
-        defaultCityField = field("默认城市（天气查询用，如 上海）", ss.defaultCity, InputType.TYPE_CLASS_TEXT)
+        val localCity = com.deskpet.eyes.core.assistant.LocationProvider(this).defaultCity()
+        defaultCityField = field("默认城市（位置不可用时的天气默认城市，如 上海）", localCity.ifBlank { ss.defaultCity }, InputType.TYPE_CLASS_TEXT)
         root.addView(defaultCityField)
 
         root.addView(hint("默认提醒设备"))
@@ -472,6 +473,7 @@ class SettingsActivity : Activity() {
         )
         com.deskpet.eyes.server.ServerStore(this).save(newServer)
         com.deskpet.eyes.server.ServerClient.get(this).onSettingsChanged()
+        com.deskpet.eyes.core.assistant.LocationProvider(this).setDefaultCity(newServer.defaultCity)
         com.deskpet.eyes.core.memory.MemoryManager(this).setMemoryAllowed(settings.memoryEnabled)
         if (settings.cameraEnabled && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2002)

@@ -35,15 +35,8 @@ class InformationProvider(private val ctx: Context) {
             return error("sensitive_rejected", "这类敏感信息不能联网搜索")
         }
         val fresh = freshness.trim().lowercase().takeIf { it in listOf("day", "week", "month", "year") }
-        val ttlMs = when {
-            query.contains("新闻") || query.contains("最新") || query.contains("热点") || query.contains("资讯") ||
-                query.contains("报道") || fresh in listOf("day", "week") -> 300_000L
-            query.contains("汇率") || query.contains("油价") || query.contains("金价") || query.contains("黄金") ||
-                query.contains("股票") || query.contains("股价") || query.contains("行情") || query.contains("限行") -> 60_000L
-            query.contains("百科") || query.contains("是什么") || query.contains("定义") || query.contains("介绍") -> 86_400_000L
-            else -> 600_000L
-        }
-        val cacheKey = "s_" + Integer.toHexString((query + "|" + (fresh ?: "")).hashCode())
+        val ttlMs = ttlFor(query, fresh)
+        val cacheKey = cacheKeyOf(query, fresh)
         if (!refresh) {
             try {
                 prefs.getString(cacheKey, null)?.let { raw ->
@@ -182,6 +175,37 @@ class InformationProvider(private val ctx: Context) {
         }
     }
 
+    private fun ttlFor(query: String, fresh: String?): Long = when {
+        query.contains("新闻") || query.contains("最新") || query.contains("热点") || query.contains("资讯") ||
+            query.contains("报道") || fresh in listOf("day", "week") -> 300_000L
+        query.contains("汇率") || query.contains("油价") || query.contains("金价") || query.contains("黄金") ||
+            query.contains("股票") || query.contains("股价") || query.contains("行情") || query.contains("限行") -> 60_000L
+        query.contains("百科") || query.contains("是什么") || query.contains("定义") || query.contains("介绍") -> 86_400_000L
+        else -> 600_000L
+    }
+
+    private fun cacheKeyOf(query: String, fresh: String?): String =
+        "s_" + Integer.toHexString((query + "|" + (fresh ?: "")).hashCode())
+
+    /** P4.9 同步预检缓存：命中就直接返回，不发起异步任务、不产生费用。 */
+    fun peekCache(queryRaw: String, freshness: String = ""): JSONObject? {
+        val query = queryRaw.trim().take(300)
+        if (query.isEmpty()) return null
+        val fresh = freshness.trim().lowercase().takeIf { it in listOf("day", "week", "month", "year") }
+        return try {
+            prefs.getString(cacheKeyOf(query, fresh), null)?.let { raw ->
+                val o = JSONObject(raw)
+                if (System.currentTimeMillis() - o.optLong("ts", 0) <= ttlFor(query, fresh)) {
+                    JSONObject(o.optJSONObject("value")?.toString() ?: "{}").put("cached", true)
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun recordUsage(model: String, tin: Int, tout: Int, ttotal: Int, searchCount: Int, latency: Int, sources: Int, query: String) {
         try {
             DeskPetDb.get(appCtx).writableDatabase.insert("usage_records", null, ContentValues().apply {
@@ -207,7 +231,7 @@ class InformationProvider(private val ctx: Context) {
     companion object {
         private const val TAG = "DeskPetVoice"
         // 实测 qwen-turbo 在当前文本生成接口返回 404；qwen-plus 已验证可用（单次检索约 7k tokens，费用约 0.006 元）
-        private const val DEFAULT_MODEL = "qwen-plus"
+        private const val DEFAULT_MODEL = "qwen-flash"
         private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|支付密码)", RegexOption.IGNORE_CASE)
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()

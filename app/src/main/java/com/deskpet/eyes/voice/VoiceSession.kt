@@ -7,12 +7,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.deskpet.eyes.EngineHolder
 import com.deskpet.eyes.core.conversation.ConversationManager
 import com.deskpet.eyes.core.data.SqliteRepositories
 import com.deskpet.eyes.core.domain.UsageRecord
 import com.deskpet.eyes.core.event.EventBus
 import com.deskpet.eyes.core.memory.ContextBuilder
+import com.deskpet.eyes.core.memory.MemoryConsolidator
 import com.deskpet.eyes.core.memory.MemoryManager
+import com.deskpet.eyes.core.persona.PersonaEngine
+import com.deskpet.eyes.core.persona.PersonaEvent
+import com.deskpet.eyes.core.tasks.AsyncJob
+import com.deskpet.eyes.core.tasks.AsyncTaskCenter
 import com.deskpet.eyes.engine.Emotion
 import com.deskpet.eyes.engine.EyeEngine
 import com.deskpet.eyes.engine.VoiceVisualState
@@ -69,6 +75,12 @@ class VoiceSession(
     private val repos = SqliteRepositories.get(ctx)
     private val contextBuilder = ContextBuilder(ctx)
     private val memoryManager = MemoryManager(ctx)
+    private val persona = PersonaEngine(ctx)
+    private val consolidator = MemoryConsolidator(ctx)
+    /** 本次会话的人格/主动提议提示词后缀（时间刷新时复用） */
+    private var sessionPersonaSuffix = ""
+    /** 主动播报期间暂停本地监听，避免自己的声音触发会话 */
+    @Volatile private var proactivePaused = false
     /** 记忆抽取专用后台线程：本地规则抽取，不调用模型、不产生费用。 */
     private val memExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "deskpet-memory").apply { isDaemon = true }
@@ -186,6 +198,87 @@ class VoiceSession(
     private val pendingStop = Runnable { if (!closing && isActive) stop("user_end") }
     private val turnCapStop = Runnable { if (!closing && isActive) stop("max_turns") }
 
+    init {
+        // P4.9 异步任务完成后：会话中就注入一句话；否则交给主动关怀语音播报（失败则留在队列）
+        AsyncTaskCenter.onResult = { job ->
+            val p = provider
+            val canInject = isActive && p is QwenOmniProvider &&
+                (state == State.LISTENING || state == State.FOLLOW_UP)
+            if (canInject) main.post { deliverAsyncResult(job) }
+            canInject
+        }
+    }
+
+    /** 异步结果投递：会话内注入 / 空闲语音播报。 */
+    private fun deliverAsyncResult(job: AsyncJob): Boolean {
+        val text = asyncText(job.query, job.summary, job.error, job.sources)
+        val p = provider
+        if (isActive && p is QwenOmniProvider && p.injectNotice(text)) {
+            Log.i(TAG, "ASYNC_DELIVER session job=${job.id}")
+            return true
+        }
+        val pr = EngineHolder.proactive
+        if (pr != null && pr.canSpeakNow() && pr.speak(text, recordAsAssistant = true)) {
+            Log.i(TAG, "ASYNC_DELIVER voice job=${job.id}")
+            return true
+        }
+        Log.i(TAG, "ASYNC_DELIVER deferred job=${job.id}")
+        return false
+    }
+
+    private fun asyncText(query: String, summary: String, error: String, sources: Int): String {
+        val q = query.take(24)
+        if (summary.isNotBlank()) {
+            val src = if (sources > 0) "（来源 $sources 条）" else ""
+            return "你要查的${q}有结果了：${summary.take(200)}$src"
+        }
+        return "你要查的${q}没能查到" + if (error.isNotBlank()) "，原因是$error" else ""
+    }
+
+    /** 投递应用重启/离开前台期间完成的异步结果；返回成功投递条数。 */
+    fun drainAsyncResults(): Int {
+        var n = 0
+        for (j in AsyncTaskCenter.pendingJobs()) {
+            val text = asyncText(j.optString("query"), j.optString("summary"), "", j.optInt("sources", 0))
+            val p = provider
+            val ok = if (isActive && p is QwenOmniProvider) {
+                p.injectNotice(text)
+            } else {
+                val pr = EngineHolder.proactive
+                if (pr != null && pr.canSpeakNow()) {
+                    pr.speak(text, recordAsAssistant = true)
+                } else {
+                    false
+                }
+            }
+            if (!ok) break
+            AsyncTaskCenter.markDelivered(j.optString("id"))
+            n++
+        }
+        if (n > 0) Log.i(TAG, "ASYNC_DRAIN delivered=$n")
+        return n
+    }
+
+    // ---------------- 主动播报时的本地监听互斥 ----------------
+
+    fun onProactiveSpeechStart() {
+        main.post {
+            if (isActive) return@post
+            proactivePaused = true
+            stopWakeOnly()
+            stopDesktopOnly()
+            Log.i(TAG, "PROACTIVE_LOCAL_PAUSE")
+        }
+    }
+
+    fun onProactiveSpeechEnd() {
+        main.post {
+            proactivePaused = false
+            Log.i(TAG, "PROACTIVE_LOCAL_RESUME")
+            if (appForeground && !isActive) refreshWakeState()
+        }
+    }
+
     // ---------------- 生命周期 ----------------
 
     /** MainActivity onResume 调用：允许本地唤醒监听（如果已开启且未进隐私模式）。 */
@@ -193,6 +286,13 @@ class VoiceSession(
         appForeground = true
         settings = VoiceStore(appCtx).load()
         refreshWakeState()
+        // 完成于后台的异步查询结果：回到前台后投递
+        main.postDelayed({
+            try {
+                drainAsyncResults()
+            } catch (_: Exception) {
+            }
+        }, 6000L)
     }
 
     /** MainActivity onPause 调用：立即结束会话并关闭麦克风，避免后台偷听/上传。 */
@@ -245,6 +345,7 @@ class VoiceSession(
 
     fun release() {
         stop("destroy")
+        AsyncTaskCenter.onResult = null
         wake.release()
         desktop.stop()
     }
@@ -252,6 +353,7 @@ class VoiceSession(
     private fun refreshWakeState() {
         if (!appForeground || isActive) return
         if (wakeTestActive) return
+        if (proactivePaused) return
         if (alarmRinging) {
             stopDesktopOnly()
             stopWakeOnly()
@@ -847,6 +949,7 @@ class VoiceSession(
         )
         Log.i(TAG, "SESSION_STOP reason=$reason connectMs=$connectMs turns=$endedTurns up=${uplinkBytes / 32}ms down=${downlinkBytes / 48}ms")
         EventBus.emit(EventBus.Types.CONVERSATION_ENDED, JSONObject().put("conversation", endedConversation).put("reason", reason).put("turns", endedTurns))
+        persona.onEvent(PersonaEvent.SESSION_END, turns = endedTurns)
         if (endedTurns > 0 && endedSession > 0) {
             // 异步本地规则提取 + 摘要 + 服务器用量/记忆同步，不阻塞会话收尾
             val model = activeModel.ifBlank { settings.model }
@@ -858,6 +961,13 @@ class VoiceSession(
             Thread({
                 try {
                     memoryManager.onSessionEnd(endedConversation, endedSession)
+                } catch (_: Exception) {
+                }
+                // P4.7 会话结束后异步整理：低成本文本模型抽取结构化事实（不阻塞、不影响响应速度）
+                try {
+                    if (!model.startsWith("mock", ignoreCase = true) && VoiceStore(appCtx).load().memoryConsolidateEnabled) {
+                        consolidator.consolidate(endedConversation, endedSession)
+                    }
                 } catch (_: Exception) {
                 }
                 try {
@@ -972,6 +1082,18 @@ class VoiceSession(
         }
         val toolSuffix = if (settings.toolsEnabled) TOOL_PROMPT_SUFFIX else ""
         val timeSuffix = com.deskpet.eyes.core.assistant.TimeProvider.promptContext()
+        // P4.7 人格/情绪连续性 + P4.8 主动提议待确认上下文
+        val personaSuffix = try {
+            persona.promptSuffix()
+        } catch (_: Exception) {
+            ""
+        }
+        val offerSuffix = try {
+            EngineHolder.proactive?.offerPromptSuffix() ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+        sessionPersonaSuffix = personaSuffix + offerSuffix
         sessionCtxSuffix = ctxSuffix
         sessionToolSuffix = toolSuffix
         lastTimeInjectAt = SystemClock.elapsedRealtime()
@@ -980,8 +1102,15 @@ class VoiceSession(
             model = activeModel.ifBlank { settings.model },
             voice = VoiceModels.normalizeVoice(activeModel.ifBlank { settings.model }, settings.voice),
         )
-        val effective = sessionSettings.copy(systemPrompt = settings.systemPrompt + timeSuffix + ctxSuffix + toolSuffix)
-        Log.i(TAG, "PROMPT_BUILD chars=${effective.systemPrompt.length} time=${timeSuffix.length} ctx=${ctxSuffix.length} tool=${toolSuffix.length} model=${effective.model} voice=${effective.voice}")
+        val effective = sessionSettings.copy(
+            systemPrompt = settings.systemPrompt + timeSuffix + sessionPersonaSuffix + ctxSuffix + toolSuffix,
+        )
+        Log.i(
+            TAG,
+            "PROMPT_BUILD chars=${effective.systemPrompt.length} time=${timeSuffix.length} " +
+                "persona=${sessionPersonaSuffix.length} ctx=${ctxSuffix.length} tool=${toolSuffix.length} " +
+                "model=${effective.model} voice=${effective.voice}",
+        )
 
         val listener = object : RealtimeProvider.Listener {
             private fun alive() = g == generation && !closing
@@ -1056,7 +1185,7 @@ class VoiceSession(
                         lastTimeInjectAt = SystemClock.elapsedRealtime()
                         val refreshed = settings.systemPrompt +
                             com.deskpet.eyes.core.assistant.TimeProvider.promptContext() +
-                            sessionCtxSuffix + sessionToolSuffix
+                            sessionPersonaSuffix + sessionCtxSuffix + sessionToolSuffix
                         p.updateInstructions(refreshed)
                         Log.i(TAG, "TIME_CONTEXT_REFRESH elapsed_ms=$elapsed")
                     }
@@ -1067,6 +1196,7 @@ class VoiceSession(
                         audio.interruptPlayback()
                         latBarge.add(SystemClock.elapsedRealtime() - bargeRequestAt)
                         bargeWhilePlaying++
+                        persona.onEvent(PersonaEvent.INTERRUPT)
                         Log.i(TAG, "TURN_BARGE stop_ms=${latBarge.last()} during_playing=true count=$bargeWhilePlaying")
                         p.cancelResponse()
                     }
@@ -1094,6 +1224,42 @@ class VoiceSession(
                     lastActivity = SystemClock.elapsedRealtime()
                     if (final) {
                         val msgUuid = store.addMessage(sessionId, "user", text)
+                        // P4.7 人格情绪随交互事件变化（本地规则，不调用模型）
+                        persona.onEvent(persona.classify(text), text)
+                        // P4.8 条件提醒命中 / 主动提议的简短确认（好啊 / 不用了）
+                        val proactive = EngineHolder.proactive
+                        if (proactive != null) {
+                            val userText = text
+                            memExec.execute {
+                                try {
+                                    val r = proactive.noteUserUtterance(userText)
+                                    val notices = ArrayList<String>()
+                                    r.optJSONArray("conditions")?.let { arr ->
+                                        for (i in 0 until arr.length()) {
+                                            val s = arr.optString(i)
+                                            if (s.isNotBlank()) notices.add(s)
+                                        }
+                                    }
+                                    when (r.optString("offer")) {
+                                        "accepted" -> r.optString("notice").takeIf { it.isNotBlank() }?.let { notices.add(it) }
+                                        "rejected" -> notices.add("系统提示：用户拒绝了你的提议，不要再追问。")
+                                    }
+                                    if (notices.isNotEmpty()) {
+                                        main.post {
+                                            val pv = provider
+                                            if (pv is QwenOmniProvider &&
+                                                (state == State.LISTENING || state == State.FOLLOW_UP)
+                                            ) {
+                                                for (n in notices) pv.injectNotice(n)
+                                            }
+                                            Log.i(TAG, "PROACTIVE_NOTICE count=${notices.size}")
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "PROACTIVE_UTTER_FAIL ${e.javaClass.simpleName}")
+                                }
+                            }
+                        }
                         // 结构化用户档案：每句用户发言走本地规则抽取（姓名/称呼/喜好等），
                         // 不调用模型、不产生费用；用消息 uuid 作为来源引用，会话结束批处理可准确去重。
                         val memText = text
@@ -1158,6 +1324,7 @@ class VoiceSession(
                     if (!alive()) return@post
                     if (final) {
                         store.addMessage(sessionId, "assistant", text)
+                        persona.noteAnswerLength(text.length, false)
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "assistant"))
                         assistantBuf = StringBuilder()
                     } else {

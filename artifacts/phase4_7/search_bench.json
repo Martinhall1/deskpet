@@ -1,0 +1,36 @@
+[
+  {
+    "ok": true,
+    "model": "qwen-plus",
+    "strategy": "turbo",
+    "ms": 2168,
+    "tokens": "5425/46",
+    "search": 0,
+    "answer": "今天上海阴天，气温7~13℃，东南风2级，空气质量良，适宜外出；夜间有霜冻风险，部分区域地面温度将低于-3℃，需注意保暖和农业防护。"
+  },
+  {
+    "ok": true,
+    "model": "qwen-flash",
+    "strategy": "turbo",
+    "ms": 1080,
+    "tokens": "5426/31",
+    "search": 0,
+    "answer": "上海今天阴天，气温7℃至13℃，东南风1-2级，空气质量良，体感较冷，注意保暖。"
+  },
+  {
+    "ok": false,
+    "model": "qwen-turbo",
+    "strategy": "turbo",
+    "ms": 226,
+    "error": "HTTP Error 404: Not Found"
+  },
+  {
+    "ok": true,
+    "model": "qwen-plus",
+    "strategy": "standard",
+    "ms": 1607,
+    "tokens": "1687/39",
+    "search": 0,
+    "answer": "今天上海阴天，气温7～13℃，东南风2级，空气质量良，适宜外出；夜间有霜冻风险，部分区域地面温度将低于-3℃。"
+  }
+]

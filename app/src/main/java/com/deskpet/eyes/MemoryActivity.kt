@@ -56,6 +56,7 @@ class MemoryActivity : Activity() {
         ))
         root.addView(row(
             button("刷新") { render() },
+            button("整理记忆") { consolidateNow() },
             button("关闭") { finish() },
         ))
 
@@ -135,6 +136,57 @@ class MemoryActivity : Activity() {
             content.addView(row)
         }
 
+        // P4.7 人格成长与情绪连续性
+        section("人格与情绪（P4.7）")
+        try {
+            val pe = com.deskpet.eyes.core.persona.PersonaEngine(this)
+            val pj = org.json.JSONObject(pe.json())
+            content.addView(
+                item(
+                    "愉悦度 ${one(pj, "pleasure")}　活跃度 ${one(pj, "arousal")}　好奇度 ${one(pj, "curiosity")}　关切度 ${one(pj, "care")}\n" +
+                        "熟悉度 ${one(pj, "familiarity")}　回答长度偏好 ${one(pj, "length_pref")}　幽默 ${one(pj, "humor")}\n" +
+                        "当前表情基调：${pj.optString("emotion")}　称呼：${pj.optString("pet_name").ifBlank { "未设置" }}　交互 ${pj.optLong("interactions")} 次 · ${pj.optInt("days")} 天",
+                    null,
+                )
+            )
+            content.addView(button("重置人格成长与情绪状态") {
+                pe.reset()
+                Toast.makeText(this, "人格与情绪已重置", Toast.LENGTH_SHORT).show()
+                render()
+            })
+        } catch (e: Exception) {
+            content.addView(item("人格状态读取失败：${e.javaClass.simpleName}", null))
+        }
+
+        // P4.8 主动关怀
+        section("主动关怀（P4.8）")
+        try {
+            val pj = org.json.JSONObject(com.deskpet.eyes.EngineHolder.proactive?.stateJson() ?: "{}")
+            if (pj.length() == 0) {
+                content.addView(item("主动关怀仅在眼睛主界面运行时可用（当前未初始化）", null))
+            } else {
+                content.addView(
+                    item(
+                        "运行中 ${pj.optBoolean("running")}　已启用 ${pj.optBoolean("enabled")}　免打扰 ${pj.optString("quiet")}\n" +
+                            "今日已主动说话 ${pj.optInt("day_count")}/${pj.optInt("daily_max")}　最小间隔 ${pj.optInt("min_interval_min")} 分钟\n" +
+                            "待确认提议：${pj.optJSONObject("offer")?.optString("text")?.take(60).orEmpty().ifBlank { "无" }}",
+                        null,
+                    )
+                )
+                val cond = pj.optJSONArray("conditions")
+                if (cond != null && cond.length() > 0) {
+                    val sb = StringBuilder("条件提醒：")
+                    for (i in 0 until cond.length()) {
+                        val o = cond.optJSONObject(i) ?: continue
+                        sb.append("\n· 说到「${o.optString("trigger")}」时提醒：${o.optString("message")}")
+                    }
+                    content.addView(item(sb.toString(), null))
+                }
+            }
+        } catch (e: Exception) {
+            content.addView(item("主动关怀状态读取失败：${e.javaClass.simpleName}", null))
+        }
+
         section("长期记忆（${repos.memories.listActive(limit = 200).size} 条）")
         val mems = repos.memories.listActive(limit = 50)
         if (mems.isEmpty()) content.addView(item("暂无长期记忆", null))
@@ -193,6 +245,31 @@ class MemoryActivity : Activity() {
                 .setNegativeButton("取消", null).show()
         })
         return row
+    }
+
+    private fun one(o: org.json.JSONObject, key: String): String = "%.2f".format(o.optDouble(key, 0.0))
+
+    /** P4.7 手动触发一次异步记忆整理（低成本模型；用户主动点击才会跑）。 */
+    private fun consolidateNow() {
+        Toast.makeText(this, "正在整理最近对话…", Toast.LENGTH_SHORT).show()
+        val convId = ConversationManager(this).currentId()
+        Thread({
+            val r = try {
+                com.deskpet.eyes.core.memory.MemoryConsolidator(applicationContext)
+                    .consolidate(convId, sessionId = -1L, force = true)
+            } catch (e: Exception) {
+                org.json.JSONObject().put("ok", false).put("reason", e.javaClass.simpleName)
+            }
+            runOnUiThread {
+                val msg = if (r.optBoolean("ok")) {
+                    "整理完成：新记忆 ${r.optInt("kept")} 条（候选 ${r.optInt("facts")} 条，${r.optInt("ms")}ms）"
+                } else {
+                    "未整理：${r.optString("reason")}"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                render()
+            }
+        }, "deskpet-mem-consolidate").apply { isDaemon = true; start() }
     }
 
     private fun startNewConversation() {

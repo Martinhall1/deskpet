@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private var alarmTitle: android.widget.TextView? = null
     private var alarmContent: android.widget.TextView? = null
     private var serverClient: com.deskpet.eyes.server.ServerClient? = null
+    private var persona: com.deskpet.eyes.core.persona.PersonaEngine? = null
+    private var proactive: com.deskpet.eyes.core.proactive.ProactiveManager? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,6 +107,14 @@ class MainActivity : Activity() {
         session.onNotice = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
         voice = session
         EngineHolder.voice = session
+
+        // P4.7/P4.8 人格成长 + 主动关怀（全部本地，低频，不轮询云端）
+        val pe = com.deskpet.eyes.core.persona.PersonaEngine(this)
+        persona = pe
+        EngineHolder.persona = pe
+        val pr = com.deskpet.eyes.core.proactive.ProactiveManager(this, eyeView.engine, pe)
+        proactive = pr
+        EngineHolder.proactive = pr
 
         // P4.1/P4.5 服务器连接与闹钟控制
         val ac = com.deskpet.eyes.server.AlarmController(this, eyeView.engine, session)
@@ -365,6 +375,7 @@ class MainActivity : Activity() {
         hideSystemBars()
         // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式 / 摄像头感知 / 低功耗管理
         voice?.onForeground()
+        proactive?.onForeground()
         alarmController?.onForeground()
         // P4.6：不自动连接服务器；需要时由用户在设置页或调试命令显式连接
         val s = com.deskpet.eyes.voice.VoiceStore(this).load()
@@ -384,6 +395,7 @@ class MainActivity : Activity() {
         // 摄像头只解绑不关闭开关：锁屏/回后台后回到前台自动重建
         presence?.onBackground()
         power?.stop()
+        proactive?.onBackground()
         voice?.onBackground()
         eyeView.onPause()
     }
@@ -405,6 +417,11 @@ class MainActivity : Activity() {
         presence?.release()
         power?.stop()
         voice?.release()
+        proactive?.release()
+        proactive = null
+        persona = null
+        EngineHolder.proactive = null
+        EngineHolder.persona = null
         presence = null
         power = null
         voice = null

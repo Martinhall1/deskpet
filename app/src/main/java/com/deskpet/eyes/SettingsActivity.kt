@@ -1,4 +1,4 @@
-package com.deskpet.eyes
+﻿package com.deskpet.eyes
 
 import android.app.Activity
 import android.graphics.Color
@@ -65,6 +65,18 @@ class SettingsActivity : Activity() {
     private lateinit var serverToolsCheck: CheckBox
     private lateinit var pairingCodeField: EditText
     private lateinit var serverStatusText: TextView
+    // ---- P4.7 ~ P4.10 ----
+    private lateinit var personaCheck: CheckBox
+    private lateinit var proactiveCheck: CheckBox
+    private lateinit var proactiveExprCheck: CheckBox
+    private lateinit var proactiveVoiceCheck: CheckBox
+    private lateinit var quietStartField: EditText
+    private lateinit var quietEndField: EditText
+    private lateinit var proactiveIntervalField: EditText
+    private lateinit var proactiveDailyField: EditText
+    private lateinit var asyncSearchCheck: CheckBox
+    private lateinit var consolidateCheck: CheckBox
+    private lateinit var searchModelField: EditText
 
     private val bg = Color.parseColor("#0B0F14")
     private val fg = Color.parseColor("#DDF1F6")
@@ -236,6 +248,61 @@ class SettingsActivity : Activity() {
             setTextColor(fg)
         }
         root.addView(toolsCheck)
+
+        // ---------------- P4.7 ~ P4.10 人格 / 主动关怀 / 异步查询 / 记忆整理 ----------------
+        root.addView(hint("人格成长与情绪连续性：愉悦度/活跃度/好奇度/关切度会随交互变化并自然衰减，影响眼神表情与语气；核心性格不变。"))
+        personaCheck = CheckBox(this).apply {
+            text = "启用动态情绪与人格成长（重启后保持连续，可随时重置）"
+            isChecked = s.personaEnabled
+            setTextColor(fg)
+        }
+        root.addView(personaCheck)
+
+        root.addView(hint("主动关怀：根据时间、天气、未完成事项和上次没聊完的话题主动开口。三级表达：保持安静 / 仅表情互动 / 主动语音。全部本地决策，不做云端轮询。"))
+        proactiveCheck = CheckBox(this).apply {
+            text = "启用主动关怀（默认开，可随时关闭）"
+            isChecked = s.proactiveEnabled
+            setTextColor(fg)
+        }
+        root.addView(proactiveCheck)
+        proactiveExprCheck = CheckBox(this).apply {
+            text = "允许仅表情互动（不说话，只动眼睛）"
+            isChecked = s.proactiveExpression
+            setTextColor(fg)
+        }
+        root.addView(proactiveExprCheck)
+        proactiveVoiceCheck = CheckBox(this).apply {
+            text = "允许主动语音开口"
+            isChecked = s.proactiveVoice
+            setTextColor(fg)
+        }
+        root.addView(proactiveVoiceCheck)
+        quietStartField = field("免打扰开始时间（HH:mm，默认 22:30）", s.proactiveQuietStart, InputType.TYPE_CLASS_TEXT)
+        root.addView(quietStartField)
+        quietEndField = field("免打扰结束时间（HH:mm，默认 08:00）", s.proactiveQuietEnd, InputType.TYPE_CLASS_TEXT)
+        root.addView(quietEndField)
+        proactiveIntervalField = field("两次主动语音最小间隔（分钟，默认 45）", s.proactiveMinIntervalMin.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(proactiveIntervalField)
+        proactiveDailyField = field("每天主动语音上限（默认 6，0=不主动说话）", s.proactiveDailyMax.toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(proactiveDailyField)
+
+        root.addView(hint("异步查询：联网查询通常 7~10 秒，开启后先立刻回应「正在查询」，查到后主动告诉你，期间可以继续聊别的。"))
+        asyncSearchCheck = CheckBox(this).apply {
+            text = "慢任务后台异步执行（推荐开启）"
+            isChecked = s.asyncSearchEnabled
+            setTextColor(fg)
+        }
+        root.addView(asyncSearchCheck)
+        searchModelField = field("联网查询模型（qwen-flash 默认：更快更便宜 / qwen-plus 更稳）", s.searchModel, InputType.TYPE_CLASS_TEXT)
+        root.addView(searchModelField)
+
+        root.addView(hint("记忆整理：会话结束后异步用低成本文本模型整理有价值的事实（人物关系/偏好/物品位置/项目进展/计划），每会话最多一次，10 分钟内不重复。"))
+        consolidateCheck = CheckBox(this).apply {
+            text = "会话结束后异步整理长期记忆（低成本模型，产生少量费用）"
+            isChecked = s.memoryConsolidateEnabled
+            setTextColor(fg)
+        }
+        root.addView(consolidateCheck)
 
         // ---------------- P4.1/P4.5 家庭助手服务器 ----------------
         val ss = com.deskpet.eyes.server.ServerStore(this).load()
@@ -454,8 +521,23 @@ class SettingsActivity : Activity() {
             desktopRequireName = desktopNameCheck.isChecked,
             maxTurnsPerSession = maxTurnsField.text.toString().toIntOrNull() ?: 12,
             maxSessionSec = maxSessionField.text.toString().toIntOrNull() ?: 120,
+            personaEnabled = personaCheck.isChecked,
+            proactiveEnabled = proactiveCheck.isChecked,
+            proactiveExpression = proactiveExprCheck.isChecked,
+            proactiveVoice = proactiveVoiceCheck.isChecked,
+            proactiveQuietStart = quietStartField.text.toString().trim().ifBlank { "22:30" },
+            proactiveQuietEnd = quietEndField.text.toString().trim().ifBlank { "08:00" },
+            proactiveMinIntervalMin = proactiveIntervalField.text.toString().toIntOrNull() ?: 45,
+            proactiveDailyMax = proactiveDailyField.text.toString().toIntOrNull() ?: 6,
+            asyncSearchEnabled = asyncSearchCheck.isChecked,
+            memoryConsolidateEnabled = consolidateCheck.isChecked,
+            searchModel = searchModelField.text.toString().trim().ifBlank { "qwen-flash" },
         )
         store.save(settings)
+        com.deskpet.eyes.core.persona.PersonaEngine(this).setEnabled(settings.personaEnabled)
+        com.deskpet.eyes.core.memory.MemoryConsolidator(this).setEnabled(settings.memoryConsolidateEnabled)
+        getSharedPreferences("deskpet_info", MODE_PRIVATE).edit()
+            .putString("search_model", settings.searchModel.trim().ifBlank { "qwen-flash" }).apply()
         com.deskpet.eyes.EngineHolder.voice?.onSettingsChanged()
         // 服务器设置单独保存（令牌不在这里明文重写，除非本次输入了配对码）
         val oldServer = com.deskpet.eyes.server.ServerStore(this).load()

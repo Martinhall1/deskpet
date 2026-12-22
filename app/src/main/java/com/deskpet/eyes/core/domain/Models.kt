@@ -15,7 +15,11 @@ object Ids {
 }
 
 enum class MemoryType {
-    BASIC_INFO, PREFERENCE, HABIT, INTEREST, RELATIONSHIP, PROJECT, EVENT, GOAL, EXPLICIT_MEMORY;
+    BASIC_INFO, PREFERENCE, HABIT, INTEREST, RELATIONSHIP, PROJECT, EVENT, GOAL, EXPLICIT_MEMORY,
+    /** P4.7 物品位置（钥匙放玄关、充电器在书房…） */
+    ITEM_LOCATION,
+    /** P4.7 临时状态（正在开会/在忙/在加班），带过期时间，不作为长期事实 */
+    TEMPORARY;
 
     companion object {
         fun from(raw: String?): MemoryType =

@@ -35,8 +35,15 @@ def main():
     p.add_argument("--release", action="store_true", help="构建 release 变体")
     p.add_argument("--offline", action="store_true", help="Gradle 离线模式（优先用本地缓存）")
     p.add_argument("--project", default=None, help="Gradle 工程根目录（默认根目录，无则用 android-smoke）")
+    p.add_argument("--target", choices=["wsa", "vivo", "auto"], default="auto",
+                   help="按目标设备选择 ABI：wsa→x86_64，vivo→arm64-v8a，auto→通用包")
+    p.add_argument("--abi", default=None, help="显式指定 ABI：arm64-v8a / x86_64 / universal")
     p.add_argument("--timeout", type=int, default=900)
     args = p.parse_args()
+
+    abi = (args.abi or "").strip()
+    if not abi:
+        abi = {"wsa": "x86_64", "vivo": "arm64-v8a"}.get(args.target, "universal")
 
     root = Path(args.project) if args.project else PROJECT_ROOT
     if not args.project and not (root / ("gradlew.bat" if sys.platform == "win32" else "gradlew")).exists():
@@ -52,8 +59,10 @@ def main():
     cmd = [str(gradlew), task, "--console=plain"]
     if args.offline:
         cmd.append("--offline")
+    if abi and abi != "universal":
+        cmd.append(f"-Pabi={abi}")
     t0 = time.time()
-    print(f"增量编译: {task}{' --offline' if args.offline else ''}")
+    print(f"增量编译: {task}{' --offline' if args.offline else ''} abi={abi or 'universal'}")
     code, out = _gradle(root, cmd, args.timeout)
 
     if code != 0 and RETRY_MARK in out:

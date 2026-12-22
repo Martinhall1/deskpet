@@ -219,6 +219,35 @@ class QwenOmniProvider : RealtimeProvider {
         }
     }
 
+    /**
+     * P4.9 把异步结果 / 主动提醒注入当前会话：作为一条文本消息送进去并请求模型回应。
+     * 返回 false 表示当前没有可用连接（调用方改走语音播报或留待下次）。
+     */
+    fun injectNotice(text: String): Boolean {
+        val socket = ws ?: return false
+        if (text.isBlank()) return false
+        return try {
+            val payload = JSONObject()
+                .put("type", "conversation.item.create")
+                .put(
+                    "item",
+                    JSONObject().put("type", "message").put("role", "user").put(
+                        "content",
+                        org.json.JSONArray().put(
+                            JSONObject().put("type", "input_text").put("text", text),
+                        ),
+                    ),
+                )
+            socket.send(payload.toString())
+            socket.send(JSONObject().put("type", "response.create").toString())
+            Log.i(TAG, "INJECT_NOTICE len=${text.length}")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "INJECT_NOTICE_FAIL ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
     private fun toolsPayload(): org.json.JSONArray {
         fun fn(name: String, desc: String, params: org.json.JSONObject) = org.json.JSONObject()
             .put("type", "function")

@@ -13,19 +13,26 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOTS = [PROJECT_ROOT, PROJECT_ROOT / "android-smoke"]
 
 
-def find_apk(path):
+def find_apk(path, target=None):
     if path:
         p = Path(path)
         if not p.exists():
             print(f"错误：APK 不存在 {p}")
             sys.exit(2)
         return p
+    abi = {"wsa": "x86_64", "vivo": "arm64-v8a"}.get((target or "").lower())
     for root in PROJECT_ROOTS:
         for d in DEFAULT_DIRS:
             p = root / d
             apks = sorted(p.glob("*.apk"))
-            if apks:
-                return apks[-1]
+            if not apks:
+                continue
+            # 分架构包优先：文件名带目标 ABI；没有再回落到通用包
+            if abi:
+                matched = [a for a in apks if abi in a.name]
+                if matched:
+                    return matched[-1]
+            return apks[-1]
     print("BLOCKED：未指定 APK 且未找到构建产物（尚未构建或尚无工程）")
     sys.exit(3)
 
@@ -38,7 +45,7 @@ def main():
     p.add_argument("--no-reinstall", action="store_true", help="不使用 -r 覆盖安装")
     args = p.parse_args()
 
-    apk = find_apk(args.apk)
+    apk = find_apk(args.apk, args.target)
     adb, serial = require_target(args.target, args.serial)
     cmd = ["adb", "-s", serial, "install"] + ([] if args.no_reinstall else ["-r"]) + [str(apk)]
 

@@ -48,6 +48,8 @@ object CoreBootstrap {
             )
             val device = DeviceIdentity.ensureRegistered(appCtx)
             ConversationManager(appCtx).currentId()
+            // P4.9 异步任务中心（后台慢任务 + 结果投递队列）
+            com.deskpet.eyes.core.tasks.AsyncTaskCenter.init(appCtx)
             registerTools(appCtx)
             EventBus.sourceDeviceId = device.id
             EventBus.persistSink = { e -> SqliteRepositories.get(appCtx).events.append(e) }

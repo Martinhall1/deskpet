@@ -1,4 +1,4 @@
-package com.deskpet.eyes.voice
+﻿package com.deskpet.eyes.voice
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -102,6 +102,28 @@ data class VoiceSettings(
     var maxTurnsPerSession: Int = 12,
     /** 单次会话最长秒数（0=不限） */
     var maxSessionSec: Int = 120,
+    // ---- Phase 4.7 ~ 4.10 ----
+    /** 人格成长与情绪连续性 */
+    var personaEnabled: Boolean = true,
+    /** 主动关怀总开关 */
+    var proactiveEnabled: Boolean = true,
+    /** 允许仅表情互动（不说话） */
+    var proactiveExpression: Boolean = true,
+    /** 允许主动语音 */
+    var proactiveVoice: Boolean = true,
+    /** 免打扰时段（HH:mm） */
+    var proactiveQuietStart: String = "22:30",
+    var proactiveQuietEnd: String = "08:00",
+    /** 主动语音最小间隔（分钟） */
+    var proactiveMinIntervalMin: Int = 45,
+    /** 每天主动语音上限 */
+    var proactiveDailyMax: Int = 6,
+    /** 慢任务（联网查询）异步执行：工具立即返回，结果稍后告知 */
+    var asyncSearchEnabled: Boolean = true,
+    /** 会话结束后用低成本文本模型异步整理记忆 */
+    var memoryConsolidateEnabled: Boolean = true,
+    /** 联网查询使用的文本模型（qwen-plus / qwen-flash / qwen-turbo） */
+    var searchModel: String = "qwen-flash",
 ) {
     fun isConfigured(): Boolean = cleanKey.isNotEmpty()
 
@@ -275,6 +297,17 @@ class VoiceStore(private val ctx: Context) {
         desktopRequireName = prefs.getBoolean("desktop_require_name", true),
         maxTurnsPerSession = prefs.getInt("max_turns_per_session", 12),
         maxSessionSec = prefs.getInt("max_session_sec", 120),
+        personaEnabled = prefs.getBoolean("persona_enabled", true),
+        proactiveEnabled = prefs.getBoolean("proactive_enabled", true),
+        proactiveExpression = prefs.getBoolean("proactive_expression", true),
+        proactiveVoice = prefs.getBoolean("proactive_voice", true),
+        proactiveQuietStart = prefs.getString("proactive_quiet_start", "22:30") ?: "22:30",
+        proactiveQuietEnd = prefs.getString("proactive_quiet_end", "08:00") ?: "08:00",
+        proactiveMinIntervalMin = prefs.getInt("proactive_min_interval", 45),
+        proactiveDailyMax = prefs.getInt("proactive_daily_max", 6),
+        asyncSearchEnabled = prefs.getBoolean("async_search", true),
+        memoryConsolidateEnabled = prefs.getBoolean("memory_consolidate", true),
+        searchModel = prefs.getString("search_model", "qwen-flash") ?: "qwen-flash",
     )
     }
 
@@ -315,6 +348,17 @@ class VoiceStore(private val ctx: Context) {
             .putBoolean("desktop_require_name", s.desktopRequireName)
             .putInt("max_turns_per_session", s.maxTurnsPerSession.coerceIn(0, 100))
             .putInt("max_session_sec", s.maxSessionSec.coerceIn(0, 1800))
+            .putBoolean("persona_enabled", s.personaEnabled)
+            .putBoolean("proactive_enabled", s.proactiveEnabled)
+            .putBoolean("proactive_expression", s.proactiveExpression)
+            .putBoolean("proactive_voice", s.proactiveVoice)
+            .putString("proactive_quiet_start", s.proactiveQuietStart.trim().ifBlank { "22:30" })
+            .putString("proactive_quiet_end", s.proactiveQuietEnd.trim().ifBlank { "08:00" })
+            .putInt("proactive_min_interval", s.proactiveMinIntervalMin.coerceIn(5, 720))
+            .putInt("proactive_daily_max", s.proactiveDailyMax.coerceIn(0, 48))
+            .putBoolean("async_search", s.asyncSearchEnabled)
+            .putBoolean("memory_consolidate", s.memoryConsolidateEnabled)
+            .putString("search_model", s.searchModel.trim().ifBlank { "qwen-flash" })
             .putBoolean("desktop_tuning_v2", true)
             .apply()
         SecureStore.put(ctx, s.apiKey.trim())

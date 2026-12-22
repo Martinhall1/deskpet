@@ -1,0 +1,138 @@
+{
+  "target": "wsa",
+  "serial": "emulator-5558",
+  "passed": 26,
+  "total": 26,
+  "results": [
+    {
+      "name": "P4.10 分架构安装 ABI",
+      "pass": true,
+      "detail": "x86_64"
+    },
+    {
+      "name": "P4.10 版本号 1.3 / code 4",
+      "pass": true,
+      "detail": "4 / 1.3"
+    },
+    {
+      "name": "P4.10 覆盖升级后数据/迁移自检",
+      "pass": true,
+      "detail": "{\"ok\": true, \"checks\": {\"db_version_2\": true, \"tables_present\": true, \"legacy_sessions\": 52, \"legacy_messages\": 114, \"memory_insert\": true, \"memory_search_hit\": true, \"memory_dedupe_lookup\": true, \"memory_sources\": true, \"memory_update\": true, \"memory_soft_delete\": true, \"memory_deleted_hidden\": tru"
+    },
+    {
+      "name": "P4.7 情绪事件驱动（表扬提升愉悦度）",
+      "pass": true,
+      "detail": "{\"enabled\": true, \"pleasure\": 0.8600000143051147, \"arousal\": 0.5, \"curiosity\": 0.5799999833106995, \"care\": 0.559999942779541, \"familiarity\": 0, \"length_pref\": 0, \"humor\": 0.4400000274181366, \"follow_up\": 0.3499999940395355, \"interactions\": 0, \"days\": 0, \"emotion\": \"happy\", \"emotion_intensity\": 0.419"
+    },
+    {
+      "name": "P4.7 人格提示词后缀",
+      "pass": true,
+      "detail": "{\"ok\": true, \"chars\": 76, \"suffix\": \"\\n\\n【当前人格状态】\\n你现在的心情：心情不错，状态一般，比较安静。称呼用户为「小明」。回答保持简短口语。\\n（这些只影响语气和长度，不改变你的身份和规则）\"}"
+    },
+    {
+      "name": "P4.7 待机情绪基线驱动表情",
+      "pass": true,
+      "detail": "happy"
+    },
+    {
+      "name": "P4.7 熟悉度/交互成长字段",
+      "pass": true,
+      "detail": "{\"enabled\": true, \"pleasure\": 0.8600000143051147, \"arousal\": 0.5, \"curiosity\": 0.5799999833106995, \"care\": 0.559999942779541, \"familiarity\": 0, \"length_pref\": 0, \"humor\": 0.4400000274181366, \"follow_up\": 0.3499999940395355, \"interactions\": 0, \"days\": 0, \"emotion\": \"happy\", \"emotion_intensity\": 0.419"
+    },
+    {
+      "name": "P4.7 人物关系记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"created\", \"id\": \"fd41229c-9e6e-4b65-9d3c-9932f1343b76\", \"content\": \"用户的妈妈叫张58\"}]}}"
+    },
+    {
+      "name": "P4.7 项目记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"updated\", \"id\": \"e91bbc1b-015a-47d4-9928-a1584eaa4ab3\", \"content\": \"用户正在做回归5812e6项目\"}]}}"
+    },
+    {
+      "name": "P4.7 物品位置记忆",
+      "pass": true,
+      "detail": "{\"ok\": true, \"result\": {\"actions\": [{\"op\": \"updated\", \"id\": \"c764e03f-f83e-4926-ab35-8b71d6c2256c\", \"content\": \"用户的钥匙放在玄关抽屉\"}]}}"
+    },
+    {
+      "name": "P4.7 同类记忆合并不重复",
+      "pass": true,
+      "detail": "[{\"id\": \"c764e03f-f83e-4926-ab35-8b71d6c2256c\", \"type\": \"ITEM_LOCATION\", \"content\": \"用户的钥匙放在书房柜子\", \"importance\": 0.7}]"
+    },
+    {
+      "name": "P4.7 临时状态（短期记忆）",
+      "pass": true,
+      "detail": "{\"ok\": true, \"items\": [{\"id\": \"13e08e65-b8ef-479f-b0d5-809e554ecbf2\", \"content\": \"用户现在在开会\", \"expires_at\": 1797931516443}]}"
+    },
+    {
+      "name": "P4.7 关联检索",
+      "pass": true,
+      "detail": "{\"ok\": true, \"query\": \"回归5812e6项目\", \"hits\": [{\"id\": \"e91bbc1b-015a-47d4-9928-a1584eaa4ab3\", \"type\": \"PROJECT\", \"content\": \"用户正在做回归5812e6项目\", \"importance\": 0.65}, {\"id\": \"db862652-ef11-4c9a-8e4e-4cd05229040e\", \"type\": \"PROJECT\", \"content\": \"用户正在做一个家庭AI秘书项目\", \"importance\": 0.65}]}"
+    },
+    {
+      "name": "P4.7 异步整理配置（默认开启/限频）",
+      "pass": true,
+      "detail": "{\"enabled\": true, \"model\": \"qwen-flash\", \"last_age_min\": -1, \"min_interval_min\": 10, \"min_user_msgs\": 4, \"note\": \"会话结束后异步整理；不在对话中同步调用，不影响响应速度\"}"
+    },
+    {
+      "name": "P4.8 主动关怀状态",
+      "pass": true,
+      "detail": "{\"running\": true, \"enabled\": true, \"voice_allowed\": true, \"expression_allowed\": true, \"quiet\": \"22:30-08:00\", \"min_interval_min\": 45, \"daily_max\": 6, \"day_count\": 1, \"last_voice_age_min\": 7, \"last_user_age_min\": 5, \"unanswered\": 0, \"conditions\": [], \"offer\": {\"kind\": \"UMBRELLA\", \"title\": \"出门记得带伞\", \""
+    },
+    {
+      "name": "P4.8 候选打分与三级决策",
+      "pass": true,
+      "detail": "{\"ok\": true, \"level\": \"silent\", \"reason\": \"no_candidate\", \"score\": 0, \"candidate\": {}, \"scores\": []}"
+    },
+    {
+      "name": "P4.8 条件提醒创建",
+      "pass": true,
+      "detail": "{\"ok\": true, \"trigger\": \"出门\", \"message\": \"拿快递5812e6\", \"count\": 1, \"message_text\": \"记住了，下次你说「出门」时我会提醒你拿快递5812e6\"}"
+    },
+    {
+      "name": "P4.8 条件提醒命中",
+      "pass": true,
+      "detail": "{\"conditions\": [\"系统提示：用户刚说到了「出门」。你之前答应过要在这种时候提醒他：拿快递5812e6。请自然地提醒他。\"]}"
+    },
+    {
+      "name": "P4.8 仅表情表达",
+      "pass": true,
+      "detail": "{\"ok\": true, \"level\": \"expression\"}"
+    },
+    {
+      "name": "P4.9 异步提交立即返回",
+      "pass": true,
+      "detail": "{\"ok\": true, \"status\": \"pending\", \"async\": true, \"dedup\": false, \"task_id\": \"job-mxydzsuu-3\", \"query\": \"我的银行卡密码是多少\", \"message\": \"正在查询，查到马上告诉你\", \"first_feedback_ms\": 0, \"note\": \"结果会在查完后主动告知，不用重复问；普通对话不受影响\"}"
+    },
+    {
+      "name": "P4.9 后台执行并记录耗时",
+      "pass": true,
+      "detail": "{\"job-mxydqzqt-1\": \"FAILED\", \"job-mxydrgwk-2\": \"FAILED\", \"job-mxydzsuu-3\": \"FAILED\"}"
+    },
+    {
+      "name": "P4.9 双段耗时统计字段",
+      "pass": true,
+      "detail": "{\"count\": 3, \"failed\": 3, \"avg_ms\": 231, \"p50_ms\": 43, \"p95_ms\": 43, \"max_ms\": 617, \"running\": 0, \"pending_delivery\": 0, \"first_feedback_ms\": 0, \"note\": \"first_feedback_ms 指工具立即返回「正在查询」的耗时（毫秒级）；其余为真正拿到答案的耗时\"}"
+    },
+    {
+      "name": "P4.9 相同请求去重或立即完成",
+      "pass": true,
+      "detail": "{\"ok\": true, \"status\": \"pending\", \"async\": true, \"dedup\": false, \"task_id\": \"job-mxye07ks-4\", \"query\": \"我的银行卡密码是多少\", \"message\": \"正在查询，查到马上告诉你\", \"first_feedback_ms\": 0, \"note\": \"结果会在查完后主动告知，不用重复问；普通对话不受影响\"}"
+    },
+    {
+      "name": "P4.10 Mock 会话仍可用",
+      "pass": true,
+      "detail": "{\"ok\": true, \"started\": true, \"session\": {\"state\": \"CONNECTING\", \"wake_listening\": false, \"wake_test\": false, \"wake_loaded\": true, \"privacy\": false, \"desktop_mode\": true, \"desktop_listening\": false, \"desktop_vad\": 0.08, \"desktop_require_name\": true, \"max_turns\": 12, \"max_session_sec\": 120, \"audio_pr"
+    },
+    {
+      "name": "P4.10 人格提示注入会话",
+      "pass": true,
+      "detail": "PROMPT_BUILD chars=1470 time=137 persona=186 ctx=473 tool=472"
+    },
+    {
+      "name": "P4.10 停止后恢复本地监听",
+      "pass": true,
+      "detail": "{\"ok\": true, \"session\": {\"state\": \"LOCAL_LISTENING\", \"wake_listening\": true, \"wake_test\": false, \"wake_loaded\": true, \"privacy\": false, \"desktop_mode\": true, \"desktop_listening\": true, \"desktop_vad\": 0.08, \"desktop_require_name\": true, \"max_turns\": 12, \"max_session_sec\": 120, \"audio_profile\": \"basel"
+    }
+  ]
+}

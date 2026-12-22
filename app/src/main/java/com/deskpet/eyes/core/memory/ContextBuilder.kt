@@ -33,12 +33,27 @@ class ContextBuilder(ctx: Context) {
             sb.append('\n')
         }
 
+        // P4.7 短期/临时状态：只在未过期时注入，过期自动失效（不写入长期事实）
+        val temp = try {
+            repos.memories.listActive(limit = 30).filter {
+                it.type == com.deskpet.eyes.core.domain.MemoryType.TEMPORARY
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (temp.isNotEmpty()) {
+            sb.append("用户当前状态（短期，可能已过时）：")
+            sb.append(temp.take(3).joinToString("；") { it.content.removePrefix("用户") })
+            sb.append('\n')
+        }
+
         // 相关长期记忆：优先按当前对话最近用户话语检索，没有则取高重要度记忆
         val recent = repos.messages.recent(12, conversationId)
             .filter { it.sessionId != currentSessionId && it.role == "user" && !isDebugText(it.text) }
         val picked = LinkedHashMap<String, Memory>()
+        val relatedEngine = MemoryManager(appCtx)
         for (m in recent.takeLast(4)) {
-            for (hit in repos.memories.search(m.text, limit = 4)) picked.putIfAbsent(hit.id, hit)
+            for (hit in relatedEngine.relatedMemories(m.text, limit = 4)) picked.putIfAbsent(hit.id, hit)
         }
         if (picked.size < 4) {
             for (m in repos.memories.listActive(limit = 5)) picked.putIfAbsent(m.id, m)
@@ -48,6 +63,17 @@ class ContextBuilder(ctx: Context) {
             sb.append("长期记忆（用户曾明确告诉过你的事实）：\n")
             for (m in mems) sb.append("- ").append(m.content.take(80)).append('\n')
             repos.memories.touchUsed(mems.map { it.id })
+        }
+
+        // 进行中的事：项目/计划类记忆，便于自然延续话题
+        val ongoing = mems.filter {
+            it.type == com.deskpet.eyes.core.domain.MemoryType.PROJECT ||
+                it.type == com.deskpet.eyes.core.domain.MemoryType.GOAL
+        }.take(3)
+        if (ongoing.isNotEmpty()) {
+            sb.append("还在进行的事：")
+            sb.append(ongoing.joinToString("；") { it.content.take(40) })
+            sb.append('\n')
         }
 
         val summary = repos.conversations.latestSummary(conversationId)

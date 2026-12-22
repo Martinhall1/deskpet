@@ -25,4 +25,12 @@ object EngineHolder {
 
     @Volatile
     var alarm: com.deskpet.eyes.server.AlarmController? = null
+
+    /** P4.7 人格成长与情绪连续性 */
+    @Volatile
+    var persona: com.deskpet.eyes.core.persona.PersonaEngine? = null
+
+    /** P4.8 主动关怀与交流 */
+    @Volatile
+    var proactive: com.deskpet.eyes.core.proactive.ProactiveManager? = null
 }

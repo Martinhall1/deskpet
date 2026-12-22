@@ -24,7 +24,9 @@ class DebugReceiver : BroadcastReceiver() {
         val cmd = intent.getStringExtra("cmd")?.trim()
         if (cmd.isNullOrBlank()) return
         // 可能联网/耗时的调试命令放到后台线程执行，避免主线程 NetworkOnMainThreadException
-        val slow = cmd.startsWith("tool ") || cmd == "loc get" || cmd == "loc refresh" || cmd.startsWith("info search") || cmd == "perf"
+        val slow = cmd.startsWith("tool ") || cmd == "loc get" || cmd == "loc refresh" ||
+            cmd.startsWith("info search") || cmd == "perf" || cmd == "mem consolidate" ||
+            cmd.startsWith("async search") || cmd == "proactive eval"
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -135,6 +137,11 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             cmd.startsWith("audio duplex") -> duplexResult(context, cmd)
+
+            // P4.7 ~ P4.10
+            cmd.startsWith("persona") -> personaResult(context, cmd)
+            cmd.startsWith("proactive") -> proactiveResult(context, cmd)
+            cmd.startsWith("async") -> asyncResult(context, cmd)
 
             cmd.startsWith("server") -> serverResult(context, cmd)
 
@@ -570,6 +577,82 @@ class DebugReceiver : BroadcastReceiver() {
         }
     }
 
+    // ---------------- P4.7 ~ P4.10 调试入口 ----------------
+
+    private fun personaResult(context: Context, cmd: String): String {
+        val pe = com.deskpet.eyes.core.persona.PersonaEngine(context)
+        return when {
+            cmd == "persona reset" -> {
+                pe.reset()
+                pe.json()
+            }
+            cmd == "persona prompt" -> org.json.JSONObject()
+                .put("ok", true).put("chars", pe.promptSuffix().length).put("suffix", pe.promptSuffix()).toString()
+            cmd.startsWith("persona event ") -> {
+                val name = cmd.removePrefix("persona event ").trim().uppercase()
+                val e = runCatching { com.deskpet.eyes.core.persona.PersonaEvent.valueOf(name) }.getOrNull()
+                if (e != null) pe.onEvent(e, "调试")
+                pe.json()
+            }
+            cmd == "persona tick" -> {
+                pe.tick(EngineHolder.engine, true)
+                pe.json()
+            }
+            cmd == "persona off" -> {
+                pe.setEnabled(false)
+                pe.json()
+            }
+            cmd == "persona on" -> {
+                pe.setEnabled(true)
+                pe.json()
+            }
+            else -> pe.json()
+        }
+    }
+
+    private fun proactiveResult(context: Context, cmd: String): String {
+        val pr = EngineHolder.proactive ?: return """{"ok":false,"error":"proactive_not_ready","hint":"需要眼睛主界面在前台"}"""
+        return when {
+            cmd == "proactive eval" -> pr.evaluate("debug", force = true).toString()
+            cmd.startsWith("proactive say ") -> pr.debugSay(cmd.removePrefix("proactive say ").trim()).toString()
+            cmd.startsWith("proactive test ") -> {
+                val rest = cmd.removePrefix("proactive test ").trim()
+                val parts = rest.split(" ", limit = 2)
+                pr.debugForce(parts.getOrElse(0) { "silent" }, parts.getOrElse(1) { "" }).toString()
+            }
+            cmd.startsWith("proactive condition ") -> {
+                val body = cmd.removePrefix("proactive condition ").trim()
+                val trigger = body.substringBefore("|").trim()
+                val message = body.substringAfter("|", "").trim()
+                pr.addCondition(trigger, message).toString()
+            }
+            cmd.startsWith("proactive utter ") -> pr.debugHandleUtterance(cmd.removePrefix("proactive utter ").trim())
+            cmd == "proactive stop" -> {
+                pr.stopSpeech()
+                """{"ok":true,"stopped":true}"""
+            }
+            else -> pr.stateJson()
+        }
+    }
+
+    private fun asyncResult(context: Context, cmd: String): String {
+        com.deskpet.eyes.core.tasks.AsyncTaskCenter.init(context)
+        val rest = cmd.removePrefix("async").trim()
+        return when {
+            rest.isEmpty() || rest == "list" -> com.deskpet.eyes.core.tasks.AsyncTaskCenter.listJson()
+            rest == "stats" -> com.deskpet.eyes.core.tasks.AsyncTaskCenter.statsJson()
+            rest.startsWith("search ") -> com.deskpet.eyes.core.tasks.AsyncTaskCenter
+                .submitSearch(context, rest.removePrefix("search ").trim(), "", false).toString()
+            rest.startsWith("cancel ") -> """{"ok":${com.deskpet.eyes.core.tasks.AsyncTaskCenter.cancel(rest.removePrefix("cancel ").trim())}}"""
+            rest == "clear" -> {
+                com.deskpet.eyes.core.tasks.AsyncTaskCenter.clearQueue()
+                """{"ok":true}"""
+            }
+            rest == "drain" -> """{"ok":true,"delivered":${EngineHolder.voice?.drainAsyncResults() ?: 0}}"""
+            else -> """{"ok":false,"error":"unknown_async_cmd"}"""
+        }
+    }
+
     private fun infoResult(context: Context, cmd: String): String {
         val ip = com.deskpet.eyes.core.assistant.InformationProvider(context)
         val rest = cmd.removePrefix("info").trim()
@@ -623,6 +706,36 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("mem extract ") -> {
                 val text = cmd.removePrefix("mem extract ").trim()
                 """{"ok":true,"result":${mm.processUserMessage(text)}}"""
+            }
+
+            // P4.7 记忆整理（低成本模型，用户主动触发；调试命令仅 Debug 版可用）
+            cmd == "mem consolidate" -> {
+                val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
+                com.deskpet.eyes.core.memory.MemoryConsolidator(context)
+                    .consolidate(conv, sessionId = -1L, force = true).toString()
+            }
+
+            cmd == "mem consolidate stats" ->
+                com.deskpet.eyes.core.memory.MemoryConsolidator(context).statsJson()
+
+            cmd.startsWith("mem related ") -> {
+                val q = cmd.removePrefix("mem related ").trim()
+                val arr = org.json.JSONArray()
+                for (m in mm.relatedMemories(q, limit = 10)) {
+                    arr.put(
+                        org.json.JSONObject().put("id", m.id).put("type", m.type.name)
+                            .put("content", m.content).put("importance", m.importance),
+                    )
+                }
+                """{"ok":true,"query":${org.json.JSONObject.quote(q)},"hits":$arr}"""
+            }
+
+            cmd == "mem short" -> {
+                val arr = org.json.JSONArray()
+                for (m in mm.currentTemporary()) {
+                    arr.put(org.json.JSONObject().put("id", m.id).put("content", m.content).put("expires_at", m.expiresAt ?: 0L))
+                }
+                """{"ok":true,"items":$arr}"""
             }
 
             // 删除单个画像键（调试/测试数据清理用）

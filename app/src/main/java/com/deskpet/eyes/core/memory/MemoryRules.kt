@@ -23,6 +23,8 @@ data class ExtractedFact(
     val profileValue: String? = null,
     /** 用户明确纠正偏好（"其实我现在更喜欢…"）时替换旧偏好。 */
     val replaceOldPreference: Boolean = false,
+    /** P4.7 有效期（毫秒，0 表示长期）：临时状态不写入长期事实。 */
+    val ttlMs: Long = 0L,
 )
 
 data class ExtractionResult(
@@ -50,6 +52,19 @@ object MemoryRules {
     private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
     private val CORRECTION = Regex("(刚才|刚刚|我)说错了|记错了|说错了")
     private val CORRECTION_CUE = Regex("(其实|现在|目前|如今|更喜欢|改成|换成|改为|不喜欢了|变了)")
+
+    // ---- P4.7 新类型：人物关系 / 物品位置 / 经历 / 项目进展 / 临时状态 / 习惯 / 计划 ----
+    private val KIN = "妈妈|妈|爸爸|爸|老婆|老公|妻子|丈夫|女朋友|男友|男朋友|女友|儿子|女儿|弟弟|妹妹|哥哥|姐姐|爷爷|奶奶|姥姥|姥爷|同事|老板|领导|室友|闺蜜"
+    private val RELATION_NAME = Regex("我(?:的)?($KIN)(?:叫|名叫|是|名字叫)\\s*([\\u4e00-\\u9fa5A-Za-z0-9·]{1,10})")
+    private val PET_NAME = Regex("我(?:养的|家的)?(猫|狗|仓鼠|兔子|鹦鹉)(?:叫|名叫|是)\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,8})")
+    private val ITEM = "钥匙|钱包|充电器|充电线|快递|身份证|眼镜|耳机|药|雨伞|伞|护照|遥控器|电池|工具|发票|门禁卡|银行卡|硬盘|U盘"
+    private val LOC_VERB = Regex("(?:我的)?($ITEM)(?:放|搁|收|藏)(?:在|到)?\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,12})")
+    private val LOC_IN = Regex("(?:我的)?($ITEM)(?:放|搁|收)?在\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,12})")
+    private val PROGRESS = Regex("(?:我的)?(项目|工作|作业|论文|方案|系统|代码|需求|设计|产品)(?:已经|刚|终于|差不多)?(完成了|做完了|搞定了|上线了|卡住了|遇到问题|延期了|有进展)")
+    private val EVENT = Regex("^我(?:昨天|今天|前天|上周|周末|刚刚|刚才|晚上|早上|下午)?(?:去|参加了|见了|吃了|看了|买了|玩了|开了)(.{2,40})")
+    private val TEMP = Regex("^(?:我)?(在开会|在忙|在开车|在吃饭|在路上|在加班|在外面|在睡觉|在上班|在通勤|在赶路|正在开会|正在忙)")
+    private val HABIT = Regex("^我(?:每天|每天都会|一般|通常|习惯)(.{2,30})")
+    private val GOAL = Regex("^我(?:打算|计划|想要|准备)(.{2,40})")
 
     private val COFFEE = listOf("咖啡", "拿铁", "美式", "卡布奇诺", "摩卡", "浓缩", "澳白", "馥芮白", "生椰", "瑞幸", "星巴克", "雀巢")
     private val TEA = listOf("茶", "奶茶", "龙井", "普洱", "铁观音", "红茶", "绿茶", "乌龙")
@@ -127,6 +142,86 @@ object MemoryRules {
             DOING.find(text)?.let { m ->
                 val x = clean(m.groupValues[1])
                 if (x.length in 2..50) facts.add(ExtractedFact(MemoryType.PROJECT, "用户正在做$x", keywordsOf(x), 0.65f))
+            }
+            // P4.7 物品位置（最高优先，避免被其它规则误分类）
+            if (facts.isEmpty()) {
+                (LOC_VERB.find(text) ?: LOC_IN.find(text))?.let { m ->
+                    val item = m.groupValues[1]
+                    val place = clean(m.groupValues[2]).take(12)
+                    if (place.length in 1..12 && !looksQuestion(text)) {
+                        facts.add(
+                            ExtractedFact(
+                                MemoryType.ITEM_LOCATION, "用户的${item}放在$place",
+                                keywords = "$item,$place,位置", importance = 0.7f,
+                            )
+                        )
+                    }
+                }
+            }
+            // 人物关系
+            if (facts.isEmpty()) {
+                (RELATION_NAME.find(text) ?: PET_NAME.find(text))?.let { m ->
+                    val who = m.groupValues[1]
+                    val name = clean(m.groupValues[2])
+                    if (name.length in 1..10 && !looksQuestion(text)) {
+                        facts.add(
+                            ExtractedFact(
+                                MemoryType.RELATIONSHIP, "用户的${who}叫$name",
+                                keywords = "$who,$name,关系", importance = 0.85f,
+                                profileKey = if (who in listOf("妈妈", "妈", "爸爸", "爸")) "家人" else null,
+                                profileValue = if (who in listOf("妈妈", "妈", "爸爸", "爸")) "$who=$name" else null,
+                            )
+                        )
+                    }
+                }
+            }
+            // 项目进展
+            if (facts.isEmpty()) {
+                PROGRESS.find(text)?.let { m ->
+                    val what = m.groupValues[1]
+                    val state = m.groupValues[2]
+                    if (!looksQuestion(text)) {
+                        facts.add(
+                            ExtractedFact(
+                                MemoryType.PROJECT, "用户的$what$state",
+                                keywords = "$what,$state,进展", importance = 0.72f,
+                            )
+                        )
+                    }
+                }
+            }
+            // 临时状态（带过期时间，不作为长期事实）
+            if (facts.isEmpty()) {
+                TEMP.find(text)?.let { m ->
+                    val state = m.groupValues[1].removePrefix("正在")
+                    facts.add(
+                        ExtractedFact(
+                            MemoryType.TEMPORARY, "用户现在$state",
+                            keywords = "$state,状态", importance = 0.4f, ttlMs = 2 * 3_600_000L,
+                        )
+                    )
+                }
+            }
+            // 习惯 / 计划 / 经历
+            if (facts.isEmpty()) {
+                HABIT.find(text)?.let { m ->
+                    val x = clean(m.groupValues[1])
+                    if (x.length in 2..40 && !looksQuestion(text)) {
+                        facts.add(ExtractedFact(MemoryType.HABIT, "用户习惯$x", keywordsOf(x), 0.6f))
+                    }
+                }
+                GOAL.find(text)?.let { m ->
+                    val x = clean(m.groupValues[1])
+                    if (x.length in 2..40 && !looksQuestion(text)) {
+                        facts.add(ExtractedFact(MemoryType.GOAL, "用户计划$x", keywordsOf(x), 0.62f))
+                    }
+                }
+                EVENT.find(text)?.let { m ->
+                    val x = clean(m.groupValues[1])
+                    if (x.length in 2..40 && !looksQuestion(text)) {
+                        facts.add(ExtractedFact(MemoryType.EVENT, "用户${text.removePrefix("我").take(40)}", keywordsOf(x), 0.55f))
+                    }
+                }
             }
         }
         return ExtractionResult(facts = facts)
@@ -313,6 +408,42 @@ class MemoryManager(private val ctx: Context) {
             .put("message", msg)
     }
 
+    /** P4.7 供异步整理（低成本文本模型）写入已抽取事实：走同一套去重/防复活/墓碑规则。 */
+    fun saveExtracted(f: ExtractedFact, sourceRef: String = ""): JSONObject {
+        if (!isMemoryAllowed()) return JSONObject().put("op", "skipped")
+        return saveFact(f, sourceRef, allowRevive = false)
+    }
+
+    /** P4.7 关联检索：直接命中 + 共享关键词的一跳关联（不引入向量库）。 */
+    fun relatedMemories(query: String, limit: Int = 8): List<Memory> {
+        val q = query.trim()
+        if (q.isEmpty()) return repos.memories.listActive(limit = limit)
+        val base = try {
+            repos.memories.search(q, limit = limit)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val ids = base.map { it.id }.toHashSet()
+        val terms = LinkedHashSet<String>()
+        for (m in base) m.keywords.split(",").map { it.trim() }.filter { it.length >= 2 }.forEach { terms.add(it) }
+        if (terms.isEmpty()) return base
+        val extra = try {
+            repos.memories.listActive(limit = 120).filter { m ->
+                m.id !in ids && m.keywords.split(",").any { it.trim().length >= 2 && it.trim() in terms }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return (base + extra).distinctBy { it.id }.sortedByDescending { it.importance }.take(limit)
+    }
+
+    /** 当前临时状态（未过期的 TEMPORARY 记忆），用于注入会话上下文。 */
+    fun currentTemporary(): List<Memory> = try {
+        repos.memories.listActive(limit = 50).filter { it.type == MemoryType.TEMPORARY }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     private fun saveFact(f: ExtractedFact, sourceRef: String, allowRevive: Boolean = false): JSONObject {
         // 偏好纠正：同一领域的新偏好替换旧偏好（软删除 + 墓碑，避免历史/摘要把旧偏好带回来）
         if (f.type == MemoryType.PREFERENCE) {
@@ -341,6 +472,28 @@ class MemoryManager(private val ctx: Context) {
                 }
             }
         }
+        // P4.7 同类型近似事实合并：避免同一件事（物品位置/项目进展/当前状态）重复堆叠
+        val similar = findSimilarActive(f)
+        if (similar != null) {
+            val now2 = System.currentTimeMillis()
+            val kw = LinkedHashSet<String>()
+            kw.addAll(f.keywords.split(",").filter { it.isNotBlank() })
+            kw.addAll(similar.keywords.split(",").filter { it.isNotBlank() })
+            val merged = similar.copy(
+                content = f.content,
+                keywords = kw.take(12).joinToString(","),
+                importance = maxOf(similar.importance, f.importance),
+                expiresAt = if (f.ttlMs > 0) now2 + f.ttlMs else similar.expiresAt,
+                updatedAt = now2,
+                version = similar.version + 1,
+            )
+            if (repos.memories.update(merged)) {
+                if (sourceRef.isNotEmpty()) repos.memories.addSource(similar.id, "message", sourceRef, f.content)
+                EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", similar.id).put("reason", "merged"))
+                Log.i(TAG, "MEMORY_MERGED id=${similar.id} ${similar.content.take(20)} -> ${f.content.take(20)}")
+                return JSONObject().put("op", "updated").put("id", similar.id).put("content", f.content)
+            }
+        }
         val existing = repos.memories.findByContent(f.content)
         if (existing != null) {
             // ARCHIVED / DELETED 都视为不可见旧记录：自动提取不允许复活，显式保存可恢复
@@ -354,6 +507,7 @@ class MemoryManager(private val ctx: Context) {
                 val revived = existing.copy(
                     status = MemoryStatus.ACTIVE, deletedAt = null, keywords = f.keywords,
                     type = f.type, importance = f.importance, confirmed = true,
+                    expiresAt = if (f.ttlMs > 0) System.currentTimeMillis() + f.ttlMs else null,
                     updatedAt = now, version = existing.version + 1,
                 )
                 if (!repos.memories.update(revived)) return JSONObject().put("op", "insert_failed").put("content", f.content)
@@ -380,6 +534,7 @@ class MemoryManager(private val ctx: Context) {
             confirmed = true,
             createdAt = now,
             updatedAt = now,
+            expiresAt = if (f.ttlMs > 0) now + f.ttlMs else null,
             visibility = MemoryScope.LOCAL_ONLY,
         )
         val ok = repos.memories.insert(m)
@@ -484,6 +639,35 @@ class MemoryManager(private val ctx: Context) {
         }
         return ok
     }
+
+    /** 找同类型且语义相近的活跃记忆（物品位置按物品、临时状态只保留一条）。 */
+    private fun findSimilarActive(f: ExtractedFact): Memory? {
+        if (f.type == MemoryType.PREFERENCE) return null
+        val actives = try {
+            repos.memories.listActive(limit = 200)
+        } catch (_: Exception) {
+            return null
+        }
+        if (f.type == MemoryType.TEMPORARY) {
+            return actives.firstOrNull { it.type == MemoryType.TEMPORARY && it.content != f.content }
+        }
+        val tokens = f.keywords.split(",").map { it.trim() }.filter { it.length >= 2 }.toSet()
+        if (tokens.isEmpty()) return null
+        return actives.firstOrNull { m ->
+            if (m.type != f.type || m.content == f.content) {
+                false
+            } else if (f.type == MemoryType.ITEM_LOCATION) {
+                val item = itemOf(f.content)
+                item != null && m.content.contains(item)
+            } else {
+                val mt = m.keywords.split(",").map { it.trim() }.filter { it.length >= 2 }.toSet()
+                mt.intersect(tokens).size >= 3
+            }
+        }
+    }
+
+    private fun itemOf(content: String): String? =
+        Regex("用户的(.{1,8}?)放在").find(content)?.groupValues?.get(1)
 
     // ---------------- 墓碑（遗忘后过滤历史/摘要） ----------------
 

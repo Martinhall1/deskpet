@@ -56,6 +56,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "search_memory", "recall", "memory.search" -> searchMemory(args)
                 "update_memory" -> updateMemory(args)
                 "forget_memory", "memory.forget" -> forgetMemory(args)
+                "create_conditional_reminder" -> createConditionalReminder(args)
                 "device.list" -> deviceList()
                 else -> error("unknown_tool")
             }
@@ -136,7 +137,26 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
     private fun searchInformation(a: JSONObject): JSONObject {
         val q = a.optString("query").trim()
         if (q.isEmpty()) return error("missing_query")
-        return information.search(q, a.optString("freshness", ""), a.optBoolean("refresh", false))
+        val fresh = a.optString("freshness", "")
+        val refresh = a.optBoolean("refresh", false)
+        // 同步缓存命中：直接给答案，不排队不收费
+        if (!refresh) information.peekCache(q, fresh)?.let { return it }
+        val settings = com.deskpet.eyes.voice.VoiceStore(appCtx).load()
+        if (settings.asyncSearchEnabled) {
+            // P4.9 慢任务后台执行：工具毫秒级返回「正在查询」，结果稍后主动告知
+            return com.deskpet.eyes.core.tasks.AsyncTaskCenter.submitSearch(appCtx, q, fresh, refresh)
+        }
+        return information.search(q, fresh, refresh)
+    }
+
+    private fun createConditionalReminder(a: JSONObject): JSONObject {
+        val trigger = a.optString("trigger").trim()
+        val msg = a.optString("message").trim()
+        if (trigger.isEmpty() || msg.isEmpty()) return error("missing_trigger_or_message")
+        val p = com.deskpet.eyes.EngineHolder.proactive
+            ?: return JSONObject().put("ok", false).put("error", "proactive_unavailable")
+                .put("message", "条件提醒暂不可用")
+        return p.addCondition(trigger, msg)
     }
 
     // ---------------- 任务 / 闹钟 ----------------
@@ -186,7 +206,8 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         if (q.isEmpty()) {
             hits.addAll(repos.memories.listActive(limit = limit))
         } else {
-            hits.addAll(repos.memories.search(q, limit = limit))
+            // 直接命中 + 共享关键词的一跳关联（不引入向量库）
+            hits.addAll(memory.relatedMemories(q, limit))
             // 语义补充：问"喜欢/偏好什么"时，把同领域（或全部）偏好记忆一并纳入，避免关键词未命中
             val wantsPref = listOf("喜欢", "偏好", "口味", "爱好", "兴趣", "爱喝", "爱吃", "习惯").any { q.contains(it) }
             if (wantsPref) {

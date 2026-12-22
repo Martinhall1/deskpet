@@ -68,7 +68,7 @@ object ToolRegistry {
         .put(
             fn(
                 "search_information",
-                "联网查询公开信息（科技新闻、黄金价格、汇率、油价、股票、节假日、限行、政策、产品资讯等）。不要把个人隐私、记忆或私人聊天内容放进 query。",
+                "联网查询公开信息（科技新闻、黄金价格、汇率、油价、股票、节假日、限行、政策、产品资讯等）。通常立即返回“正在查询”，结果稍后自动告知用户，不要重复调用；不要把个人隐私、记忆或私人聊天内容放进 query。",
                 JSONObject()
                     .put("query", p("string", "公开信息检索问题"))
                     .put("freshness", enum("string", listOf("day", "week", "month", "year", "any"), "时效"))
@@ -178,6 +178,16 @@ object ToolRegistry {
                 JSONObject()
                     .put("id", p("string", "记忆 ID"))
                     .put("query", p("string", "要遗忘的内容关键词")),
+            )
+        )
+        .put(
+            fn(
+                "create_conditional_reminder",
+                "创建「条件提醒」：用户说“下次我说出门时提醒我拿快递”这类条件触发。只有 trigger 是用户以后会说的词，message 是要提醒的内容。",
+                JSONObject()
+                    .put("trigger", p("string", "触发词，如 出门、上班、回家、睡觉、开会"))
+                    .put("message", p("string", "触发时要提醒的事情，如 拿快递")),
+                listOf("trigger", "message"),
             )
         )
 }

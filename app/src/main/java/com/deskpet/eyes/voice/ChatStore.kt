@@ -67,8 +67,36 @@ class ChatStore(ctx: Context) {
         }
     }
 
-    fun endSession(
-        sessionId: Long,
+    /**
+     * P4.8 主动交流（问候/提醒/异步结果播报）也写入聊天记录，
+     * 以 session_id=0 标记（不属于某一次云端会话），这样会正常进入上下文与记忆整理。
+     */
+    fun addProactiveMessage(text: String): String {
+        if (text.isBlank()) return ""
+        return try {
+            val convId = ConversationManager(appCtx).currentId()
+            val now = System.currentTimeMillis()
+            val uuid = Ids.newId()
+            db.insert("messages", null, ContentValues().apply {
+                put("session_id", 0)
+                put("ts", now)
+                put("role", "assistant")
+                put("text", text.trim())
+                put("uuid", uuid)
+                put("conversation_id", convId)
+                put("updated_at", now)
+                put("version", 1)
+                put("schema_version", 2)
+            })
+            Log.i(TAG, "DB_MSG_PROACTIVE len=${text.length}")
+            uuid
+        } catch (e: Exception) {
+            Log.e(TAG, "DB_MSG_PROACTIVE_FAIL ${e.javaClass.simpleName}")
+            ""
+        }
+    }
+
+    fun endSession(        sessionId: Long,
         connectMs: Long,
         turns: Int,
         uplinkMs: Long,

@@ -1,0 +1,264 @@
+{
+  "out": [
+    {
+      "cmd": "selftest",
+      "result": {
+        "ok": true,
+        "checks": {
+          "db_version_2": true,
+          "tables_present": true,
+          "legacy_sessions": 88,
+          "legacy_messages": 568,
+          "memory_insert": true,
+          "memory_search_hit": true,
+          "memory_dedupe_lookup": true,
+          "memory_sources": true,
+          "memory_update": true,
+          "memory_soft_delete": true,
+          "memory_deleted_hidden": true,
+          "memory_tombstone_kept": true,
+          "profile_put": true,
+          "profile_remove": true,
+          "event_dedupe": true,
+          "sync_idempotent": true,
+          "sync_version_advance": true,
+          "sync_stale_conflict": true,
+          "sync_tombstone_blocks_resurrect": true,
+          "sync_pull_cursor": true
+        }
+      }
+    },
+    {
+      "cmd": "persona reset",
+      "result": {
+        "enabled": true,
+        "pleasure": 0.6200000047683716,
+        "arousal": 0.5,
+        "curiosity": 0.5799999833106995,
+        "care": 0.5,
+        "familiarity": 0,
+        "length_pref": 0,
+        "humor": 0.4000000059604645,
+        "follow_up": 0.3499999940395355,
+        "interactions": 0,
+        "days": 0,
+        "emotion": "neutral",
+        "emotion_intensity": 0.30000001192092896,
+        "pet_name": "",
+        "prompt_suffix_chars": 66
+      }
+    },
+    {
+      "cmd": "persona event PRAISE",
+      "result": {
+        "enabled": true,
+        "pleasure": 0.7400000095367432,
+        "arousal": 0.5,
+        "curiosity": 0.5799999833106995,
+        "care": 0.5299999713897705,
+        "familiarity": 0,
+        "length_pref": 0,
+        "humor": 0.42000001668930054,
+        "follow_up": 0.3499999940395355,
+        "interactions": 0,
+        "days": 0,
+        "emotion": "happy",
+        "emotion_intensity": 0.41999998688697815,
+        "pet_name": "",
+        "prompt_suffix_chars": 66
+      }
+    },
+    {
+      "cmd": "persona",
+      "result": {
+        "enabled": true,
+        "pleasure": 0.7400000095367432,
+        "arousal": 0.5,
+        "curiosity": 0.5799999833106995,
+        "care": 0.5299999713897705,
+        "familiarity": 0,
+        "length_pref": 0,
+        "humor": 0.42000001668930054,
+        "follow_up": 0.3499999940395355,
+        "interactions": 0,
+        "days": 0,
+        "emotion": "happy",
+        "emotion_intensity": 0.41999998688697815,
+        "pet_name": "",
+        "prompt_suffix_chars": 66
+      }
+    },
+    {
+      "cmd": "persona prompt",
+      "result": {
+        "ok": true,
+        "chars": 66,
+        "suffix": "\n\n【当前人格状态】\n你现在的心情：心情不错，状态一般，比较安静。回答保持简短口语。\n（这些只影响语气和长度，不改变你的身份和规则）"
+      }
+    },
+    {
+      "cmd": "mem extract 我妈妈叫王芳",
+      "result": {
+        "ok": true,
+        "result": {
+          "actions": [
+            {
+              "op": "duplicate",
+              "id": "eb579dea-44c5-4fed-ac0e-3cbd176bab93",
+              "content": "用户的妈妈叫王芳"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "mem extract 我的钥匙放在书房抽屉",
+      "result": {
+        "ok": true,
+        "result": {
+          "actions": [
+            {
+              "op": "duplicate",
+              "id": "cc246659-dd13-4ac2-ac78-692d801a318e",
+              "content": "用户的钥匙放在书房抽屉"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "cmd": "mem short",
+      "result": {
+        "ok": true,
+        "items": [
+          {
+            "id": "6cc2b5ad-b7cd-4c97-beaf-89d207f1c622",
+            "content": "用户现在在开会",
+            "expires_at": 1797933776112
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem related 钥匙",
+      "result": {
+        "ok": true,
+        "query": "钥匙",
+        "hits": [
+          {
+            "id": "cc246659-dd13-4ac2-ac78-692d801a318e",
+            "type": "ITEM_LOCATION",
+            "content": "用户的钥匙放在书房抽屉",
+            "importance": 0.7
+          }
+        ]
+      }
+    },
+    {
+      "cmd": "mem consolidate stats",
+      "result": {
+        "ok": false,
+        "error": "timeout_no_result"
+      }
+    },
+    {
+      "cmd": "proactive state",
+      "result": {
+        "running": true,
+        "enabled": true,
+        "voice_allowed": true,
+        "expression_allowed": true,
+        "quiet": "22:30-08:00",
+        "min_interval_min": 45,
+        "daily_max": 6,
+        "day_count": 1,
+        "last_voice_age_min": 14,
+        "last_user_age_min": 10,
+        "unanswered": 0,
+        "conditions": [],
+        "offer": {
+          "kind": "UMBRELLA",
+          "title": "出门记得带伞",
+          "minutes": 60,
+          "text": "今天上海市可能有雨，出门记得带伞。要不要我一小时后提醒你带伞？",
+          "created_at": 1797926520180
+        },
+        "speaking": false,
+        "tts_ready": true,
+        "pending_async": 0
+      }
+    },
+    {
+      "cmd": "proactive condition 出门|拿快递",
+      "result": {
+        "ok": false,
+        "error": "timeout_no_result"
+      }
+    },
+    {
+      "cmd": "proactive utter 我出门了",
+      "result": {
+        "ok": false,
+        "error": "timeout_no_result"
+      }
+    },
+    {
+      "cmd": "async search 我的银行卡密码是多少",
+      "result": {
+        "ok": false,
+        "error": "timeout_no_result"
+      }
+    },
+    {
+      "cmd": "proactive test voice 测试主动关怀语音",
+      "result": {
+        "ok": false,
+        "error": "timeout_no_result"
+      }
+    },
+    {
+      "cmd": "voice mock",
+      "result": {
+        "ok": false,
+        "error": "timeout_no_result"
+      }
+    },
+    {
+      "cmd": "voice stop",
+      "result": {
+        "ok": true,
+        "session": {
+          "state": "LOCAL_LISTENING",
+          "wake_listening": true,
+          "wake_test": false,
+          "wake_loaded": true,
+          "privacy": false,
+          "desktop_mode": true,
+          "desktop_listening": true,
+          "desktop_vad": 0.08,
+          "desktop_require_name": true,
+          "max_turns": 12,
+          "max_session_sec": 120,
+          "audio_profile": "baseline",
+          "aec": false,
+          "ns": false,
+          "half_duplex": true,
+          "gain": 1.0,
+          "playing": false,
+          "uplink_ms": 0,
+          "downlink_ms": 0,
+          "turns": 0,
+          "follow_up_sec": 30,
+          "reconnect_attempt": 0,
+          "conversation": "9e98c73d-b0f7-401b-8cd4-b43c11e5574c",
+          "tools_enabled": true,
+          "alarm_ringing": false,
+          "model": "mock-provider",
+          "configured_model": "auto"
+        }
+      }
+    }
+  ],
+  "abi": "arm64-v8a",
+  "version": "1.3"
+}

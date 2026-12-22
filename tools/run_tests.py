@@ -83,7 +83,7 @@ def smoke(args):
     adb, serial = require_target(args.target, args.serial)
 
     if not args.no_build:
-        ok, _ = run_step("build", ["tools/build.py", "--offline"] + (["--project", args.project] if args.project else []), timeout=1200)
+        ok, _ = run_step("build", ["tools/build.py", "--offline", "--target", args.target] + (["--project", args.project] if args.project else []), timeout=1200)
         results.append(("增量编译", ok))
         if not ok:
             return results

@@ -150,7 +150,7 @@ class SettingsActivity : Activity() {
         followUpField = field("回答结束后连续交流窗口秒数（期间无需重新唤醒）", s.followUpSec.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(followUpField)
 
-        root.addView(hint("P4.0 桌面模式：本地先判断有没有人说话；默认再用本地称呼词确认（听到“朵朵”才上云），电视/视频声音不应答、不计费"))
+        root.addView(hint("P4.0 桌面模式：本地先判断有没有人说话；默认再用本地称呼词确认（听到「朵朵/你好朵朵/哈喽朵朵」等称呼才上云），电视/视频声音不应答、不计费"))
         desktopCheck = CheckBox(this).apply {
             text = "桌面模式（免点击，安静后自动恢复本地监听）"
             isChecked = s.desktopMode
@@ -159,7 +159,7 @@ class SettingsActivity : Activity() {
         root.addView(desktopCheck)
 
         desktopNameCheck = CheckBox(this).apply {
-            text = "本地称呼词确认（推荐开启：叫“朵朵”才应答；关闭则任意人声都触发云端会话）"
+            text = "本地称呼词确认（推荐开启：叫「朵朵」「你好朵朵」「哈喽朵朵」等才应答；关闭则任意人声都触发云端会话）"
             isChecked = s.desktopRequireName
             setTextColor(fg)
         }
@@ -195,11 +195,13 @@ class SettingsActivity : Activity() {
 
         root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
         wakeCheck = CheckBox(this).apply {
-            text = "开启离线语音唤醒（「朵朵朵朵」/「你好朵朵」）"
+            text = "开启离线语音唤醒（「朵朵」/「你好朵朵」/「哈喽朵朵」等 41 种口语说法）"
             isChecked = s.wakeEnabled
             setTextColor(fg)
         }
         root.addView(wakeCheck)
+        root.addView(hint("口语唤醒：朵朵、朵朵朵朵、小朵朵、小朵、你好朵朵、嗨朵朵、嘿朵朵、喂朵朵、哈喽/哈啰/哈罗/嗨喽朵朵（英文 hello 音译）、早上好/下午好/晚上好朵朵、朵朵在吗/在不在/在干嘛/在哪儿、朵朵听得到吗/帮我/醒醒/起床/过来/宝贝、亲爱的朵朵等"))
+        root.addView(hint("结束聊天：拜拜、再见、晚安、不聊了、先这样、结束吧、退下吧、去休息吧、你可以休息了、别说了、闭嘴、安静一下、先忙吧、不打扰你了、明天见、回头见、bye bye、good night 等"))
 
         privacyCheck = CheckBox(this).apply {
             text = "隐私模式：完全关闭麦克风（唤醒与语音聊天都不可用）"

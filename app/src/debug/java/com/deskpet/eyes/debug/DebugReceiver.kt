@@ -745,6 +745,31 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"wake_enabled":${s.wakeEnabled},"privacy":${s.privacyMode},"session":${voice?.stateJson() ?: "null"}}"""
             }
 
+            cmd == "wake words" || cmd == "wake list" -> {
+                val raw = com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+                val arr = org.json.JSONArray()
+                for (item in raw.split("/")) {
+                    val label = item.substringAfter('@', "").trim().substringBefore('#').trim()
+                    if (label.isNotEmpty()) arr.put(label)
+                }
+                val desk = com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN
+                """{"ok":true,"count":${arr.length()},"keywords":$arr,"desktop_same":${desk == raw}}"""
+            }
+
+            // 自定义关键词串检测（Base64 UTF-8，避免空格/斜杠转义问题），仅用于调参验证
+            cmd.startsWith("wake kwsraw ") -> {
+                val parts = cmd.removePrefix("wake kwsraw ").trim().split(Regex("\\s+"))
+                val path = parts.getOrNull(0) ?: ""
+                val b64 = parts.getOrNull(1) ?: ""
+                val keywords = try {
+                    String(android.util.Base64.decode(b64, android.util.Base64.NO_WRAP), Charsets.UTF_8)
+                } catch (e: Exception) {
+                    ""
+                }
+                val kw = voice?.kwsDetectFile(path, keywords) ?: ""
+                """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)}}"""
+            }
+
             cmd.startsWith("wake kws ") -> {
                 val parts = cmd.removePrefix("wake kws ").trim().split(Regex("\\s+"))
                 val path = parts.getOrNull(0) ?: ""

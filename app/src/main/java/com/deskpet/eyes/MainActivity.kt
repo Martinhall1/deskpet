@@ -294,9 +294,9 @@ class MainActivity : Activity() {
         val desktop = voice?.desktopModeActive() == true
         return when (st) {
             VoiceSession.State.IDLE ->
-                if (desktop) "直接说话就行，我在听" else "点一下屏幕，或说「朵朵朵朵」"
+                if (desktop) "直接说话就行，我在听" else "点一下屏幕，或叫我「朵朵」"
             VoiceSession.State.LOCAL_LISTENING ->
-                if (desktop) "直接说话就行，我在听" else "说「朵朵朵朵」或「你好朵朵」就能唤醒我"
+                if (desktop) "直接说话就行，我在听" else "叫我「朵朵」就行，比如「你好朵朵」「哈喽朵朵」"
             VoiceSession.State.WAKE_DETECTED -> "我在呢"
             VoiceSession.State.CONNECTING -> "正在连接…"
             VoiceSession.State.LISTENING -> "我在听，你说话就行"

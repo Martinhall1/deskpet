@@ -42,25 +42,28 @@ class ChatStore(ctx: Context) {
         -1L
     }
 
-    fun addMessage(sessionId: Long, role: String, text: String) {
-        if (sessionId <= 0 || text.isBlank()) return
-        try {
+    fun addMessage(sessionId: Long, role: String, text: String): String {
+        if (sessionId <= 0 || text.isBlank()) return ""
+        return try {
             val convId = ConversationManager(appCtx).currentId()
             val now = System.currentTimeMillis()
+            val uuid = Ids.newId()
             db.insert("messages", null, ContentValues().apply {
                 put("session_id", sessionId)
                 put("ts", now)
                 put("role", role)
                 put("text", text.trim())
-                put("uuid", Ids.newId())
+                put("uuid", uuid)
                 put("conversation_id", convId)
                 put("updated_at", now)
                 put("version", 1)
                 put("schema_version", 2)
             })
             Log.i(TAG, "DB_MSG role=$role len=${text.length}")
+            uuid
         } catch (e: Exception) {
             Log.e(TAG, "DB_MSG_FAIL ${e.javaClass.simpleName}")
+            ""
         }
     }
 

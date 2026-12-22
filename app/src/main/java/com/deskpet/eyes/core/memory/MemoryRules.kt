@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.deskpet.eyes.core.data.SqliteRepositories
 import com.deskpet.eyes.core.domain.DEFAULT_USER_ID
-import com.deskpet.eyes.core.domain.Ids
 import com.deskpet.eyes.core.domain.Memory
 import com.deskpet.eyes.core.domain.MemoryScope
 import com.deskpet.eyes.core.domain.MemoryStatus
@@ -22,6 +21,8 @@ data class ExtractedFact(
     val importance: Float = 0.6f,
     val profileKey: String? = null,
     val profileValue: String? = null,
+    /** 用户明确纠正偏好（"其实我现在更喜欢…"）时替换旧偏好。 */
+    val replaceOldPreference: Boolean = false,
 )
 
 data class ExtractionResult(
@@ -40,15 +41,22 @@ object MemoryRules {
 
     private val NAME = Regex("^(?:我叫|我的名字是|我名字叫)\\s*([\\u4e00-\\u9fa5A-Za-z0-9·]{1,12})")
     private val CALL_ME = Regex("(?:以后|今后)?叫我\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,12})")
-    private val DISLIKE = Regex("^我(?:不喜欢|讨厌|不太喜欢|不爱)\\s*(.+)")
-    private val LIKE = Regex("^我(?:很|最|特别|超|挺)?喜欢\\s*(.+)")
+    private val DISLIKE = Regex("^(?:其实|不过|嗯)?[，,\\s]*(?:用户)?我?(?:现在|目前)?(?:不太喜欢|不喜欢|不爱|讨厌)\\s*(.+)")
+    private val LIKE = Regex("^(?:其实|不过|嗯)?[，,\\s]*(?:用户)?我?(?:现在|目前|如今)?(?:更|最|很|比较|特别|超|挺|也)?喜欢\\s*(.+)")
+    private val LIKE_INNER = Regex("^(?:用户)?(?:我)?(?:现在|目前)?(?:更|最|很|比较|特别|超|挺|也)?(?:不喜欢|不太喜欢|不爱|讨厌|喜欢)\\s*(.+)")
     private val DOING = Regex("^我(?:正在|在)做\\s*(.+)")
     private val REMEMBER = Regex("^(?:请|你)?(?:帮我)?(?:记住|记得)\\s*(.+)")
-    private val FORGET = Regex("^(?:请|你)?(?:帮我)?(?:忘掉|忘记|别记|不要记)\\s*(.+)")
+    private val FORGET = Regex("^(?:请|你)?(?:帮我)?(?:忘掉|忘记|别记|不要记|删除记忆)\\s*(.+)")
     private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
     private val CORRECTION = Regex("(刚才|刚刚|我)说错了|记错了|说错了")
+    private val CORRECTION_CUE = Regex("(其实|现在|目前|如今|更喜欢|改成|换成|改为|不喜欢了|变了)")
+
+    private val COFFEE = listOf("咖啡", "拿铁", "美式", "卡布奇诺", "摩卡", "浓缩", "澳白", "馥芮白", "生椰", "瑞幸", "星巴克", "雀巢")
+    private val TEA = listOf("茶", "奶茶", "龙井", "普洱", "铁观音", "红茶", "绿茶", "乌龙")
+    private val STOPWORDS = setOf("用户", "喜欢", "不喜欢", "不太", "现在", "目前", "其实", "什么", "咖啡偏好", "偏好")
 
     private val TAIL = Regex("[。.!！?？,，、\\s]+$")
+    private val TAIL_LE = Regex("[了啦呢哦啊嘛]+$")
 
     fun extract(raw: String): ExtractionResult {
         val text = raw.trim().replace(Regex("\\s+"), " ")
@@ -65,9 +73,19 @@ object MemoryRules {
         }
         if (forgets.isNotEmpty()) return ExtractionResult(forgetQueries = forgets)
 
-        REMEMBER.find(text)?.let { m ->
-            val c = clean(m.groupValues[1])
-            if (c.length >= 2) facts.add(ExtractedFact(MemoryType.EXPLICIT_MEMORY, c, keywords = keywordsOf(c), importance = 0.85f))
+        val explicit = REMEMBER.find(text)?.let { m -> clean(m.groupValues[1]) }
+        if (explicit != null && explicit.length >= 2) {
+            // "记住我喜欢喝拿铁" 归类为偏好，便于后续纠正/遗忘
+            val innerLike = LIKE_INNER.find(explicit)
+            if (innerLike != null && !looksQuestion(explicit)) {
+                preferenceFact(innerLike.groupValues[1], isDislike = false, replace = true)?.let { facts.add(it) }
+            } else if (domainOf(explicit) != null && explicit.contains("喜欢")) {
+                val after = explicit.substringAfter("喜欢", explicit).trim()
+                preferenceFact(after.ifBlank { explicit }, isDislike = false, replace = true)?.let { facts.add(it) }
+            }
+            if (facts.isEmpty()) {
+                facts.add(ExtractedFact(MemoryType.EXPLICIT_MEMORY, explicit, keywords = keywordsOf(explicit), importance = 0.85f))
+            }
         }
         if (facts.isEmpty()) {
             NAME.find(text)?.let { m ->
@@ -94,11 +112,17 @@ object MemoryRules {
             }
             DISLIKE.find(text)?.let { m ->
                 val x = clean(m.groupValues[1])
-                if (x.length in 1..40) facts.add(ExtractedFact(MemoryType.PREFERENCE, "用户不喜欢$x", keywordsOf(x), 0.7f))
+                if (x.length in 1..40) {
+                    preferenceFact(x, isDislike = true, replace = CORRECTION_CUE.containsMatchIn(text))?.let { facts.add(it) }
+                }
             }
             LIKE.find(text)?.let { m ->
-                val x = clean(m.groupValues[1])
-                if (x.length in 1..40) facts.add(ExtractedFact(MemoryType.PREFERENCE, "用户喜欢$x", keywordsOf(x), 0.7f))
+                if (!looksQuestion(text)) {
+                    val x = clean(m.groupValues[1])
+                    if (x.length in 1..40) {
+                        preferenceFact(x, isDislike = false, replace = CORRECTION_CUE.containsMatchIn(text))?.let { facts.add(it) }
+                    }
+                }
             }
             DOING.find(text)?.let { m ->
                 val x = clean(m.groupValues[1])
@@ -108,7 +132,46 @@ object MemoryRules {
         return ExtractionResult(facts = facts)
     }
 
-    private fun clean(s: String): String = s.trim().replace(TAIL, "").take(60)
+    private fun looksQuestion(text: String): Boolean =
+        text.contains("什么") || text.contains("哪") || text.contains("谁") || text.contains("多少") ||
+            text.contains("吗") || text.endsWith("?") || text.endsWith("？")
+
+    /** 构造偏好事实：扩展领域关键词（咖啡/茶），并设置画像键。 */
+    fun preferenceFact(xRaw: String, isDislike: Boolean, replace: Boolean): ExtractedFact? {
+        val x = clean(xRaw).replace(TAIL_LE, "").trim()
+        if (x.length !in 1..40) return null
+        val domain = domainOf(x)
+        val content = if (isDislike) "用户不喜欢$x" else "用户喜欢$x"
+        val kw = LinkedHashSet<String>()
+        kw.addAll(keywordsOf(x).split(",").filter { it.isNotBlank() })
+        kw.add(if (isDislike) "不喜欢" else "喜欢")
+        if (x.startsWith("喝")) kw.add("喝")
+        if (x.startsWith("吃")) kw.add("吃")
+        if (domain != null) {
+            kw.add(domain)
+            if (domain == "咖啡") kw.add("咖啡偏好")
+            if (domain == "茶") kw.add("茶偏好")
+        }
+        return ExtractedFact(
+            type = MemoryType.PREFERENCE,
+            content = content,
+            keywords = kw.take(12).joinToString(","),
+            importance = 0.75f,
+            profileKey = domain?.let { "${it}偏好" },
+            profileValue = domain?.let { x },
+            replaceOldPreference = replace,
+        )
+    }
+
+    /** 识别偏好领域（咖啡/茶），用于纠正与遗忘。 */
+    fun domainOf(text: String): String? {
+        if (COFFEE.any { text.contains(it) }) return "咖啡"
+        if (TEA.any { text.contains(it) }) return "茶"
+        return null
+    }
+
+    private fun clean(s: String): String =
+        s.trim().replace(Regex("^[，,。.、；;\\s]+"), "").replace(TAIL, "").take(60)
 
     /** 轻量关键词：中文 2-gram + 连续字母数字词，最多 8 个。 */
     fun keywordsOf(text: String): String {
@@ -118,6 +181,21 @@ object MemoryRules {
         Regex("[A-Za-z0-9]{2,}").findAll(text).forEach { out.add(it.value.lowercase()) }
         if (out.isEmpty()) out.add(text.take(8))
         return out.take(8).joinToString(",")
+    }
+
+    /** 用于遗忘后过滤历史/摘要的墓碑词（去掉停用词）。 */
+    fun tombstoneTermsOf(content: String, keywords: String = ""): List<String> {
+        val terms = LinkedHashSet<String>()
+        keywords.split(",").map { it.trim() }.filter { it.length >= 2 && it !in STOPWORDS }.forEach { terms.add(it) }
+        // 去掉"用户喜欢/用户不喜欢"前缀再取 2-gram，避免产生跨词边界的噪声词
+        val body = content.removePrefix("用户不喜欢").removePrefix("用户喜欢")
+        val cjk = body.filter { it.code in 0x4E00..0x9FFF }
+        for (i in 0 until cjk.length - 1) {
+            val bg = cjk.substring(i, i + 2)
+            if (bg.length >= 2 && bg !in STOPWORDS) terms.add(bg)
+        }
+        domainOf(content)?.let { terms.add(it) }
+        return terms.filter { it !in STOPWORDS }.take(24)
     }
 }
 
@@ -202,14 +280,91 @@ class MemoryManager(private val ctx: Context) {
         return result
     }
 
-    private fun saveFact(f: ExtractedFact, sourceRef: String): JSONObject {
+    /** 模型 save_memory 工具入口：直接保存明确要求记住的事实。 */
+    fun saveExplicit(contentRaw: String, typeRaw: String = "EXPLICIT_MEMORY"): JSONObject {
+        if (!isMemoryAllowed()) return JSONObject().put("ok", false).put("error", "memory_disabled")
+        val content = contentRaw.trim().take(200)
+        if (content.isEmpty()) return JSONObject().put("ok", false).put("error", "invalid_content")
+        if (Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE).containsMatchIn(content)) {
+            return JSONObject().put("ok", false).put("error", "sensitive_rejected")
+        }
+        // 先按本地规则识别（含"其实我现在更喜欢…"纠正、"用户喜欢…"偏好），识别不到再按显式记忆保存
+        val parsed = MemoryRules.extract(content)
+        val prefFact = parsed.facts.firstOrNull { it.type == MemoryType.PREFERENCE }
+        val fact = prefFact ?: ExtractedFact(
+            MemoryType.from(typeRaw),
+            if (content.startsWith("用户")) content else content,
+            keywords = MemoryRules.keywordsOf(content),
+            importance = 0.85f,
+        )
+        val r = saveFact(fact, "", allowRevive = true)
+        val op = r.optString("op")
+        val msg = when (op) {
+            "duplicate" -> "这条记忆已经存在"
+            "revived" -> "已重新记住"
+            "insert_failed" -> "保存失败"
+            else -> "已保存到本地长期记忆"
+        }
+        return JSONObject()
+            .put("ok", op != "insert_failed")
+            .put("status", op)
+            .put("id", r.optString("id"))
+            .put("content", r.optString("content", fact.content))
+            .put("message", msg)
+    }
+
+    private fun saveFact(f: ExtractedFact, sourceRef: String, allowRevive: Boolean = false): JSONObject {
+        // 偏好纠正：同一领域的新偏好替换旧偏好（软删除 + 墓碑，避免历史/摘要把旧偏好带回来）
+        if (f.type == MemoryType.PREFERENCE) {
+            val domain = MemoryRules.domainOf(f.content)
+            val actives = try {
+                repos.memories.listActive(limit = 300)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val olds = actives.filter { m ->
+                val isPref = m.content.contains("喜欢") || m.content.contains("偏好") || m.type == MemoryType.PREFERENCE
+                if (!isPref) return@filter false
+                val sameDomain = domain != null && MemoryRules.domainOf(m.content) == domain
+                sameDomain || (f.replaceOldPreference && m.type == MemoryType.PREFERENCE) ||
+                    (f.replaceOldPreference && domain == null && isPref)
+            }
+            for (old in olds) {
+                if (old.content == f.content) continue
+                if (repos.memories.softDelete(old.id)) {
+                    recordTombstone(old)
+                    for (p in repos.profiles.all()) {
+                        if (p.sourceMemoryId == old.id) repos.profiles.remove(p.key)
+                    }
+                    Log.i(TAG, "MEMORY_SUPERSEDED old=${old.content.take(30)} new=${f.content.take(30)}")
+                    EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", old.id).put("reason", "superseded"))
+                }
+            }
+        }
         val existing = repos.memories.findByContent(f.content)
         if (existing != null) {
-            if (existing.status == MemoryStatus.DELETED || existing.deletedAt != null) {
-                // 已遗忘/删除的记忆不允许被重新提取复活
-                return JSONObject().put("op", "blocked_tombstone").put("content", f.content)
+            // ARCHIVED / DELETED 都视为不可见旧记录：自动提取不允许复活，显式保存可恢复
+            if (existing.status != MemoryStatus.ACTIVE || existing.deletedAt != null) {
+                if (!allowRevive) {
+                    // 自动提取不允许让已遗忘的记忆复活（历史/摘要不会重新带回旧偏好）
+                    return JSONObject().put("op", "blocked_tombstone").put("content", f.content)
+                }
+                // 用户/模型显式重新保存：恢复该记忆
+                val now = System.currentTimeMillis()
+                val revived = existing.copy(
+                    status = MemoryStatus.ACTIVE, deletedAt = null, keywords = f.keywords,
+                    type = f.type, importance = f.importance, confirmed = true,
+                    updatedAt = now, version = existing.version + 1,
+                )
+                if (!repos.memories.update(revived)) return JSONObject().put("op", "insert_failed").put("content", f.content)
+                if (sourceRef.isNotEmpty()) repos.memories.addSource(existing.id, "message", sourceRef, f.content)
+                prefs.edit().putString("last_memory_id", existing.id).apply()
+                if (f.profileKey != null && f.profileValue != null) repos.profiles.put(f.profileKey, f.profileValue, 1f, existing.id)
+                EventBus.emit(EventBus.Types.MEMORY_CREATED, JSONObject().put("id", existing.id).put("type", f.type.name).put("revived", true))
+                Log.i(TAG, "MEMORY_REVIVED id=${existing.id} content=${f.content.take(30)}")
+                return JSONObject().put("op", "revived").put("id", existing.id).put("content", f.content)
             }
-            return JSONObject().put("op", "duplicate").put("id", existing.id)
+            return JSONObject().put("op", "duplicate").put("id", existing.id).put("content", f.content)
         }
         val now = System.currentTimeMillis()
         val deviceId = DeviceIdentity.deviceId(appCtx)
@@ -248,19 +403,40 @@ class MemoryManager(private val ctx: Context) {
     }
 
     fun forget(query: String): Int {
-        val hits = repos.memories.search(query, limit = 10)
+        val q = query.trim()
+        if (q.isEmpty()) return 0
+        var hits = repos.memories.search(q, limit = 10)
+        if (hits.isEmpty()) {
+            // 领域词扩展："我的咖啡偏好" 直接命中咖啡领域偏好
+            val domain = MemoryRules.domainOf(q)
+            if (domain != null) hits = repos.memories.search(domain, limit = 10)
+        }
         var n = 0
         for (m in hits) {
             if (repos.memories.softDelete(m.id)) {
                 n++
-                // 记忆被遗忘时，同步移除由它派生的画像，避免出现「记忆已删但画像还在」
+                recordTombstone(m)
                 for (f in repos.profiles.all()) {
                     if (f.sourceMemoryId == m.id) repos.profiles.remove(f.key)
                 }
                 EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", m.id))
             }
         }
+        if (n > 0) Log.i(TAG, "MEMORY_FORGET query=${q.take(30)} count=$n")
         return n
+    }
+
+    fun forgetById(id: String): Int {
+        val m = repos.memories.get(id) ?: return 0
+        if (m.status != MemoryStatus.ACTIVE) return 0
+        if (!repos.memories.softDelete(id)) return 0
+        recordTombstone(m)
+        for (f in repos.profiles.all()) {
+            if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
+        }
+        EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", id))
+        Log.i(TAG, "MEMORY_FORGET_BY_ID id=$id")
+        return 1
     }
 
     /** 「刚才说错了」：遗忘最近一条自动提取的记忆，并回滚它关联的画像。 */
@@ -270,6 +446,7 @@ class MemoryManager(private val ctx: Context) {
         if (m.status != MemoryStatus.ACTIVE) return 0
         val ok = repos.memories.softDelete(id)
         if (ok) {
+            recordTombstone(m)
             for (f in repos.profiles.all()) {
                 if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
             }
@@ -281,17 +458,69 @@ class MemoryManager(private val ctx: Context) {
 
     fun updateMemory(id: String, newContent: String): Boolean {
         val m = repos.memories.get(id) ?: return false
-        val updated = m.copy(content = newContent.trim(), keywords = MemoryRules.keywordsOf(newContent), updatedAt = System.currentTimeMillis(), version = m.version + 1)
+        val content = newContent.trim().take(200)
+        if (content.isEmpty()) return false
+        // 旧内容进墓碑，防止旧值从历史记录/摘要里被重新提起
+        recordTombstone(m)
+        val domain = MemoryRules.domainOf(content)
+        val kw = LinkedHashSet<String>()
+        kw.addAll(MemoryRules.keywordsOf(content).split(",").filter { it.isNotBlank() })
+        if (domain != null) kw.add(domain)
+        val updated = m.copy(
+            content = content, keywords = kw.take(12).joinToString(","),
+            updatedAt = System.currentTimeMillis(), version = m.version + 1,
+        )
         val ok = repos.memories.update(updated)
-        if (ok) EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", id))
+        if (ok) {
+            // 更新关联画像值（若该记忆是画像来源）
+            for (f in repos.profiles.all()) {
+                if (f.sourceMemoryId == id) {
+                    val v = if (content.startsWith("用户喜欢")) content.removePrefix("用户喜欢") else content
+                    repos.profiles.put(f.key, v, 1f, id)
+                }
+            }
+            EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", id))
+            Log.i(TAG, "MEMORY_UPDATED id=$id content=${content.take(30)}")
+        }
         return ok
     }
 
-    /**
-     * 会话结束后的异步批处理（由后台线程调用）：
-     * 1. 处理该会话中尚未提取过的用户消息（按 message uuid 记录，不重复处理）；
-     * 2. 生成/更新会话摘要，供下次会话上下文恢复。
-     */
+    // ---------------- 墓碑（遗忘后过滤历史/摘要） ----------------
+
+    fun recordTombstone(m: Memory) {
+        recordTombstoneTerms(MemoryRules.tombstoneTermsOf(m.content, m.keywords))
+    }
+
+    fun recordTombstoneTerms(terms: List<String>) {
+        if (terms.isEmpty()) return
+        val cur = tombstoneTerms().toMutableList()
+        for (t in terms) {
+            if (t.length >= 2 && t !in MemoryRules.let { setOf("用户", "喜欢", "不喜欢", "现在", "目前", "其实", "偏好") }) {
+                cur.remove(t)
+                cur.add(t)
+            }
+        }
+        val trimmed = if (cur.size > 120) cur.takeLast(120) else cur
+        prefs.edit().putString("tombstone_terms", JSONArray(trimmed).toString()).apply()
+    }
+
+    fun tombstoneTerms(): List<String> = try {
+        val arr = JSONArray(prefs.getString("tombstone_terms", "[]"))
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i)
+            if (s.isNotBlank()) out.add(s)
+        }
+        out
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun clearTombstones() {
+        prefs.edit().remove("tombstone_terms").apply()
+    }
+
+    /** 会话结束后的异步批处理（由后台线程调用）。 */
     fun onSessionEnd(conversationId: String, sessionId: Long) {
         try {
             if (!isMemoryAllowed()) return
@@ -301,8 +530,11 @@ class MemoryManager(private val ctx: Context) {
                 Log.i(TAG, "MEMORY_SKIP mock_or_test")
                 return
             }
+            val tombstones = tombstoneTerms()
             for (m in msgs) {
                 if (m.role != "user") continue
+                // 已遗忘主题的旧消息不再参与批处理提取，避免被摘要/历史重新恢复
+                if (containsTombstone(m.text, tombstones)) continue
                 val ref = m.id
                 if (alreadyProcessed(ref)) continue
                 processUserMessage(m.text, ref)
@@ -321,21 +553,25 @@ class MemoryManager(private val ctx: Context) {
         false
     }
 
-    /** 本地规则摘要：取关键几轮对话拼接，控制长度，不调用模型。 */
+    /** 本地规则摘要：取关键几轮对话拼接，过滤已遗忘内容，控制长度，不调用模型。 */
     fun generateSummary(conversationId: String): String {
+        val tombstones = tombstoneTerms()
         val msgs = repos.messages.ofConversation(conversationId, 40)
         if (msgs.isEmpty()) return ""
-        val users = msgs.filter { it.role == "user" }.takeLast(4).map { it.text.take(60) }
-        val lastAssistant = msgs.lastOrNull { it.role == "assistant" }?.text?.take(80) ?: ""
+        val users = msgs.filter { it.role == "user" && !containsTombstone(it.text, tombstones) }
+            .takeLast(4).map { it.text.take(60) }
+        val lastAssistant = msgs.lastOrNull { it.role == "assistant" && !containsTombstone(it.text, tombstones) }?.text?.take(80) ?: ""
         val summary = buildString {
-            append("用户提到：").append(users.joinToString("；"))
+            if (users.isNotEmpty()) append("用户提到：").append(users.joinToString("；"))
             if (lastAssistant.isNotEmpty()) append("。助手回应：").append(lastAssistant)
         }.take(300)
-        val kw = MemoryRules.keywordsOf(users.joinToString(" "))
-        repos.conversations.saveSummary(conversationId, summary, kw, msgs.size.toLong())
+        repos.conversations.saveSummary(conversationId, summary, MemoryRules.keywordsOf(users.joinToString(" ")), msgs.size.toLong())
         Log.i(TAG, "SUMMARY_SAVED conv=$conversationId len=${summary.length}")
         return summary
     }
+
+    private fun containsTombstone(text: String, tombstones: List<String>): Boolean =
+        tombstones.any { it.length >= 2 && text.contains(it) }
 
     /** 导出结构化 JSON（不含 API Key / 录音等敏感凭证）。 */
     fun exportJson(): JSONObject {

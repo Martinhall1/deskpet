@@ -21,6 +21,11 @@ class ContextBuilder(ctx: Context) {
 
     fun buildForSession(conversationId: String, currentSessionId: Long, budgetChars: Int = 1800): String {
         val sb = StringBuilder()
+        val tombstones = try {
+            MemoryManager(appCtx).tombstoneTerms()
+        } catch (_: Exception) {
+            emptyList()
+        }
         val profile = repos.profiles.all()
         if (profile.isNotEmpty()) {
             sb.append("用户画像：")
@@ -47,12 +52,21 @@ class ContextBuilder(ctx: Context) {
 
         val summary = repos.conversations.latestSummary(conversationId)
         if (summary != null && summary.summary.isNotBlank()) {
-            sb.append("上次对话摘要：").append(summary.summary.take(220)).append('\n')
+            val filtered = summary.summary.lines()
+                .filter { line -> !containsTombstone(line, tombstones) }
+                .joinToString(" ")
+                .trim()
+            if (filtered.isNotEmpty()) {
+                sb.append("上次对话摘要：").append(filtered.take(220)).append('\n')
+            }
         }
 
-        // 最近跨会话消息（排除当前连接自己的消息，避免重复注入）
+        // 最近跨会话消息（排除当前连接自己的消息、已遗忘内容，避免重复注入/复活旧偏好）
         val history = repos.messages.recent(30, conversationId)
-            .filter { it.sessionId != currentSessionId && it.role in listOf("user", "assistant") && !isDebugText(it.text) }
+            .filter {
+                it.sessionId != currentSessionId && it.role in listOf("user", "assistant") &&
+                    !isDebugText(it.text) && !containsTombstone(it.text, tombstones)
+            }
             .takeLast(8)
         if (history.isNotEmpty()) {
             sb.append("最近对话记录：\n")
@@ -78,6 +92,9 @@ class ContextBuilder(ctx: Context) {
 
     private fun isDebugText(text: String): Boolean =
         text.contains("测试第") || text.contains("本地测试语音") || text.startsWith("DEBUG")
+
+    private fun containsTombstone(text: String, tombstones: List<String>): Boolean =
+        tombstones.any { it.length >= 2 && text.contains(it) }
 
     companion object {
         private const val TAG = "DeskPetVoice"

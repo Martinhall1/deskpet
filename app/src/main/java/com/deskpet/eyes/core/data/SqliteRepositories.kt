@@ -196,12 +196,16 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
         var ok = false
         val now = System.currentTimeMillis()
         repos.inTx { d ->
-            val n = d.execSQL(
-                "UPDATE memories SET status='DELETED', deleted_at=?, updated_at=?, version=version+1 WHERE id=?",
-                arrayOf(now, now, id),
-            ).let { 1 }
+            val n = d.update(
+                "memories",
+                ContentValues().apply {
+                    put("status", "DELETED"); put("deleted_at", now); put("updated_at", now); put("version", 1)
+                },
+                "id=?",
+                arrayOf(id),
+            )
             ok = n > 0
-            repos.outbox(d, "memory", id, "delete", 0, "{\"deleted_at\":$now}")
+            if (ok) repos.outbox(d, "memory", id, "delete", 0, "{\"deleted_at\":$now}")
         }
         ok
     } catch (e: Exception) {

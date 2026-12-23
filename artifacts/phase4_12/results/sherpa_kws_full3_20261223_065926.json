@@ -1,0 +1,427 @@
+{
+  "ok": true,
+  "task": "kws",
+  "elapsed_ms": 2460,
+  "result": {
+    "ok": true,
+    "load_ms": 560,
+    "tp": 3,
+    "fn": 1,
+    "fp": 0,
+    "tn": 20,
+    "results": [
+      {
+        "id": "pos_h3",
+        "positive": true,
+        "hit": "朵朵",
+        "hit_at_ms": 1200,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 10,
+        "chunks": 16
+      },
+      {
+        "id": "pos_h2",
+        "positive": true,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 18
+      },
+      {
+        "id": "pos_h1",
+        "positive": true,
+        "hit": "朵朵",
+        "hit_at_ms": 800,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 14
+      },
+      {
+        "id": "pos_h0",
+        "positive": true,
+        "hit": "朵朵",
+        "hit_at_ms": 800,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 20
+      },
+      {
+        "id": "cmd_alarm_7",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 40
+      },
+      {
+        "id": "cmd_alarm_wake",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 29
+      },
+      {
+        "id": "cmd_countdown",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 20
+      },
+      {
+        "id": "cmd_mem_birthday",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 8,
+        "chunks": 33
+      },
+      {
+        "id": "cmd_mem_keys",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 8,
+        "chunks": 33
+      },
+      {
+        "id": "cmd_mem_query",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 20
+      },
+      {
+        "id": "cmd_mem_save",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 36
+      },
+      {
+        "id": "cmd_remind_10",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 32
+      },
+      {
+        "id": "cmd_remind_meeting",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 35
+      },
+      {
+        "id": "cmd_stop",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 15
+      },
+      {
+        "id": "cmd_stop2",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 11
+      },
+      {
+        "id": "cmd_time",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 15
+      },
+      {
+        "id": "s01",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 72
+      },
+      {
+        "id": "s01_far",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 69
+      },
+      {
+        "id": "s01_fast",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 7,
+        "chunks": 55
+      },
+      {
+        "id": "s02",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 65
+      },
+      {
+        "id": "s02_far",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 61
+      },
+      {
+        "id": "s02_fast",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 49
+      },
+      {
+        "id": "s03",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 68
+      },
+      {
+        "id": "s03_far",
+        "positive": false,
+        "hit": "",
+        "hit_at_ms": -1,
+        "decode_ms": 0,
+        "chunk_p50": 0,
+        "chunk_p95": 6,
+        "chunks": 65
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 90657,
+    "rss_kb": 75740,
+    "private_dirty_kb": 38164,
+    "shared_dirty_kb": 37576,
+    "vm_hwm_kb": 255376,
+    "vm_rss_kb": 184104,
+    "threads": 32,
+    "cpu_self_ms": 5730,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 90657,
+    "rss_kb": 75740,
+    "private_dirty_kb": 38164,
+    "shared_dirty_kb": 37576,
+    "vm_hwm_kb": 255376,
+    "vm_rss_kb": 223352,
+    "threads": 32,
+    "cpu_self_ms": 8140,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "kws",
+    "spec": {
+      "encoder": "models/kws/encoder.onnx",
+      "decoder": "models/kws/decoder.onnx",
+      "joiner": "models/kws/joiner.onnx",
+      "tokens": "models/kws/tokens.txt",
+      "keywords": "models/kws/keywords.txt",
+      "keywords_pinyin": "d uǒ d uǒ @朵朵 #0.58/",
+      "threads": 1,
+      "chunk_ms": 100,
+      "wavs": [
+        {
+          "id": "pos_h3",
+          "path": "wavs/kws/pos_h3.wav",
+          "positive": true
+        },
+        {
+          "id": "pos_h2",
+          "path": "wavs/kws/pos_h2.wav",
+          "positive": true
+        },
+        {
+          "id": "pos_h1",
+          "path": "wavs/kws/pos_h1.wav",
+          "positive": true
+        },
+        {
+          "id": "pos_h0",
+          "path": "wavs/kws/pos_h0.wav",
+          "positive": true
+        },
+        {
+          "id": "cmd_alarm_7",
+          "path": "wavs/asr/cmd_alarm_7.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_alarm_wake",
+          "path": "wavs/asr/cmd_alarm_wake.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_countdown",
+          "path": "wavs/asr/cmd_countdown.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_mem_birthday",
+          "path": "wavs/asr/cmd_mem_birthday.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_mem_keys",
+          "path": "wavs/asr/cmd_mem_keys.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_mem_query",
+          "path": "wavs/asr/cmd_mem_query.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_mem_save",
+          "path": "wavs/asr/cmd_mem_save.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_remind_10",
+          "path": "wavs/asr/cmd_remind_10.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_remind_meeting",
+          "path": "wavs/asr/cmd_remind_meeting.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_stop",
+          "path": "wavs/asr/cmd_stop.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_stop2",
+          "path": "wavs/asr/cmd_stop2.wav",
+          "positive": false
+        },
+        {
+          "id": "cmd_time",
+          "path": "wavs/asr/cmd_time.wav",
+          "positive": false
+        },
+        {
+          "id": "s01",
+          "path": "wavs/asr/s01.wav",
+          "positive": false
+        },
+        {
+          "id": "s01_far",
+          "path": "wavs/asr/s01_far.wav",
+          "positive": false
+        },
+        {
+          "id": "s01_fast",
+          "path": "wavs/asr/s01_fast.wav",
+          "positive": false
+        },
+        {
+          "id": "s02",
+          "path": "wavs/asr/s02.wav",
+          "positive": false
+        },
+        {
+          "id": "s02_far",
+          "path": "wavs/asr/s02_far.wav",
+          "positive": false
+        },
+        {
+          "id": "s02_fast",
+          "path": "wavs/asr/s02_fast.wav",
+          "positive": false
+        },
+        {
+          "id": "s03",
+          "path": "wavs/asr/s03.wav",
+          "positive": false
+        },
+        {
+          "id": "s03_far",
+          "path": "wavs/asr/s03_far.wav",
+          "positive": false
+        }
+      ]
+    },
+    "spec_name": "spec_kws.json",
+    "wall_s": 3.7,
+    "device_before": {
+      "level": 100,
+      "temp_c": 22.2,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 22.2,
+      "voltage": 4980736
+    },
+    "tag": "full3",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_kws_full3_20261223_065926.json"
+  }
+}

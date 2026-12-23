@@ -1,0 +1,50 @@
+﻿--------- beginning of main
+12-23 06:27:50.775 14695 14695 E cmd     : BBinder_init Processname  cmd  
+12-23 06:27:50.776 14695 14695 E cmd     : BBinder_init hasGetProcessName  cmd
+12-23 06:27:50.881 14712 14712 I et.bench.sherpa: Late-enabling -Xcheck:jni
+12-23 06:27:50.900 14712 14712 I et.bench.sherpa: Using CollectorTypeCC GC.
+12-23 06:27:50.910 14712 14712 E et.bench.sherpa: BBinder_init Processname  com.deskpet.bench.sherpa  
+12-23 06:27:50.910 14712 14712 E et.bench.sherpa: BBinder_init hasGetProcessName  com.deskpet.bench.sherpa
+12-23 06:27:50.953 14712 14735 I et.bench.sherpa: vart_impl, update 109051904, state=109051904
+12-23 06:27:50.986 14712 14712 I et.bench.sherpa: AssetManager2(0xb40000743ea062f8) locale list changing from [] to [zh-CN]
+12-23 06:27:50.987 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:50.987 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+--------- beginning of system
+12-23 06:27:51.008 14712 14746 I DisplayManager: Choreographer implicitly registered for the refresh rate.
+12-23 06:27:51.010 14712 14746 I GameManager: __progname=com.deskpet.bench.sherpa
+12-23 06:27:51.010 14712 14712 I et.bench.sherpa: AssetManager2(0xb40000743ea0d698) locale list changing from [] to [zh-CN]
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: QUALCOMM build                   : 0c393b63cf, I94e2bd5684
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Build Date                       : 05/02/25
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: OpenGL ES Shader Compiler Version: EV031.36.08.33
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Local Branch                     : 
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Remote Branch                    : refs/tags/AU_LINUX_ANDROID_LA.VENDOR.1.0.R1.11.00.00.816.269
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Remote Branch                    : NONE
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Reconstruct Branch               : NOTHING
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Build Config                     : S P 12.1.1 AArch64
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Driver Path                      : /vendor/lib64/egl/libGLESv2_adreno.so
+12-23 06:27:51.010 14712 14746 I AdrenoGLES-0: Driver Version                   : 0615.98
+12-23 06:27:51.013 14712 14746 I AdrenoGLES-0: PFP: 0x01730181, ME: 0x00000000
+12-23 06:27:51.015 14712 14712 E ashmem  : Pinning is deprecated since Android Q. Please use trim or other methods.
+12-23 06:27:51.019 14712 14746 I libEGL  : skip_priority_level=0, isWorkaroundEnable=1
+12-23 06:27:51.059 14712 14712 W libc    : Access denied finding property "persist.vivo.ltw.enabled"
+12-23 06:27:51.066 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.066 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.078 14712 14712 W libc    : Access denied finding property "vendor.display.enable_optimal_refresh_rate"
+12-23 06:27:51.079 14712 14712 W libc    : Access denied finding property "vendor.display.enable_optimal_refresh_rate"
+12-23 06:27:51.081 14712 14746 W BLASTBufferQueue: Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.081 14712 14746 I BLASTBufferQueue: QoSAllocBuff Successful. Ret 0 
+12-23 06:27:51.081 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.082 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.087 14712 14746 E MEMCWrapper: MEMC_POST_PROCESSING_ENABLE_PROPERTY false.
+12-23 06:27:51.098 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.103 14712 14712 W VSPA    : Unable to open /proc/vivo_rsc/frame_set_priority: No such file or directory
+12-23 06:27:51.104 14712 14746 I HWUI    : [setStopped] CanvasContext will be destroyed.
+12-23 06:27:51.104  2658  3196 I ActivityTaskManager: Displayed com.deskpet.bench.sherpa/com.deskpet.bench.BenchActivity for user 0: +309ms
+12-23 06:27:51.106 14712 14746 I HWUI    : [destroy] CanvasContext will be destroyed.
+12-23 06:27:51.177 14712 14756 W libc    : Access denied finding property "ro.hardware.chipname"
+12-23 06:27:51.192 14712 14756 W sherpa-onnx: /home/runner/work/sherpa-onnx/sherpa-onnx/sherpa-onnx/jni/keyword-spotter.cc:Java_com_k2fsa_sherpa_onnx_KeywordSpotter_newFromFile:127
+12-23 06:27:51.192 14712 14756 W sherpa-onnx: config:
+12-23 06:27:51.192 14712 14756 W sherpa-onnx: KeywordSpotterConfig(feat_config=FeatureExtractorConfig(sampling_rate=16000, feature_dim=80, low_freq=20, high_freq=-400, dither=0, normalize_samples=True, snip_edges=False, is_mfcc=False, num_ceps=13, use_energy=True), model_config=OnlineModelConfig(transducer=OnlineTransducerModelConfig(encoder="/data/user/0/com.deskpet.bench.sherpa/files/bench/models/kws/encoder.onnx", decoder="/data/user/0/com.deskpet.bench.sherpa/files/bench/models/kws/decoder.onnx", joiner="/data/user/0/com.deskpet.bench.sherpa/files/bench/models/kws/joiner.onnx"), paraformer=OnlineParaformerModelConfig(encoder="", decoder=""), wenet_ctc=OnlineWenetCtcModelConfig(model="", chunk_size=16, num_left_chunks=4), zipformer2_ctc=OnlineZipformer2CtcModelConfig(model=""), nemo_ctc=OnlineNeMoCtcModelConfig(model=""), t_one_ctc=OnlineToneCtcModelConfig(model=""), kaldi=KaldiModelConfig(model_dir=""), provider_config=ProviderConfig(device=0, provider="cpu", cuda_config=CudaConfig(cudnn_conv_algo_search=1), trt_config=TensorrtConfig(trt_max
+12-23 06:27:51.986 14712 14725 I et.bench.sherpa: Compiler allocated 7216KB to compile void android.view.ViewRootImpl.performTraversals()
+12-23 06:27:53.058 14712 14756 W sherpa-onnx: /home/runner/work/sherpa-onnx/sherpa-onnx/sherpa-onnx/csrc/online-zipformer-transducer-model.cc:InitEncoder:118
+12-23 06:27:53.059 14712 14756 W sherpa-onnx: 'attention_dims' does not exist in the metadata

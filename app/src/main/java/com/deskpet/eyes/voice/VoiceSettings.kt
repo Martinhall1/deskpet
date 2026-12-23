@@ -99,7 +99,7 @@ data class VoiceSettings(
     /** DESKTOP 模式本地称呼词确认（默认开）：本地 KWS 听到“朵朵”等称呼才上云，电视/视频声音不触发 */
     var desktopRequireName: Boolean = true,
     /** 单次会话最多对话轮数（0=不限）：避免电视/环境声把连续对话无限续下去 */
-    var maxTurnsPerSession: Int = 12,
+    var maxTurnsPerSession: Int = 30,
     /** 单次会话最长秒数（0=不限） */
     var maxSessionSec: Int = 120,
     // ---- Phase 4.7 ~ 4.10 ----
@@ -130,7 +130,7 @@ data class VoiceSettings(
     /** 云端 VAD 尾部静音时长（毫秒）：越大越不容易在用户思考停顿时抢答 */
     var vadSilenceMs: Int = 800,
     /** 本地打断门限（占满量程比例 0..1） */
-    var bargeInThreshold: Float = 0.12f,
+    var bargeInThreshold: Float = 0.02f,
     /** 本地打断确认时长（毫秒） */
     var bargeInConfirmMs: Int = 100,
     /** 本地打断回声门限系数 */
@@ -282,6 +282,16 @@ class VoiceStore(private val ctx: Context) {
             }
             prefs.edit().putBoolean("interrupt_migrated_v1", true).apply()
         }
+        // P4.11.1 根据真机实测校准：本地打断阈值改为 raw 0.02（vivo 拾音 raw 峰值约 300~1600），
+        // 单次会话上限 12→30 轮、时长 120→300 秒，避免正常长聊被强制中断
+        if (!prefs.getBoolean("interrupt_migrated_v2", false)) {
+            prefs.edit()
+                .putFloat("barge_in_threshold", 0.02f)
+                .putInt("max_turns_per_session", if (prefs.getInt("max_turns_per_session", 12) == 12) 30 else prefs.getInt("max_turns_per_session", 30))
+                .putInt("max_session_sec", if (prefs.getInt("max_session_sec", 120) == 120) 300 else prefs.getInt("max_session_sec", 300))
+                .putBoolean("interrupt_migrated_v2", true)
+                .apply()
+        }
         // P4.6 本地工具默认开启（一次性迁移旧安装；之后用户手动关闭会被保留）
         if (!prefs.getBoolean("tools_default_v2", false)) {
             prefs.edit().putBoolean("tools_enabled", true).putBoolean("tools_default_v2", true).apply()
@@ -320,8 +330,8 @@ class VoiceStore(private val ctx: Context) {
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
         desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 300),
         desktopRequireName = prefs.getBoolean("desktop_require_name", true),
-        maxTurnsPerSession = prefs.getInt("max_turns_per_session", 12),
-        maxSessionSec = prefs.getInt("max_session_sec", 120),
+        maxTurnsPerSession = prefs.getInt("max_turns_per_session", 30),
+        maxSessionSec = prefs.getInt("max_session_sec", 300),
         personaEnabled = prefs.getBoolean("persona_enabled", true),
         proactiveEnabled = prefs.getBoolean("proactive_enabled", true),
         proactiveExpression = prefs.getBoolean("proactive_expression", true),
@@ -335,7 +345,7 @@ class VoiceStore(private val ctx: Context) {
         searchModel = prefs.getString("search_model", "qwen-flash") ?: "qwen-flash",
         interruptMode = prefs.getString("interrupt_mode", "natural") ?: "natural",
         vadSilenceMs = prefs.getInt("vad_silence_ms", 800),
-        bargeInThreshold = prefs.getFloat("barge_in_threshold", 0.12f),
+        bargeInThreshold = prefs.getFloat("barge_in_threshold", 0.02f),
         bargeInConfirmMs = prefs.getInt("barge_in_confirm_ms", 100),
         bargeInEchoMargin = prefs.getFloat("barge_in_echo_margin", 1.7f),
         semanticMemoryEnabled = prefs.getBoolean("semantic_memory", true),
@@ -394,7 +404,7 @@ class VoiceStore(private val ctx: Context) {
             .putString("search_model", s.searchModel.trim().ifBlank { "qwen-flash" })
             .putString("interrupt_mode", if (s.interruptMode == "stable") "stable" else "natural")
             .putInt("vad_silence_ms", s.vadSilenceMs.coerceIn(400, 2000))
-            .putFloat("barge_in_threshold", s.bargeInThreshold.coerceIn(0.03f, 0.5f))
+            .putFloat("barge_in_threshold", s.bargeInThreshold.coerceIn(0.005f, 0.5f))
             .putInt("barge_in_confirm_ms", s.bargeInConfirmMs.coerceIn(40, 500))
             .putFloat("barge_in_echo_margin", s.bargeInEchoMargin.coerceIn(1.1f, 4f))
             .putBoolean("semantic_memory", s.semanticMemoryEnabled)

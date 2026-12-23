@@ -1,0 +1,433 @@
+{
+  "ok": true,
+  "task": "offline_cmd",
+  "elapsed_ms": 7793,
+  "result": {
+    "ok": true,
+    "asr_load_ms": 482,
+    "tts_load_ms": 3468,
+    "n": 14,
+    "correct": 12,
+    "results": [
+      {
+        "id": "cmd_mem_save",
+        "gold_action": "memory_save",
+        "gold_slot": "",
+        "text": "记住我喜欢喝无糖豆浆",
+        "intent": "memory",
+        "kw_intent": "memory",
+        "action": "memory_save",
+        "reply": "好的，我记住了。",
+        "detail": {
+          "saved": "我喜欢喝无糖豆浆"
+        },
+        "ok": true,
+        "asr_ms": 87,
+        "intent_ms": 0.734427,
+        "tts_ms": 118,
+        "tts_audio_ms": 1715,
+        "chain_ms": 207,
+        "wav": "resp_cmd_mem_save.wav"
+      },
+      {
+        "id": "cmd_mem_query",
+        "gold_action": "memory_query",
+        "gold_slot": "无糖豆浆",
+        "text": "我喜欢喝什么",
+        "intent": "unknown",
+        "kw_intent": "memory",
+        "action": "unknown",
+        "reply": "我没听清，可以再说一遍吗？",
+        "detail": {},
+        "ok": false,
+        "asr_ms": 62,
+        "intent_ms": 0.222864,
+        "tts_ms": 198,
+        "tts_audio_ms": 3521,
+        "chain_ms": 261,
+        "wav": "resp_cmd_mem_query.wav"
+      },
+      {
+        "id": "cmd_mem_birthday",
+        "gold_action": "memory_query",
+        "gold_slot": "",
+        "text": "还记得我生日是哪天吗",
+        "intent": "memory",
+        "kw_intent": "memory",
+        "action": "memory_query",
+        "reply": "我记得你说过：我喜欢喝无糖豆浆。",
+        "detail": {
+          "found": "我喜欢喝无糖豆浆"
+        },
+        "ok": true,
+        "asr_ms": 75,
+        "intent_ms": 0.519427,
+        "tts_ms": 262,
+        "tts_audio_ms": 4486,
+        "chain_ms": 339,
+        "wav": "resp_cmd_mem_birthday.wav"
+      },
+      {
+        "id": "cmd_time",
+        "gold_action": "time",
+        "gold_slot": "",
+        "text": "现在几点了",
+        "intent": "time",
+        "kw_intent": "time",
+        "action": "time",
+        "reply": "现在是7点3分。",
+        "detail": {
+          "hour": 7,
+          "minute": 3
+        },
+        "ok": true,
+        "asr_ms": 55,
+        "intent_ms": 0.653959,
+        "tts_ms": 151,
+        "tts_audio_ms": 2348,
+        "chain_ms": 208,
+        "wav": "resp_cmd_time.wav"
+      },
+      {
+        "id": "cmd_weather",
+        "gold_action": "weather_offline_fallback",
+        "gold_slot": "",
+        "text": "今天天天天气怎么样",
+        "intent": "weather",
+        "kw_intent": "weather",
+        "action": "weather_offline_fallback",
+        "reply": "现在是离线模式，查不到实时天气。",
+        "detail": {},
+        "ok": true,
+        "asr_ms": 62,
+        "intent_ms": 0.219532,
+        "tts_ms": 264,
+        "tts_audio_ms": 4958,
+        "chain_ms": 328,
+        "wav": "resp_cmd_weather.wav"
+      },
+      {
+        "id": "cmd_alarm_7",
+        "gold_action": "alarm",
+        "gold_slot": "07:00",
+        "text": "帮我定一早上七点的闹钟",
+        "intent": "alarm",
+        "kw_intent": "alarm",
+        "action": "alarm",
+        "reply": "好的，已经帮你定好7点0分的闹钟。",
+        "detail": {
+          "minutes": 420,
+          "hhmm": "07:00"
+        },
+        "ok": true,
+        "asr_ms": 92,
+        "intent_ms": 0.507031,
+        "tts_ms": 237,
+        "tts_audio_ms": 4775,
+        "chain_ms": 332,
+        "wav": "resp_cmd_alarm_7.wav"
+      },
+      {
+        "id": "cmd_alarm_wake",
+        "gold_action": "alarm",
+        "gold_slot": "08:00",
+        "text": "明天早上八点叫醒我",
+        "intent": "alarm",
+        "kw_intent": "alarm",
+        "action": "alarm",
+        "reply": "好的，已经帮你定好8点0分的闹钟。",
+        "detail": {
+          "minutes": 480,
+          "hhmm": "08:00"
+        },
+        "ok": true,
+        "asr_ms": 84,
+        "intent_ms": 0.343386,
+        "tts_ms": 239,
+        "tts_audio_ms": 4462,
+        "chain_ms": 325,
+        "wav": "resp_cmd_alarm_wake.wav"
+      },
+      {
+        "id": "cmd_countdown",
+        "gold_action": "countdown",
+        "gold_slot": "",
+        "text": "倒计时五分钟",
+        "intent": "alarm",
+        "kw_intent": "unknown",
+        "action": "countdown",
+        "reply": "好的，开始倒计时5分钟。",
+        "detail": {
+          "countdown_min": 5
+        },
+        "ok": true,
+        "asr_ms": 65,
+        "intent_ms": 0.362552,
+        "tts_ms": 183,
+        "tts_audio_ms": 3031,
+        "chain_ms": 249,
+        "wav": "resp_cmd_countdown.wav"
+      },
+      {
+        "id": "cmd_remind_10",
+        "gold_action": "reminder",
+        "gold_slot": "",
+        "text": "十分钟后提醒我观火",
+        "intent": "reminder",
+        "kw_intent": "reminder",
+        "action": "reminder",
+        "reply": "好的，到时间我会提醒你。",
+        "detail": {
+          "minutes": -1
+        },
+        "ok": true,
+        "asr_ms": 75,
+        "intent_ms": 0.25901,
+        "tts_ms": 179,
+        "tts_audio_ms": 2976,
+        "chain_ms": 255,
+        "wav": "resp_cmd_remind_10.wav"
+      },
+      {
+        "id": "cmd_remind_meeting",
+        "gold_action": "reminder",
+        "gold_slot": "15:00",
+        "text": "提醒我下午三点开会",
+        "intent": "reminder",
+        "kw_intent": "reminder",
+        "action": "reminder",
+        "reply": "好的，到时间我会提醒你。",
+        "detail": {
+          "minutes": 900
+        },
+        "ok": true,
+        "asr_ms": 76,
+        "intent_ms": 0.280157,
+        "tts_ms": 196,
+        "tts_audio_ms": 3064,
+        "chain_ms": 273,
+        "wav": "resp_cmd_remind_meeting.wav"
+      },
+      {
+        "id": "cmd_stop",
+        "gold_action": "stop_playback",
+        "gold_slot": "",
+        "text": "停止播放",
+        "intent": "stop_playback",
+        "kw_intent": "stop_playback",
+        "action": "stop_playback",
+        "reply": "好的，已经停止播放。",
+        "detail": {},
+        "ok": true,
+        "asr_ms": 46,
+        "intent_ms": 0.234114,
+        "tts_ms": 163,
+        "tts_audio_ms": 2524,
+        "chain_ms": 210,
+        "wav": "resp_cmd_stop.wav"
+      },
+      {
+        "id": "cmd_stop2",
+        "gold_action": "stop_playback",
+        "gold_slot": "",
+        "text": "别说了",
+        "intent": "stop_playback",
+        "kw_intent": "stop_playback",
+        "action": "stop_playback",
+        "reply": "好的，已经停止播放。",
+        "detail": {},
+        "ok": true,
+        "asr_ms": 41,
+        "intent_ms": 0.197604,
+        "tts_ms": 144,
+        "tts_audio_ms": 2301,
+        "chain_ms": 187,
+        "wav": "resp_cmd_stop2.wav"
+      },
+      {
+        "id": "cmd_volume_up",
+        "gold_action": "volume",
+        "gold_slot": "up",
+        "text": "把音量调大一点",
+        "intent": "volume",
+        "kw_intent": "volume",
+        "action": "volume",
+        "reply": "好的，音量调大一点。",
+        "detail": {
+          "direction": "up",
+          "percent": -1
+        },
+        "ok": true,
+        "asr_ms": 68,
+        "intent_ms": 0.34323,
+        "tts_ms": 151,
+        "tts_audio_ms": 2286,
+        "chain_ms": 220,
+        "wav": "resp_cmd_volume_up.wav"
+      },
+      {
+        "id": "cmd_volume_30",
+        "gold_action": "volume",
+        "gold_slot": "30",
+        "text": "因两条道三十",
+        "intent": "unknown",
+        "kw_intent": "unknown",
+        "action": "unknown",
+        "reply": "我没听清，可以再说一遍吗？",
+        "detail": {},
+        "ok": false,
+        "asr_ms": 98,
+        "intent_ms": 0.292343,
+        "tts_ms": 193,
+        "tts_audio_ms": 3400,
+        "chain_ms": 297,
+        "wav": "resp_cmd_volume_30.wav"
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 90657,
+    "rss_kb": 75740,
+    "private_dirty_kb": 38164,
+    "shared_dirty_kb": 37576,
+    "vm_hwm_kb": 566772,
+    "vm_rss_kb": 180212,
+    "threads": 33,
+    "cpu_self_ms": 42970,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 90657,
+    "rss_kb": 75740,
+    "private_dirty_kb": 38164,
+    "shared_dirty_kb": 37576,
+    "vm_hwm_kb": 566772,
+    "vm_rss_kb": 257660,
+    "threads": 33,
+    "cpu_self_ms": 56370,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "offline_cmd",
+    "spec": {
+      "asr": {
+        "model_type": "zipformer",
+        "encoder": "models/asr/encoder-epoch-99-avg-1.int8.onnx",
+        "decoder": "models/asr/decoder-epoch-99-avg-1.int8.onnx",
+        "joiner": "models/asr/joiner-epoch-99-avg-1.int8.onnx",
+        "tokens": "models/asr/tokens.txt",
+        "threads": 2
+      },
+      "tts": {
+        "model_dir": "models/tts",
+        "threads": 2
+      },
+      "sid": 0,
+      "speed": 1.0,
+      "chunk_ms": 100,
+      "tail_pad_ms": 500,
+      "reset_memory": true,
+      "commands": [
+        {
+          "id": "cmd_mem_save",
+          "path": "wavs/asr16/hh_cmd_mem_save.wav",
+          "gold_action": "memory_save",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_mem_query",
+          "path": "wavs/asr16/hh_cmd_mem_query.wav",
+          "gold_action": "memory_query",
+          "gold_slot": "无糖豆浆"
+        },
+        {
+          "id": "cmd_mem_birthday",
+          "path": "wavs/asr16/hh_cmd_mem_birthday.wav",
+          "gold_action": "memory_query",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_time",
+          "path": "wavs/asr16/hh_cmd_time.wav",
+          "gold_action": "time",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_weather",
+          "path": "wavs/asr16/hh_cmd_weather.wav",
+          "gold_action": "weather_offline_fallback",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_alarm_7",
+          "path": "wavs/asr16/hh_cmd_alarm_7.wav",
+          "gold_action": "alarm",
+          "gold_slot": "07:00"
+        },
+        {
+          "id": "cmd_alarm_wake",
+          "path": "wavs/asr16/hh_cmd_alarm_wake.wav",
+          "gold_action": "alarm",
+          "gold_slot": "08:00"
+        },
+        {
+          "id": "cmd_countdown",
+          "path": "wavs/asr16/hh_cmd_countdown.wav",
+          "gold_action": "countdown",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_remind_10",
+          "path": "wavs/asr16/hh_cmd_remind_10.wav",
+          "gold_action": "reminder",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_remind_meeting",
+          "path": "wavs/asr16/hh_cmd_remind_meeting.wav",
+          "gold_action": "reminder",
+          "gold_slot": "15:00"
+        },
+        {
+          "id": "cmd_stop",
+          "path": "wavs/asr16/hh_cmd_stop.wav",
+          "gold_action": "stop_playback",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_stop2",
+          "path": "wavs/asr16/hh_cmd_stop2.wav",
+          "gold_action": "stop_playback",
+          "gold_slot": ""
+        },
+        {
+          "id": "cmd_volume_up",
+          "path": "wavs/asr16/hh_cmd_volume_up.wav",
+          "gold_action": "volume",
+          "gold_slot": "up"
+        },
+        {
+          "id": "cmd_volume_30",
+          "path": "wavs/asr16/hh_cmd_volume_30.wav",
+          "gold_action": "volume",
+          "gold_slot": "30"
+        }
+      ]
+    },
+    "spec_name": "spec_offline_14m_hh.json",
+    "wall_s": 8.8,
+    "device_before": {
+      "level": 100,
+      "temp_c": 22.5,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 22.5,
+      "voltage": 4980736
+    },
+    "tag": "airhh",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_offline_cmd_airhh_20261223_070329.json"
+  }
+}

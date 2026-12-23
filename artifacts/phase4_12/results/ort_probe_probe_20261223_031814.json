@@ -1,0 +1,424 @@
+{
+  "ok": true,
+  "task": "probe",
+  "elapsed_ms": 174,
+  "result": {
+    "flavor": "ort",
+    "model": "V2232A",
+    "manufacturer": "vivo",
+    "android": "16",
+    "sdk": 36,
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "armeabi"
+    ],
+    "cores": 8,
+    "cpu_freq": [
+      {
+        "cpu": 0,
+        "max_khz": 2016000,
+        "min_khz": 300000
+      },
+      {
+        "cpu": 1,
+        "max_khz": 2016000,
+        "min_khz": 300000
+      },
+      {
+        "cpu": 2,
+        "max_khz": 2016000,
+        "min_khz": 300000
+      },
+      {
+        "cpu": 3,
+        "max_khz": 2016000,
+        "min_khz": 300000
+      },
+      {
+        "cpu": 4,
+        "max_khz": 2745600,
+        "min_khz": 633600
+      },
+      {
+        "cpu": 5,
+        "max_khz": 2745600,
+        "min_khz": 633600
+      },
+      {
+        "cpu": 6,
+        "max_khz": 2745600,
+        "min_khz": 633600
+      },
+      {
+        "cpu": 7,
+        "max_khz": 3187200,
+        "min_khz": 787200
+      }
+    ],
+    "mem_total_kb": 11541672,
+    "mem_avail_kb": 5656240,
+    "low_memory": false,
+    "mem_class_mb": 256,
+    "large_mem_class_mb": 512,
+    "proc_meminfo": {
+      "MemTotal": "11603112 kB",
+      "MemFree": "714552 kB",
+      "MemAvailable": "5656240 kB",
+      "Buffers": "5828 kB",
+      "Cached": "4921048 kB",
+      "SwapTotal": "12582908 kB",
+      "SwapFree": "8964680 kB"
+    },
+    "features": [
+      {
+        "name": "android.hardware.vulkan.compute",
+        "has": true
+      },
+      {
+        "name": "android.hardware.vulkan.level",
+        "has": true
+      },
+      {
+        "name": "android.hardware.vulkan.version",
+        "has": true
+      },
+      {
+        "name": "android.hardware.neuralnetworks",
+        "has": false
+      },
+      {
+        "name": "android.hardware.gpu",
+        "has": false
+      },
+      {
+        "name": "android.hardware.opencl",
+        "has": false
+      },
+      {
+        "name": "android.hardware.audio.low_latency",
+        "has": true
+      },
+      {
+        "name": "android.hardware.microphone",
+        "has": true
+      }
+    ],
+    "nnapi_error": "ClassNotFoundException: android.neuralnetworks.NeuralNetworks",
+    "battery": {
+      "level": 100,
+      "temp_c": 19.7,
+      "voltage_mv": 4344,
+      "charging": 5
+    },
+    "thermal_zones": [
+      {
+        "zone": "thermal_zone22",
+        "type": "aoss-0",
+        "temp_c": 28.9
+      },
+      {
+        "zone": "thermal_zone23",
+        "type": "cpuss-0",
+        "temp_c": 34
+      },
+      {
+        "zone": "thermal_zone24",
+        "type": "cpuss-1",
+        "temp_c": 32.4
+      },
+      {
+        "zone": "thermal_zone25",
+        "type": "cpuss-2",
+        "temp_c": 37.1
+      },
+      {
+        "zone": "thermal_zone26",
+        "type": "cpuss-3",
+        "temp_c": 37.1
+      },
+      {
+        "zone": "thermal_zone27",
+        "type": "cpu-1-0",
+        "temp_c": 37.1
+      },
+      {
+        "zone": "thermal_zone28",
+        "type": "cpu-1-1",
+        "temp_c": 41.8
+      },
+      {
+        "zone": "thermal_zone29",
+        "type": "cpu-1-2",
+        "temp_c": 38.3
+      },
+      {
+        "zone": "thermal_zone30",
+        "type": "cpu-1-3",
+        "temp_c": 43.8
+      },
+      {
+        "zone": "thermal_zone31",
+        "type": "cpu-1-4",
+        "temp_c": 37.1
+      },
+      {
+        "zone": "thermal_zone32",
+        "type": "cpu-1-5",
+        "temp_c": 35.6
+      },
+      {
+        "zone": "thermal_zone33",
+        "type": "cpu-1-6",
+        "temp_c": 34
+      },
+      {
+        "zone": "thermal_zone34",
+        "type": "cpu-1-7",
+        "temp_c": 32.8
+      },
+      {
+        "zone": "thermal_zone35",
+        "type": "cpu-1-8",
+        "temp_c": 33.6
+      },
+      {
+        "zone": "thermal_zone36",
+        "type": "gpuss-0",
+        "temp_c": 27.3
+      },
+      {
+        "zone": "thermal_zone37",
+        "type": "gpuss-1",
+        "temp_c": 27.3
+      },
+      {
+        "zone": "thermal_zone38",
+        "type": "aoss-1",
+        "temp_c": 28.9
+      },
+      {
+        "zone": "thermal_zone39",
+        "type": "cpu-0-0",
+        "temp_c": 30.5
+      },
+      {
+        "zone": "thermal_zone40",
+        "type": "cpu-0-1",
+        "temp_c": 32
+      },
+      {
+        "zone": "thermal_zone41",
+        "type": "cpu-0-2",
+        "temp_c": 31.3
+      },
+      {
+        "zone": "thermal_zone42",
+        "type": "cpu-0-3",
+        "temp_c": 32.8
+      },
+      {
+        "zone": "thermal_zone43",
+        "type": "nspss-0",
+        "temp_c": 27.7
+      },
+      {
+        "zone": "thermal_zone44",
+        "type": "nspss-1",
+        "temp_c": 26.2
+      },
+      {
+        "zone": "thermal_zone45",
+        "type": "nspss-2",
+        "temp_c": 27
+      },
+      {
+        "zone": "thermal_zone46",
+        "type": "video",
+        "temp_c": 29.3
+      },
+      {
+        "zone": "thermal_zone47",
+        "type": "ddr",
+        "temp_c": 28.5
+      },
+      {
+        "zone": "thermal_zone48",
+        "type": "mdmss-0",
+        "temp_c": 28.1
+      },
+      {
+        "zone": "thermal_zone49",
+        "type": "mdmss-1",
+        "temp_c": 25.8
+      },
+      {
+        "zone": "thermal_zone50",
+        "type": "mdmss-2",
+        "temp_c": 26.6
+      },
+      {
+        "zone": "thermal_zone51",
+        "type": "mdmss-3",
+        "temp_c": 27.3
+      },
+      {
+        "zone": "thermal_zone52",
+        "type": "camera-0",
+        "temp_c": 27
+      },
+      {
+        "zone": "thermal_zone53",
+        "type": "camera-1",
+        "temp_c": 27
+      },
+      {
+        "zone": "thermal_zone55",
+        "type": "pm8350_tz",
+        "temp_c": 23.324
+      },
+      {
+        "zone": "thermal_zone56",
+        "type": "pm8350c_tz",
+        "temp_c": 37
+      },
+      {
+        "zone": "thermal_zone60",
+        "type": "pm8350b_tz",
+        "temp_c": 23.224
+      },
+      {
+        "zone": "thermal_zone67",
+        "type": "pmr735a_tz",
+        "temp_c": 23.458
+      },
+      {
+        "zone": "thermal_zone69",
+        "type": "pm8450_tz",
+        "temp_c": 37
+      },
+      {
+        "zone": "thermal_zone70",
+        "type": "4g-pa-therm-usr",
+        "temp_c": 23.529
+      },
+      {
+        "zone": "thermal_zone71",
+        "type": "5g-pa-therm-usr",
+        "temp_c": 23.027
+      },
+      {
+        "zone": "thermal_zone72",
+        "type": "wifi-therm-usr",
+        "temp_c": 23.131
+      },
+      {
+        "zone": "thermal_zone73",
+        "type": "skin-msm-therm",
+        "temp_c": 24.322
+      },
+      {
+        "zone": "thermal_zone74",
+        "type": "camera-therm",
+        "temp_c": 23.576
+      },
+      {
+        "zone": "thermal_zone75",
+        "type": "quiet_therm",
+        "temp_c": 21.679
+      },
+      {
+        "zone": "thermal_zone76",
+        "type": "rear-cam-therm",
+        "temp_c": 20.788
+      },
+      {
+        "zone": "thermal_zone77",
+        "type": "conn-therm",
+        "temp_c": 20.125
+      },
+      {
+        "zone": "thermal_zone78",
+        "type": "xo-therm",
+        "temp_c": 22.011
+      },
+      {
+        "zone": "thermal_zone79",
+        "type": "modem_therm",
+        "temp_c": 20.74
+      },
+      {
+        "zone": "thermal_zone81",
+        "type": "bq_bms",
+        "temp_c": 20.1
+      },
+      {
+        "zone": "thermal_zone82",
+        "type": "usb",
+        "temp_c": 19
+      },
+      {
+        "zone": "thermal_zone83",
+        "type": "battery",
+        "temp_c": 19.7
+      },
+      {
+        "zone": "thermal_zone84",
+        "type": "vir_tshell",
+        "temp_c": 21.61
+      }
+    ],
+    "display_refresh_hz": 120.00000762939453,
+    "engine": {
+      "ort_providers": [
+        "CPU",
+        "NNAPI",
+        "XNNPACK",
+        "WEBGPU"
+      ],
+      "nnapi_ep_option_ok": true
+    },
+    "ok": true
+  },
+  "mem_before": {
+    "pss_kb": 23788,
+    "rss_kb": 35680,
+    "private_dirty_kb": 21072,
+    "shared_dirty_kb": 14608,
+    "vm_hwm_kb": 110452,
+    "vm_rss_kb": 110452,
+    "threads": 17,
+    "cpu_self_ms": 260,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 37062,
+    "rss_kb": 43300,
+    "private_dirty_kb": 26312,
+    "shared_dirty_kb": 16988,
+    "vm_hwm_kb": 126164,
+    "vm_rss_kb": 126164,
+    "threads": 17,
+    "cpu_self_ms": 500,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "ort",
+    "task": "probe",
+    "spec": {},
+    "spec_name": "probe.json",
+    "wall_s": 1.5,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.7,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.7,
+      "voltage": 4980736
+    },
+    "tag": "probe",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\ort_probe_probe_20261223_031814.json"
+  }
+}

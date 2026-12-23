@@ -1,0 +1,104 @@
+{
+  "ok": true,
+  "task": "vad",
+  "elapsed_ms": 260,
+  "result": {
+    "ok": true,
+    "load_ms": 51,
+    "results": [
+      {
+        "id": "t0",
+        "duration_ms": 5600,
+        "speech_windows": 121,
+        "speech_ms": 3872,
+        "last_speech_end_ms": 5216,
+        "trailing_silence_ms": 384,
+        "infer_ms": 37,
+        "ms_per_window": 0.21142857142857144,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false
+        },
+        "flags": "0000000000000000000111111111111111111111111111111111111100000000001111111111111111111111111111111100000000000001111111111111111111111111111111111111111111111111111000000000000"
+      },
+      {
+        "id": "t1",
+        "duration_ms": 5152,
+        "speech_windows": 130,
+        "speech_ms": 4160,
+        "last_speech_end_ms": 5120,
+        "trailing_silence_ms": 32,
+        "infer_ms": 34,
+        "ms_per_window": 0.2111801242236025,
+        "decisions": {
+          "300": false,
+          "500": false,
+          "800": false,
+          "1200": false
+        },
+        "flags": "00000000000001111111111111111111111111111111111111111111111000000000000000001111111111111111111111111111111111111111111111111111111111111111111111111111111111110"
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 24387,
+    "rss_kb": 36944,
+    "private_dirty_kb": 20988,
+    "shared_dirty_kb": 15956,
+    "vm_hwm_kb": 112556,
+    "vm_rss_kb": 112556,
+    "threads": 17,
+    "cpu_self_ms": 440,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 56273,
+    "rss_kb": 51140,
+    "private_dirty_kb": 32316,
+    "shared_dirty_kb": 18824,
+    "vm_hwm_kb": 150892,
+    "vm_rss_kb": 146104,
+    "threads": 17,
+    "cpu_self_ms": 780,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "vad",
+    "spec": {
+      "model": "models/silero_vad.onnx",
+      "wavs": [
+        {
+          "id": "t0",
+          "path": "wavs/t0.wav"
+        },
+        {
+          "id": "t1",
+          "path": "wavs/t1.wav"
+        }
+      ],
+      "thresholds_ms": [
+        300,
+        500,
+        800,
+        1200
+      ]
+    },
+    "spec_name": "spec_vad_smoke.json",
+    "wall_s": 1.9,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.2,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.2,
+      "voltage": 4980736
+    },
+    "tag": "smoke5",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_vad_smoke5_20261223_042026.json"
+  }
+}

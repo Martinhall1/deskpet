@@ -1,0 +1,37 @@
+{
+  "ok": false,
+  "task": "embed",
+  "elapsed_ms": 6,
+  "error": "FileNotFoundException: /data/user/0/com.deskpet.bench.ort/files/bench/spec_embed_timing_t4.json: open failed: ENOENT (No such file or directory)",
+  "stack": "java.io.FileNotFoundException: /data/user/0/com.deskpet.bench.ort/files/bench/spec_embed_timing_t4.json: open failed: ENOENT (No such file or directory)\n\tat libcore.io.IoBridge.open(IoBridge.java:574)\n\tat java.io.FileInputStream.<init>(FileInputStream.java:179)\n\tat kotlin.io.FilesKt__FileReadWriteKt.readText(FileReadWrite.kt:125)\n\tat kotlin.io.FilesKt__FileReadWriteKt.readText$default(FileReadWrite.kt:125)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:16)\n\tat com.deskpet.bench.BenchInstrumentation.onStart$lambda$1(BenchInstrumentation.kt:39)\n\tat com.deskpet.bench.BenchInstrumentation.$r8$lambda$5BAKS-EXSMELcivFhODJI30W1Bg(Unknown Source:0)\n\tat com.deskpet.bench.BenchInstrumentation$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\nCaused by: android.system.ErrnoException: open failed: ENOENT (No such file or directory)\n\tat libcore.io.Linux.open(Native Method)\n\tat libcore.io.ForwardingOs.open(ForwardingOs.java:568)\n\tat libcore.io.BlockGuardOs.open(BlockGuardOs.java:274)\n\tat libcore.io.ForwardingOs.open(ForwardingOs.java:568)\n\tat android.app.ActivityThread$AndroidOs.open(ActivityThread.java:10260)\n\tat libcore.io.IoBridge.open(IoBridge.java:560)\n\t... 8 more\n",
+  "_meta": {
+    "flavor": "ort",
+    "task": "embed",
+    "spec": {
+      "model": "models/bge-small-zh-v1.5/model_quantized.onnx",
+      "vocab": "models/bge-small-zh-v1.5/vocab.txt",
+      "threads": 4,
+      "max_len": 96,
+      "batch_size": 8,
+      "warmup": 10,
+      "iters": 100,
+      "timing_text": "我今天早上吃了两个包子，然后去公司上班。",
+      "top_k": 5,
+      "out_bin": "x"
+    },
+    "spec_name": "spec_embed_timing_t4.json",
+    "wall_s": 2.1,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "tag": "timing_t4",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\ort_embed_timing_t4_20261223_033452.json"
+  }
+}

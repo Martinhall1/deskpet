@@ -1,0 +1,84 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.deskpet.bench'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.deskpet.bench"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    flavorDimensions "engine"
+    productFlavors {
+        // sherpa-onnx 运行时（ASR/TTS/VAD/声纹/KWS）
+        sherpa {
+            dimension "engine"
+            applicationIdSuffix ".sherpa"
+        }
+        // ONNX Runtime Java API（bge 向量 / smart-turn）
+        ort {
+            dimension "engine"
+            applicationIdSuffix ".ort"
+        }
+    }
+
+    // 按 ABI 拆包：默认只出 arm64-v8a（vivo 真机）；-Pabi=x86_64 出 WSA 包
+    def targetAbi = (project.findProperty("abi") ?: "arm64-v8a").toString().trim()
+    splits {
+        abi {
+            enable true
+            reset()
+            include targetAbi
+            universalApk false
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['src/main/java']
+        }
+        sherpa {
+            java.srcDirs = ['src/sherpa/java']
+            // 复用正式工程已验证的 sherpa-onnx 原生库，不复制、不改动
+            jniLibs.srcDirs = ['../../app/src/main/jniLibs']
+        }
+        ort {
+            java.srcDirs = ['src/ort/java']
+        }
+    }
+
+    packagingOptions {
+        // sherpa flavor 用 classes jar 编译，但原生库由 jniLibs 提供；排除 jar 内可能重复的 so
+        jniLibs {
+            pickFirsts += ['**/libonnxruntime.so', '**/libsherpa-onnx-jni.so']
+        }
+    }
+}
+
+dependencies {
+    // sherpa-onnx JNI 类：两个 flavor 都编译，运行时仅 sherpa flavor 使用
+    implementation files('../../app/libs/sherpa-onnx-classes.jar')
+    // ONNX Runtime Android（仅 ort flavor 打包原生库与 JNI）
+    ortImplementation 'com.microsoft.onnxruntime:onnxruntime-android:1.28.0'
+}

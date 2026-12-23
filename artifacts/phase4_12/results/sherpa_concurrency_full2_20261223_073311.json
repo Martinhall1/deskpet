@@ -1,0 +1,135 @@
+{
+  "ok": true,
+  "task": "concurrency",
+  "elapsed_ms": 25544,
+  "result": {
+    "ok": true,
+    "wall_ms": 20153,
+    "load_ms": {
+      "asr": 1268,
+      "tts": 3379
+    },
+    "cpu_ms": 119892,
+    "cpu_pct": 594.9089465588249,
+    "mem_before": {
+      "pss_kb": 85839,
+      "rss_kb": 42992,
+      "private_dirty_kb": 19196,
+      "shared_dirty_kb": 23796,
+      "vm_hwm_kb": 731832,
+      "vm_rss_kb": 539128,
+      "threads": 36,
+      "cpu_self_ms": 200460,
+      "_unused": 52
+    },
+    "mem_after": {
+      "pss_kb": 85839,
+      "rss_kb": 42992,
+      "private_dirty_kb": 19196,
+      "shared_dirty_kb": 23796,
+      "vm_hwm_kb": 731832,
+      "vm_rss_kb": 726844,
+      "threads": 36,
+      "cpu_self_ms": 320370,
+      "_unused": 52
+    },
+    "asr": {
+      "chunks": 4220,
+      "decode_ms": 18964,
+      "audio_ms": 422000,
+      "rtf": 0.044938388625592414
+    },
+    "vad": {
+      "windows": 19063,
+      "infer_ms": 11244,
+      "ms_per_window": 0.5898337092797566
+    },
+    "speaker": {
+      "n": 97,
+      "ms": 20096,
+      "ms_mean": 207.17525773195877
+    },
+    "tts": {
+      "n": 64,
+      "ms": 20048,
+      "ms_mean": 313.25
+    },
+    "frames": {
+      "n": 1204,
+      "p50_ms": 16,
+      "p95_ms": 16,
+      "max_ms": 26,
+      "dropped_gt25ms": 1,
+      "fps": 59.742966307745746
+    }
+  },
+  "mem_before": {
+    "pss_kb": 85839,
+    "rss_kb": 42992,
+    "private_dirty_kb": 19196,
+    "shared_dirty_kb": 23796,
+    "vm_hwm_kb": 731832,
+    "vm_rss_kb": 172528,
+    "threads": 34,
+    "cpu_self_ms": 195300,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 85839,
+    "rss_kb": 42992,
+    "private_dirty_kb": 19196,
+    "shared_dirty_kb": 23796,
+    "vm_hwm_kb": 731832,
+    "vm_rss_kb": 352888,
+    "threads": 34,
+    "cpu_self_ms": 320540,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "concurrency",
+    "spec": {
+      "duration_ms": 20000,
+      "asr": {
+        "model_type": "zipformer2_ctc",
+        "encoder": "models/asr_ctc/model.int8.onnx",
+        "tokens": "models/asr_ctc/tokens.txt",
+        "threads": 2
+      },
+      "tts": {
+        "model_dir": "models/tts",
+        "threads": 2
+      },
+      "vad_model": "models/silero_vad_v5.onnx",
+      "speaker_model": "models/speaker_campplus_zh_en.onnx",
+      "asr_wav": "wavs/asr/cmd_alarm_7.wav",
+      "vad_wav": "wavs/turn/s01_complete_sil800.wav",
+      "spk_wav": "wavs/speaker/spk0_a.wav",
+      "tts_text": "好的，我在呢，已经帮你定好闹钟。",
+      "kws": {
+        "encoder": "models/kws/encoder.onnx",
+        "decoder": "models/kws/decoder.onnx",
+        "joiner": "models/kws/joiner.onnx",
+        "tokens": "models/kws/tokens.txt",
+        "keywords": "models/kws/keywords.txt",
+        "threads": 1
+      },
+      "kws_wav": "wavs/kws/pos_h0.wav",
+      "keywords_pinyin": "d uǒ d uǒ @朵朵 #0.58/"
+    },
+    "spec_name": "spec_conc_sherpa.json",
+    "wall_s": 26.6,
+    "device_before": {
+      "level": 100,
+      "temp_c": 21.0,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 21.0,
+      "voltage": 4980736
+    },
+    "tag": "full2",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_concurrency_full2_20261223_073311.json"
+  }
+}

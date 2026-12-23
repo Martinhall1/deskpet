@@ -69,6 +69,11 @@ class QwenOmniProvider : RealtimeProvider {
     }
 
     override fun cancelResponse() {
+        // 服务端已无进行中的回答时不发送 cancel（否则返回 invalid_value 错误）
+        if (!responseActive) {
+            Log.i(TAG, "CANCEL_SKIP active=false")
+            return
+        }
         cancelRequested = true
         val ok = try {
             ws?.send("""{"type":"response.cancel"}""") ?: false

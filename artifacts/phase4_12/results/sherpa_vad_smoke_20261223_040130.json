@@ -1,0 +1,44 @@
+{
+  "ok": false,
+  "task": "vad",
+  "elapsed_ms": 141,
+  "error": "IllegalArgumentException: Invalid VadConfig: failed to create native Vad",
+  "stack": "java.lang.IllegalArgumentException: Invalid VadConfig: failed to create native Vad\n\tat com.k2fsa.sherpa.onnx.Vad.<init>(Vad.kt:47)\n\tat com.deskpet.bench.FlavorTasks.vadTask(FlavorTasks.kt:282)\n\tat com.deskpet.bench.FlavorTasks.run(FlavorTasks.kt:47)\n\tat com.deskpet.bench.BenchMain.run(BenchMain.kt:22)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:33)\n\tat com.deskpet.bench.BenchInstrumentation.onStart$lambda$3(BenchInstrumentation.kt:46)\n\tat com.deskpet.bench.BenchInstrumentation.$r8$lambda$HdLLJfK7-AMQgrFM9MXXEXyhkoU(Unknown Source:0)\n\tat com.deskpet.bench.BenchInstrumentation$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\n",
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "vad",
+    "spec": {
+      "model": "models/silero_vad.onnx",
+      "wavs": [
+        {
+          "id": "t0",
+          "path": "wavs/t0.wav"
+        },
+        {
+          "id": "t1",
+          "path": "wavs/t1.wav"
+        }
+      ],
+      "thresholds_ms": [
+        300,
+        500,
+        800,
+        1200
+      ]
+    },
+    "spec_name": "spec_vad_smoke.json",
+    "wall_s": 2.0,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "tag": "smoke",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_vad_smoke_20261223_040130.json"
+  }
+}

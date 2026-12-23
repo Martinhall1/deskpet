@@ -1,0 +1,117 @@
+{
+  "ok": true,
+  "task": "tts",
+  "elapsed_ms": 4562,
+  "result": {
+    "ok": true,
+    "load_ms": 3858,
+    "num_speakers": 1,
+    "results": [
+      {
+        "id": "sp60_a",
+        "text": "今天天气真不错，我们出去走走吧。",
+        "ms": 150,
+        "audio_ms": 2469,
+        "rtf": 0.060753341433778855,
+        "sample_rate": 8000,
+        "samples": 19753,
+        "wav": "tts_s60_sp60_a.wav"
+      },
+      {
+        "id": "sp60_b",
+        "text": "记得下午三点要把文件发给客户。",
+        "ms": 177,
+        "audio_ms": 3407,
+        "rtf": 0.05195186380980334,
+        "sample_rate": 8000,
+        "samples": 27257,
+        "wav": "tts_s60_sp60_b.wav"
+      },
+      {
+        "id": "sp60_c",
+        "text": "我晚上想吃清淡一点的面条。",
+        "ms": 135,
+        "audio_ms": 2249,
+        "rtf": 0.06002667852378835,
+        "sample_rate": 8000,
+        "samples": 17994,
+        "wav": "tts_s60_sp60_c.wav"
+      },
+      {
+        "id": "sp60_d",
+        "text": "这个周末你有空一起去看电影吗。",
+        "ms": 150,
+        "audio_ms": 2643,
+        "rtf": 0.056753688989784334,
+        "sample_rate": 8000,
+        "samples": 21146,
+        "wav": "tts_s60_sp60_d.wav"
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 29215,
+    "rss_kb": 38956,
+    "private_dirty_kb": 24596,
+    "shared_dirty_kb": 14360,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 192616,
+    "threads": 33,
+    "cpu_self_ms": 58820,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 29215,
+    "rss_kb": 38956,
+    "private_dirty_kb": 24596,
+    "shared_dirty_kb": 14360,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 235700,
+    "threads": 33,
+    "cpu_self_ms": 63910,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "tts",
+    "spec": {
+      "model_dir": "models/tts",
+      "threads": 2,
+      "sid": 60,
+      "speed": 1.0,
+      "out_prefix": "tts_s60",
+      "texts": [
+        {
+          "id": "sp60_a",
+          "text": "今天天气真不错，我们出去走走吧。"
+        },
+        {
+          "id": "sp60_b",
+          "text": "记得下午三点要把文件发给客户。"
+        },
+        {
+          "id": "sp60_c",
+          "text": "我晚上想吃清淡一点的面条。"
+        },
+        {
+          "id": "sp60_d",
+          "text": "这个周末你有空一起去看电影吗。"
+        }
+      ]
+    },
+    "spec_name": "spec_tts_s60.json",
+    "wall_s": 6.1,
+    "device_before": {
+      "level": 100,
+      "temp_c": 20.0,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 20.0,
+      "voltage": 4980736
+    },
+    "tag": "s60",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_tts_s60_20261223_044741.json"
+  }
+}

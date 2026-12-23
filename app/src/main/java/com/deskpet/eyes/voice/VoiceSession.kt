@@ -119,6 +119,7 @@ class VoiceSession(
     private var sessionId = -1L
     private var connectStartedAt = 0L
     private var connectedAt = 0L
+    private var connectReadyMs = 0L
     private var uplinkBytes = 0L
     private var downlinkBytes = 0L
     private var turns = 0
@@ -242,8 +243,16 @@ class VoiceSession(
     private fun performBarge(source: String, peak: Int, echo: Int) {
         if (!isActive) return
         val p = provider ?: return
-        val wasSpeaking = state == State.SPEAKING || audio.isPlaying || responseActive
-        if (!wasSpeaking) return
+        val responseLive = state == State.SPEAKING || responseActive
+        if (!responseLive) {
+            // 回答已经结束（进入 FOLLOW_UP / 聆听态），只是尾音还在播放：只停尾音，不取消云端回答，
+            // 避免向服务端发送无效 response.cancel（实测会报 Conversation has no active response）
+            if (audio.isPlaying) {
+                val stopMs = audio.suppressOutput()
+                Log.i(TAG, "TAIL_STOP source=$source stop_ms=$stopMs")
+            }
+            return
+        }
         bargeRequestAt = SystemClock.elapsedRealtime()
         val stopMs = audio.suppressOutput()
         interruptedResponse = true
@@ -837,7 +846,7 @@ class VoiceSession(
     fun applyInterruptParams(threshold: Float?, confirmMs: Int?, echoMargin: Float?, vadSilenceMs: Int?): String {
         val store = VoiceStore(appCtx)
         val s = store.load()
-        if (threshold != null) s.bargeInThreshold = threshold.coerceIn(0.03f, 0.5f)
+        if (threshold != null) s.bargeInThreshold = threshold.coerceIn(0.005f, 0.5f)
         if (confirmMs != null) s.bargeInConfirmMs = confirmMs.coerceIn(40, 500)
         if (echoMargin != null) s.bargeInEchoMargin = echoMargin.coerceIn(1.1f, 4f)
         if (vadSilenceMs != null) s.vadSilenceMs = vadSilenceMs.coerceIn(400, 2000)
@@ -1082,6 +1091,7 @@ class VoiceSession(
         sessionId = store.startSession(resolvedModel)
         connectStartedAt = SystemClock.elapsedRealtime()
         connectedAt = 0L
+        connectReadyMs = 0L
         uplinkBytes = 0
         downlinkBytes = 0
         turns = 0
@@ -1157,7 +1167,7 @@ class VoiceSession(
         }
 
         val now = SystemClock.elapsedRealtime()
-        val connectMs = if (connectedAt > 0L) now - connectedAt else 0L
+        val connectMs = connectReadyMs
         val endedSession = sessionId
         val endedConversation = conversationId
         val endedTurns = turns
@@ -1206,6 +1216,7 @@ class VoiceSession(
         }
         sessionId = -1L
         connectedAt = 0L
+        connectReadyMs = 0L
         uplinkBytes = 0
         downlinkBytes = 0
         turns = 0
@@ -1376,6 +1387,7 @@ class VoiceSession(
                         applyAudioMode(prof)
                     }
                     connectedAt = SystemClock.elapsedRealtime()
+                    connectReadyMs = if (connectStartedAt > 0L) connectedAt - connectStartedAt else 0L
                     lastActivity = connectedAt
                     reconnectAttempt = 0
                     // 只补发「唤醒之后」的音频（最多 3 秒），唤醒前的环境声音永远不会上传

@@ -1,0 +1,431 @@
+{
+ "results": {
+  "e001": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 519.8,
+   "in": 82,
+   "out": 1
+  },
+  "e002": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 509.2,
+   "in": 81,
+   "out": 1
+  },
+  "e003": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 453.9,
+   "in": 80,
+   "out": 1
+  },
+  "e004": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 543.1,
+   "in": 80,
+   "out": 1
+  },
+  "e005": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 331.4,
+   "in": 78,
+   "out": 1
+  },
+  "e006": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 248.5,
+   "in": 81,
+   "out": 1
+  },
+  "e007": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 332.1,
+   "in": 76,
+   "out": 1
+  },
+  "e008": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 338.2,
+   "in": 80,
+   "out": 1
+  },
+  "e009": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 321.3,
+   "in": 79,
+   "out": 1
+  },
+  "e010": {
+   "label": "happy",
+   "raw": "happy",
+   "ms": 332.1,
+   "in": 79,
+   "out": 1
+  },
+  "e011": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 323.3,
+   "in": 79,
+   "out": 1
+  },
+  "e012": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 317.3,
+   "in": 78,
+   "out": 1
+  },
+  "e013": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 332.4,
+   "in": 78,
+   "out": 1
+  },
+  "e014": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 353.1,
+   "in": 78,
+   "out": 1
+  },
+  "e015": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 231.6,
+   "in": 80,
+   "out": 1
+  },
+  "e016": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 283.0,
+   "in": 78,
+   "out": 1
+  },
+  "e017": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 319.6,
+   "in": 76,
+   "out": 1
+  },
+  "e018": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 281.0,
+   "in": 75,
+   "out": 1
+  },
+  "e019": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 320.6,
+   "in": 80,
+   "out": 1
+  },
+  "e020": {
+   "label": "sad",
+   "raw": "sad",
+   "ms": 311.8,
+   "in": 76,
+   "out": 1
+  },
+  "e021": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 322.7,
+   "in": 79,
+   "out": 2
+  },
+  "e022": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 264.2,
+   "in": 79,
+   "out": 2
+  },
+  "e023": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 289.8,
+   "in": 78,
+   "out": 2
+  },
+  "e024": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 224.0,
+   "in": 79,
+   "out": 2
+  },
+  "e025": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 260.6,
+   "in": 77,
+   "out": 2
+  },
+  "e026": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 293.5,
+   "in": 75,
+   "out": 2
+  },
+  "e027": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 330.5,
+   "in": 78,
+   "out": 2
+  },
+  "e028": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 338.5,
+   "in": 74,
+   "out": 2
+  },
+  "e029": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 336.6,
+   "in": 78,
+   "out": 2
+  },
+  "e030": {
+   "label": "angry",
+   "raw": "angry",
+   "ms": 245.1,
+   "in": 77,
+   "out": 2
+  },
+  "e031": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 296.3,
+   "in": 78,
+   "out": 2
+  },
+  "e032": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 270.2,
+   "in": 80,
+   "out": 2
+  },
+  "e033": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 383.4,
+   "in": 76,
+   "out": 2
+  },
+  "e034": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 327.5,
+   "in": 79,
+   "out": 2
+  },
+  "e035": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 313.8,
+   "in": 78,
+   "out": 2
+  },
+  "e036": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 302.3,
+   "in": 79,
+   "out": 2
+  },
+  "e037": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 246.3,
+   "in": 79,
+   "out": 2
+  },
+  "e038": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 251.8,
+   "in": 75,
+   "out": 2
+  },
+  "e039": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 368.9,
+   "in": 79,
+   "out": 2
+  },
+  "e040": {
+   "label": "anxious",
+   "raw": "anxious",
+   "ms": 321.3,
+   "in": 77,
+   "out": 2
+  },
+  "e041": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 324.1,
+   "in": 80,
+   "out": 2
+  },
+  "e042": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 227.2,
+   "in": 77,
+   "out": 2
+  },
+  "e043": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 269.2,
+   "in": 80,
+   "out": 2
+  },
+  "e044": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 243.9,
+   "in": 77,
+   "out": 2
+  },
+  "e045": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 335.3,
+   "in": 79,
+   "out": 2
+  },
+  "e046": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 281.0,
+   "in": 77,
+   "out": 2
+  },
+  "e047": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 280.3,
+   "in": 78,
+   "out": 2
+  },
+  "e048": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 354.1,
+   "in": 79,
+   "out": 2
+  },
+  "e049": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 330.7,
+   "in": 78,
+   "out": 2
+  },
+  "e050": {
+   "label": "tired",
+   "raw": "tired",
+   "ms": 236.2,
+   "in": 76,
+   "out": 2
+  },
+  "e051": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 257.3,
+   "in": 74,
+   "out": 1
+  },
+  "e052": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 344.3,
+   "in": 75,
+   "out": 1
+  },
+  "e053": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 251.6,
+   "in": 79,
+   "out": 1
+  },
+  "e054": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 302.8,
+   "in": 76,
+   "out": 1
+  },
+  "e055": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 311.7,
+   "in": 74,
+   "out": 1
+  },
+  "e056": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 283.0,
+   "in": 77,
+   "out": 1
+  },
+  "e057": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 316.3,
+   "in": 78,
+   "out": 1
+  },
+  "e058": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 271.3,
+   "in": 75,
+   "out": 1
+  },
+  "e059": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 244.9,
+   "in": 74,
+   "out": 1
+  },
+  "e060": {
+   "label": "neutral",
+   "raw": "neutral",
+   "ms": 331.1,
+   "in": 77,
+   "out": 1
+  }
+ },
+ "latency_ms_p50": 316.3,
+ "latency_ms_p95": 509.2,
+ "tokens": {
+  "input": 4668,
+  "output": 90
+ },
+ "cost_cny": 0.00084
+}

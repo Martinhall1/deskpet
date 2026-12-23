@@ -383,6 +383,7 @@ class AudioEngine(private val ctx: Context) {
             val buf = ByteArray(frameBytes)
             var framesSinceLog = 0
             var peakSinceLog = 0
+            var rawMaxSinceLog = 0
             var silentRuns = 0
             // P4.11 本地双讲检测状态
             var bargeRunMs = 0
@@ -408,16 +409,18 @@ class AudioEngine(private val ctx: Context) {
                 val nowElapsed = SystemClock.elapsedRealtime()
                 if (playingNow && localBargeIn) {
                     if (!echoSeeded) {
-                        echoBaseline = rawPeak
+                        // 真机实测：vivo 麦克风 raw 峰值约 300~1600，回声底噪约 100~400，
+                        // 因此阈值必须基于 raw 电平而不是 0.12 满量程（≈3932 会永远触发不了）
+                        echoBaseline = maxOf(rawPeak, 60)
                         echoSeeded = true
                     }
                     // 只在播放开始 250ms 后、且不处于冷却期时判定
                     val settled = responseStartedAt > 0 && nowElapsed - responseStartedAt > 250L
                     val cooled = nowElapsed - lastBargeAt > bargeInCooldownMs
                     if (settled && cooled) {
-                        val thresholdPeak = (bargeInThreshold * 32767f).toInt()
-                        val echoGate = maxOf((echoBaseline * bargeInEchoMargin).toInt(), echoBaseline + 900)
-                        if (rawPeak > thresholdPeak && rawPeak > echoGate) {
+                        val thresholdPeak = (bargeInThreshold * 32767f).toInt().coerceAtLeast(350)
+                        val echoGate = maxOf((echoBaseline * bargeInEchoMargin).toInt(), echoBaseline + 300, thresholdPeak)
+                        if (rawPeak > echoGate) {
                             bargeRunMs += frameMs
                             if (rawPeak > bargeRunPeak) bargeRunPeak = rawPeak
                         } else {
@@ -457,8 +460,11 @@ class AudioEngine(private val ctx: Context) {
                 // 软件增益：按当前 AudioProfile 的上限/目标电平把过小输入拉回云端 VAD 能感知的电平
                 val agcMax = profile.agcMax
                 val agcTarget = profile.agcTarget
-                val want = if (rawPeak in 150..6000) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
-                agcGain += (want - agcGain) * 0.25f
+                // 播放期间冻结 AGC：避免把扬声器回声一起放大，导致回声基线与门限被抬高
+                if (!playingNow) {
+                    val want = if (rawPeak in 150..6000) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
+                    agcGain += (want - agcGain) * 0.25f
+                }
                 captureGain = agcGain
                 lastGain = agcGain
                 if (agcGain > 1.05f) applyGain(buf, n, agcGain)
@@ -466,10 +472,11 @@ class AudioEngine(private val ctx: Context) {
                     val v = buf[i].toInt()
                     if (v >= 32700 || v <= -32700) clippedSamples++
                 }
+                rawMaxSinceLog = maxOf(rawMaxSinceLog, rawPeak)
                 peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
                 framesSinceLog++
                 if (framesSinceLog >= 1000 / FRAME_MS) {
-                    Log.i(TAG, "MIC_PEAK raw=$rawPeak gain=${"%.1f".format(agcGain)} out=$peakSinceLog profile=${profile.id}")
+                    Log.i(TAG, "MIC_PEAK raw=$rawPeak rawmax=$rawMaxSinceLog gain=${"%.1f".format(agcGain)} out=$peakSinceLog echo=$echoBaseline playing=$playingNow barge=$localBargeCount profile=${profile.id}")
                     if (peakSinceLog < 120) {
                         silentRuns++
                         if (silentRuns == 3) Log.w(TAG, "MIC_SILENT 连续 3 秒几乎无输入")
@@ -478,6 +485,7 @@ class AudioEngine(private val ctx: Context) {
                     }
                     framesSinceLog = 0
                     peakSinceLog = 0
+                    rawMaxSinceLog = 0
                 }
                 // 半双工后备：机器人说话期间不把扬声器的声音送回去，避免自问自答
                 if (uploading && !(halfDuplex && isPlaying)) {

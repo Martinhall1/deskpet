@@ -1,0 +1,1 @@
+{"model": "models/bge-small-zh-v1.5/model_quantized.onnx", "vocab": "models/bge-small-zh-v1.5/vocab.txt", "threads": 1, "max_len": 96, "batch_size": 8, "warmup": 10, "iters": 100, "timing_text": "我今天早上吃了两个包子，然后去公司上班。", "top_k": 5, "out_bin": "x"}

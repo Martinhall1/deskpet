@@ -1,0 +1,72 @@
+{
+  "ok": true,
+  "task": "embed",
+  "elapsed_ms": 1131,
+  "result": {
+    "load_ms": 86,
+    "threads": 1,
+    "timing_tokens": 22,
+    "infer": {
+      "n": 100,
+      "p50_ms": 5,
+      "p95_ms": 6,
+      "min_ms": 5,
+      "max_ms": 7,
+      "mean_ms": 5.4
+    },
+    "dim": 512,
+    "ok": true
+  },
+  "mem_before": {
+    "pss_kb": 24793,
+    "rss_kb": 37356,
+    "private_dirty_kb": 21200,
+    "shared_dirty_kb": 16156,
+    "vm_hwm_kb": 113152,
+    "vm_rss_kb": 113152,
+    "threads": 17,
+    "cpu_self_ms": 580,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 77254,
+    "rss_kb": 74820,
+    "private_dirty_kb": 55700,
+    "shared_dirty_kb": 19120,
+    "vm_hwm_kb": 178776,
+    "vm_rss_kb": 166740,
+    "threads": 17,
+    "cpu_self_ms": 1840,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "ort",
+    "task": "embed",
+    "spec": {
+      "model": "models/bge-small-zh-v1.5/model_quantized.onnx",
+      "vocab": "models/bge-small-zh-v1.5/vocab.txt",
+      "threads": 1,
+      "max_len": 96,
+      "batch_size": 8,
+      "warmup": 10,
+      "iters": 100,
+      "timing_text": "我今天早上吃了两个包子，然后去公司上班。",
+      "top_k": 5,
+      "out_bin": "x"
+    },
+    "spec_name": "spec_embed_timing_t1.json",
+    "wall_s": 3.4,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "tag": "timing_t1",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\ort_embed_timing_t1_20261223_034557.json"
+  }
+}

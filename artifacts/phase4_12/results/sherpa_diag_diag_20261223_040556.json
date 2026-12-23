@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "task": "diag",
+  "elapsed_ms": 64,
+  "result": {
+    "filesDir": "/data/user/0/com.deskpet.bench.sherpa/files",
+    "dir": "/data/user/0/com.deskpet.bench.sherpa/files/bench",
+    "extDir": "/storage/emulated/0/Android/data/com.deskpet.bench.sherpa/files/bench",
+    "path": "/data/user/0/com.deskpet.bench.sherpa/files/bench/models/speaker_campplus_zh_en.onnx",
+    "exists": true,
+    "canRead": true,
+    "length": 28281165,
+    "head_hex": "08 07 12 07 70 79 74 6f",
+    "ok": true
+  },
+  "mem_before": {
+    "pss_kb": 24006,
+    "rss_kb": 36360,
+    "private_dirty_kb": 20912,
+    "shared_dirty_kb": 15448,
+    "vm_hwm_kb": 111720,
+    "vm_rss_kb": 111720,
+    "threads": 17,
+    "cpu_self_ms": 380,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 24768,
+    "rss_kb": 37400,
+    "private_dirty_kb": 21332,
+    "shared_dirty_kb": 16068,
+    "vm_hwm_kb": 112956,
+    "vm_rss_kb": 112956,
+    "threads": 17,
+    "cpu_self_ms": 420,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "diag",
+    "spec": {
+      "model": "models/speaker_campplus_zh_en.onnx",
+      "threads": 2,
+      "wavs": [
+        {
+          "id": "t0",
+          "path": "wavs/t0.wav"
+        },
+        {
+          "id": "t1",
+          "path": "wavs/t1.wav"
+        }
+      ]
+    },
+    "spec_name": "spec_spk_smoke.json",
+    "wall_s": 1.9,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.2,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.2,
+      "voltage": 4980736
+    },
+    "tag": "diag",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_diag_diag_20261223_040556.json"
+  }
+}

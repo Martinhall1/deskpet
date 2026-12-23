@@ -1,0 +1,75 @@
+{
+  "ok": true,
+  "task": "tts",
+  "elapsed_ms": 4015,
+  "result": {
+    "ok": true,
+    "load_ms": 3764,
+    "num_speakers": 1,
+    "results": [
+      {
+        "id": "pos_0",
+        "text": "朵朵你好呀",
+        "ms": 98,
+        "audio_ms": 1508,
+        "rtf": 0.0649867374005305,
+        "sample_rate": 8000,
+        "samples": 12067,
+        "wav": "kws_pos_0.wav"
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 29253,
+    "rss_kb": 39340,
+    "private_dirty_kb": 24948,
+    "shared_dirty_kb": 14392,
+    "vm_hwm_kb": 140692,
+    "vm_rss_kb": 140692,
+    "threads": 23,
+    "cpu_self_ms": 400,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 29253,
+    "rss_kb": 39340,
+    "private_dirty_kb": 24948,
+    "shared_dirty_kb": 14392,
+    "vm_hwm_kb": 456376,
+    "vm_rss_kb": 247248,
+    "threads": 28,
+    "cpu_self_ms": 5170,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "tts",
+    "spec": {
+      "model_dir": "models/tts",
+      "threads": 2,
+      "sid": 0,
+      "speed": 1.0,
+      "out_prefix": "kws",
+      "texts": [
+        {
+          "id": "pos_0",
+          "text": "朵朵你好呀"
+        }
+      ]
+    },
+    "spec_name": "spec_tts_kws_0.json",
+    "wall_s": 5.0,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "tag": "kws0",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_tts_kws0_20261223_060519.json"
+  }
+}

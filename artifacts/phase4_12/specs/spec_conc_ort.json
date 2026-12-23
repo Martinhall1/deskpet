@@ -1,0 +1,1 @@
+{"duration_ms": 20000, "model": "models/bge-small-zh-v1.5/model_quantized.onnx", "vocab": "models/bge-small-zh-v1.5/vocab.txt", "embed_threads": 4, "turn_threads": 1, "turn_model": "models/smart-turn/smart-turn-v3.2-cpu.onnx", "mel_filters": "models/smart-turn/mel_filters.bin", "wav": "wavs/turn/s01_complete_sil800.wav", "text": "帮我定一个早上七点的闹钟"}

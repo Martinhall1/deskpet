@@ -19,6 +19,19 @@ secrets.properties
 .env
 .env.*
 
+# Phase 4.12 独立 Benchmark：模型、虚拟环境与构建产物不入库
+bench/models/
+bench/.venv/
+bench/_tmp/
+bench/build/
+bench/app/build/
+bench/.gradle/
+bench/local.properties
+
+# Phase 4.12 大体积音频数据集本地留存，不入库
+artifacts/phase4_12/audio/
+artifacts/phase4_12/wavs.tar
+
 # 依赖与缓存
 node_modules/
 __pycache__/

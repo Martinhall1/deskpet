@@ -318,7 +318,7 @@ class SettingsActivity : Activity() {
         root.addView(interruptModeField)
         vadSilenceField = field("云端 VAD 尾部静音毫秒（默认 800，越大越不容易抢答）", s.vadSilenceMs.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(vadSilenceField)
-        bargeThresholdField = field("本地打断门限（占满量程比例 0.03~0.5，默认 0.12）", s.bargeInThreshold.toString(), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        bargeThresholdField = field("本地打断门限（raw 峰值占满量程比例 0.005~0.5，默认 0.02）", s.bargeInThreshold.toString(), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         root.addView(bargeThresholdField)
         bargeConfirmField = field("本地打断确认毫秒（默认 100，过滤键盘/瞬态噪声）", s.bargeInConfirmMs.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(bargeConfirmField)
@@ -563,7 +563,7 @@ class SettingsActivity : Activity() {
             searchModel = searchModelField.text.toString().trim().ifBlank { "qwen-flash" },
             interruptMode = if (interruptModeField.text.toString().trim().equals("stable", true)) "stable" else "natural",
             vadSilenceMs = vadSilenceField.text.toString().toIntOrNull() ?: 800,
-            bargeInThreshold = bargeThresholdField.text.toString().toFloatOrNull() ?: 0.12f,
+            bargeInThreshold = bargeThresholdField.text.toString().toFloatOrNull() ?: 0.02f,
             bargeInConfirmMs = bargeConfirmField.text.toString().toIntOrNull() ?: 100,
             bargeInEchoMargin = bargeEchoField.text.toString().toFloatOrNull() ?: 1.7f,
             semanticMemoryEnabled = semanticMemoryCheck.isChecked,

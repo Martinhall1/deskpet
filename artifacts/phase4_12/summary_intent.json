@@ -1,0 +1,168 @@
+{
+ "methods": [
+  {
+   "name": "rule",
+   "acc": 0.83,
+   "per_class": {
+    "time": 0.8,
+    "weather": 0.9,
+    "alarm": 0.8,
+    "reminder": 1.0,
+    "memory": 0.636,
+    "stop_playback": 1.0,
+    "volume": 1.0,
+    "chitchat": 0.643,
+    "complex": 0.9,
+    "unknown": 0.778
+   },
+   "reject_unknown": 0.778,
+   "neg_reject": 0.333,
+   "amb_reject": 1.0,
+   "false_action": 2,
+   "over_action": 3,
+   "n": 100,
+   "total_ms": 4.45,
+   "avg_ms": 0.045
+  },
+  {
+   "name": "keyword",
+   "acc": 0.71,
+   "per_class": {
+    "time": 0.8,
+    "weather": 0.6,
+    "alarm": 1.0,
+    "reminder": 0.9,
+    "memory": 0.818,
+    "stop_playback": 0.75,
+    "volume": 0.875,
+    "chitchat": 0.643,
+    "complex": 0.0,
+    "unknown": 0.778
+   },
+   "reject_unknown": 0.778,
+   "neg_reject": 0.333,
+   "amb_reject": 1.0,
+   "false_action": 2,
+   "over_action": 9,
+   "n": 100,
+   "total_ms": 15.46,
+   "avg_ms": 0.155
+  },
+  {
+   "name": "linear",
+   "acc": 0.81,
+   "per_class": {
+    "time": 0.9,
+    "weather": 1.0,
+    "alarm": 1.0,
+    "reminder": 1.0,
+    "memory": 0.909,
+    "stop_playback": 0.75,
+    "volume": 0.875,
+    "chitchat": 0.357,
+    "complex": 0.9,
+    "unknown": 0.556
+   },
+   "reject_unknown": 0.556,
+   "neg_reject": 0.0,
+   "amb_reject": 0.833,
+   "false_action": 4,
+   "over_action": 5,
+   "n": 100,
+   "total_ms": 8.33,
+   "avg_ms": 0.083
+  },
+  {
+   "name": "bge_vec(th=0.5)",
+   "acc": 0.77,
+   "per_class": {
+    "time": 1.0,
+    "weather": 0.8,
+    "alarm": 1.0,
+    "reminder": 0.6,
+    "memory": 0.455,
+    "stop_playback": 1.0,
+    "volume": 1.0,
+    "chitchat": 0.857,
+    "complex": 0.5,
+    "unknown": 0.556
+   },
+   "reject_unknown": 0.556,
+   "neg_reject": 0.333,
+   "amb_reject": 0.667,
+   "false_action": 3,
+   "over_action": 6,
+   "n": 100,
+   "threshold_sweep": [
+    {
+     "th": 0.5,
+     "acc": 0.77,
+     "reject_unknown": 0.556
+    },
+    {
+     "th": 0.55,
+     "acc": 0.76,
+     "reject_unknown": 0.556
+    },
+    {
+     "th": 0.6,
+     "acc": 0.75,
+     "reject_unknown": 0.667
+    },
+    {
+     "th": 0.65,
+     "acc": 0.66,
+     "reject_unknown": 0.778
+    },
+    {
+     "th": 0.7,
+     "acc": 0.58,
+     "reject_unknown": 0.778
+    },
+    {
+     "th": 0.75,
+     "acc": 0.54,
+     "reject_unknown": 0.889
+    }
+   ],
+   "query_embed": {
+    "n": 100,
+    "p50_ms": 1,
+    "p95_ms": 2,
+    "min_ms": 1,
+    "max_ms": 3,
+    "mean_ms": 1.17
+   },
+   "load_ms": 108
+  },
+  {
+   "name": "cloud_qwen_flash",
+   "acc": 0.86,
+   "per_class": {
+    "time": 0.9,
+    "weather": 1.0,
+    "alarm": 0.9,
+    "reminder": 1.0,
+    "memory": 1.0,
+    "stop_playback": 1.0,
+    "volume": 1.0,
+    "chitchat": 1.0,
+    "complex": 0.2,
+    "unknown": 0.556
+   },
+   "reject_unknown": 0.556,
+   "neg_reject": 0.333,
+   "amb_reject": 0.667,
+   "false_action": 3,
+   "over_action": 8,
+   "n": 100,
+   "latency_ms_p50": 334.9,
+   "latency_ms_p95": 758.5,
+   "tokens": {
+    "input": 12473,
+    "output": 238
+   },
+   "cost_cny": 0.00223
+  }
+ ]
+}

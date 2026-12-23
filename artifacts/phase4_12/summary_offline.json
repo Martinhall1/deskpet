@@ -1,0 +1,351 @@
+{
+ "offline": [
+  {
+   "file": "sherpa_offline_cmd_air_20261223_070220.json",
+   "n": 20,
+   "correct": 4,
+   "acc": 0.2,
+   "asr_load_ms": 487,
+   "tts_load_ms": 3523,
+   "chain_ms_mean": 270.6,
+   "asr_ms_mean": 71.0,
+   "intent_ms_mean": 0.311,
+   "tts_ms_mean": 198.2,
+   "tts_audio_ms_mean": 3476.4,
+   "fails": [
+    {
+     "id": "cmd_mem_save",
+     "text": "住我吧喜欢喝五桃作家",
+     "action": "unknown",
+     "gold": "memory_save",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_mem_query",
+     "text": "想说啥呢",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": "无糖豆浆"
+    },
+    {
+     "id": "cmd_mem_birthday",
+     "text": "拍了我生子的是哪天",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_mem_keys",
+     "text": "昨天吧要使放在哪里啊",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_time",
+     "text": "电",
+     "action": "unknown",
+     "gold": "time",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_weekday",
+     "text": "天天气",
+     "action": "weather_offline_fallback",
+     "gold": "time",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_alarm_7",
+     "text": "我一个早上七点的闹",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_wake",
+     "text": "明天早上八点就要请我",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "08:00"
+    },
+    {
+     "id": "cmd_remind_meeting",
+     "text": "我跳舞翻脸太阳会",
+     "action": "unknown",
+     "gold": "reminder",
+     "gold_slot": "15:00"
+    },
+    {
+     "id": "cmd_stop",
+     "text": "平时播况",
+     "action": "unknown",
+     "gold": "stop_playback",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_volume_up",
+     "text": "酝酿挑大爷",
+     "action": "unknown",
+     "gold": "volume",
+     "gold_slot": "up"
+    },
+    {
+     "id": "cmd_volume_30",
+     "text": "天地跳到百分之三十",
+     "action": "unknown",
+     "gold": "volume",
+     "gold_slot": "30"
+    },
+    {
+     "id": "cmd_alarm_7_noise10",
+     "text": "我店一早上七点的腰",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_7_noise15",
+     "text": "帮我店一早上七点的腰疼",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_7_fast",
+     "text": "帮我订一早上七点的闹",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_7_far",
+     "text": "我电影七点的高科",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    }
+   ],
+   "asr_exact": 20
+  },
+  {
+   "file": "sherpa_offline_cmd_air_20261223_070233.json",
+   "n": 20,
+   "correct": 4,
+   "acc": 0.2,
+   "asr_load_ms": 1153,
+   "tts_load_ms": 3299,
+   "chain_ms_mean": 282.4,
+   "asr_ms_mean": 80.3,
+   "intent_ms_mean": 0.293,
+   "tts_ms_mean": 200.7,
+   "tts_audio_ms_mean": 3394.3,
+   "fails": [
+    {
+     "id": "cmd_mem_save",
+     "text": "逼住我我喜光和无桃作战",
+     "action": "unknown",
+     "gold": "memory_save",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_mem_query",
+     "text": "喜说什呢",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": "无糖豆浆"
+    },
+    {
+     "id": "cmd_mem_keys",
+     "text": "我先把钥匙放在哪里",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_time",
+     "text": "现在机电",
+     "action": "unknown",
+     "gold": "time",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_weekday",
+     "text": "今天先记",
+     "action": "unknown",
+     "gold": "time",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_weather",
+     "text": "边天天际怎么样吧",
+     "action": "unknown",
+     "gold": "weather_offline_fallback",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_alarm_7",
+     "text": "高我一个早上七点的",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_wake",
+     "text": "天早上八点调选我",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "08:00"
+    },
+    {
+     "id": "cmd_countdown",
+     "text": "到计十五分钟",
+     "action": "unknown",
+     "gold": "countdown",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_stop",
+     "text": "听视播坡",
+     "action": "unknown",
+     "gold": "stop_playback",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_stop2",
+     "text": "别说",
+     "action": "unknown",
+     "gold": "stop_playback",
+     "gold_slot": ""
+    },
+    {
+     "id": "cmd_volume_30",
+     "text": "要调到百分之三十",
+     "action": "unknown",
+     "gold": "volume",
+     "gold_slot": "30"
+    },
+    {
+     "id": "cmd_alarm_7_noise10",
+     "text": "当我建一个早上七点的从",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_7_noise15",
+     "text": "帮我一个早上七点的幺成",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_7_fast",
+     "text": "帮我电一个早上七点的头",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    },
+    {
+     "id": "cmd_alarm_7_far",
+     "text": "我建一个早上七点的幺钟",
+     "action": "unknown",
+     "gold": "alarm",
+     "gold_slot": "07:00"
+    }
+   ],
+   "asr_exact": 20
+  },
+  {
+   "file": "sherpa_offline_cmd_airhh_20261223_070329.json",
+   "n": 14,
+   "correct": 12,
+   "acc": 0.857,
+   "asr_load_ms": 482,
+   "tts_load_ms": 3468,
+   "chain_ms_mean": 263.6,
+   "asr_ms_mean": 70.4,
+   "intent_ms_mean": 0.369,
+   "tts_ms_mean": 191.3,
+   "tts_audio_ms_mean": 3274.8,
+   "fails": [
+    {
+     "id": "cmd_mem_query",
+     "text": "我喜欢喝什么",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": "无糖豆浆"
+    },
+    {
+     "id": "cmd_volume_30",
+     "text": "因两条道三十",
+     "action": "unknown",
+     "gold": "volume",
+     "gold_slot": "30"
+    }
+   ],
+   "asr_exact": 14
+  },
+  {
+   "file": "sherpa_offline_cmd_airhh_20261223_070341.json",
+   "n": 14,
+   "correct": 13,
+   "acc": 0.929,
+   "asr_load_ms": 1195,
+   "tts_load_ms": 3355,
+   "chain_ms_mean": 276.7,
+   "asr_ms_mean": 77.1,
+   "intent_ms_mean": 0.329,
+   "tts_ms_mean": 197.9,
+   "tts_audio_ms_mean": 3279.6,
+   "fails": [
+    {
+     "id": "cmd_mem_query",
+     "text": "我喜欢喝什么",
+     "action": "unknown",
+     "gold": "memory_query",
+     "gold_slot": "无糖豆浆"
+    }
+   ],
+   "asr_exact": 14
+  }
+ ],
+ "asr": {
+  "14m_t1": {
+   "file": "sherpa_asr_t1b_20261223_051433.json",
+   "cer": 0.3928,
+   "rtf_mean": 0.0259,
+   "rtf_p95": 0.0304,
+   "first_char_ms_p50": 22,
+   "load_ms": 591,
+   "pss_kb": 68848
+  },
+  "14m_t2": {
+   "file": "sherpa_asr_t2b_20261223_050447.json",
+   "cer": 0.3958,
+   "rtf_mean": 0.0277,
+   "rtf_p95": 0.0319,
+   "first_char_ms_p50": 23,
+   "load_ms": 681,
+   "pss_kb": 28741
+  },
+  "14m_t4": {
+   "file": "sherpa_asr_t4b_20261223_051520.json",
+   "cer": 0.3936,
+   "rtf_mean": 0.0603,
+   "rtf_p95": 0.0947,
+   "first_char_ms_p50": 45,
+   "load_ms": 650,
+   "pss_kb": 68848
+  },
+  "ctc_t2": {
+   "file": "sherpa_asr_ctc_t2_20261223_052752.json",
+   "cer": 0.3043,
+   "rtf_mean": 0.0294,
+   "rtf_p95": 0.0344,
+   "first_char_ms_p50": 18,
+   "load_ms": 1153,
+   "pss_kb": 29277
+  }
+ }
+}

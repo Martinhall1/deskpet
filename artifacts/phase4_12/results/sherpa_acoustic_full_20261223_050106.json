@@ -1,0 +1,538 @@
+{
+  "ok": true,
+  "task": "acoustic",
+  "elapsed_ms": 1872,
+  "result": {
+    "ok": true,
+    "results": [
+      {
+        "duration_ms": 6847,
+        "peak": 0.211456298828125,
+        "rms_db_mean": -31.04,
+        "rms_db_std": 6.25,
+        "voiced_ratio": 0.86,
+        "pitch_mean_hz": 236.64,
+        "pitch_std_hz": 48.17,
+        "pitch_voiced_frames": 514,
+        "syllable_peaks": 24,
+        "syllable_rate_per_s": 4.07,
+        "pause_count": 1,
+        "pause_ratio": 0.02,
+        "id": "s01_neutral",
+        "ms": 102
+      },
+      {
+        "duration_ms": 5803,
+        "peak": 0.2830810546875,
+        "rms_db_mean": -28.19,
+        "rms_db_std": 6.24,
+        "voiced_ratio": 0.87,
+        "pitch_mean_hz": 278.74,
+        "pitch_std_hz": 55.9,
+        "pitch_voiced_frames": 457,
+        "syllable_peaks": 21,
+        "syllable_rate_per_s": 4.18,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s01_excited_sim",
+        "ms": 95
+      },
+      {
+        "duration_ms": 8056,
+        "peak": 0.122467041015625,
+        "rms_db_mean": -35.38,
+        "rms_db_std": 6.14,
+        "voiced_ratio": 0.85,
+        "pitch_mean_hz": 203.42,
+        "pitch_std_hz": 36.8,
+        "pitch_voiced_frames": 528,
+        "syllable_peaks": 25,
+        "syllable_rate_per_s": 3.67,
+        "pause_count": 2,
+        "pause_ratio": 0.04,
+        "id": "s01_tired_sim",
+        "ms": 105
+      },
+      {
+        "duration_ms": 6075,
+        "peak": 0.2022705078125,
+        "rms_db_mean": -30.92,
+        "rms_db_std": 5.66,
+        "voiced_ratio": 0.92,
+        "pitch_mean_hz": 234.25,
+        "pitch_std_hz": 35.41,
+        "pitch_voiced_frames": 502,
+        "syllable_peaks": 21,
+        "syllable_rate_per_s": 3.78,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s02_neutral",
+        "ms": 133
+      },
+      {
+        "duration_ms": 5148,
+        "peak": 0.279632568359375,
+        "rms_db_mean": -28.1,
+        "rms_db_std": 5.65,
+        "voiced_ratio": 0.92,
+        "pitch_mean_hz": 275.88,
+        "pitch_std_hz": 44.16,
+        "pitch_voiced_frames": 450,
+        "syllable_peaks": 19,
+        "syllable_rate_per_s": 4.01,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s02_excited_sim",
+        "ms": 78
+      },
+      {
+        "duration_ms": 7148,
+        "peak": 0.121185302734375,
+        "rms_db_mean": -35.33,
+        "rms_db_std": 5.62,
+        "voiced_ratio": 0.91,
+        "pitch_mean_hz": 199.46,
+        "pitch_std_hz": 30.46,
+        "pitch_voiced_frames": 519,
+        "syllable_peaks": 24,
+        "syllable_rate_per_s": 3.72,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s02_tired_sim",
+        "ms": 91
+      },
+      {
+        "duration_ms": 6221,
+        "peak": 0.248931884765625,
+        "rms_db_mean": -30.12,
+        "rms_db_std": 5.49,
+        "voiced_ratio": 0.9,
+        "pitch_mean_hz": 240.42,
+        "pitch_std_hz": 35.47,
+        "pitch_voiced_frames": 518,
+        "syllable_peaks": 24,
+        "syllable_rate_per_s": 4.32,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s04_neutral",
+        "ms": 91
+      },
+      {
+        "duration_ms": 5272,
+        "peak": 0.338409423828125,
+        "rms_db_mean": -27.36,
+        "rms_db_std": 5.57,
+        "voiced_ratio": 0.91,
+        "pitch_mean_hz": 283.02,
+        "pitch_std_hz": 40.77,
+        "pitch_voiced_frames": 457,
+        "syllable_peaks": 22,
+        "syllable_rate_per_s": 4.61,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s04_excited_sim",
+        "ms": 80
+      },
+      {
+        "duration_ms": 7319,
+        "peak": 0.148773193359375,
+        "rms_db_mean": -34.54,
+        "rms_db_std": 5.45,
+        "voiced_ratio": 0.89,
+        "pitch_mean_hz": 204.75,
+        "pitch_std_hz": 29.39,
+        "pitch_voiced_frames": 541,
+        "syllable_peaks": 25,
+        "syllable_rate_per_s": 3.86,
+        "pause_count": 1,
+        "pause_ratio": 0.02,
+        "id": "s04_tired_sim",
+        "ms": 93
+      },
+      {
+        "duration_ms": 5859,
+        "peak": 0.22271728515625,
+        "rms_db_mean": -30.8,
+        "rms_db_std": 5.62,
+        "voiced_ratio": 0.94,
+        "pitch_mean_hz": 233.16,
+        "pitch_std_hz": 43.73,
+        "pitch_voiced_frames": 493,
+        "syllable_peaks": 20,
+        "syllable_rate_per_s": 3.66,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s09_neutral",
+        "ms": 85
+      },
+      {
+        "duration_ms": 4965,
+        "peak": 0.301300048828125,
+        "rms_db_mean": -27.98,
+        "rms_db_std": 5.66,
+        "voiced_ratio": 0.94,
+        "pitch_mean_hz": 276.94,
+        "pitch_std_hz": 50.01,
+        "pitch_voiced_frames": 434,
+        "syllable_peaks": 19,
+        "syllable_rate_per_s": 4.07,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s09_excited_sim",
+        "ms": 76
+      },
+      {
+        "duration_ms": 6893,
+        "peak": 0.13140869140625,
+        "rms_db_mean": -35.22,
+        "rms_db_std": 5.59,
+        "voiced_ratio": 0.93,
+        "pitch_mean_hz": 201.63,
+        "pitch_std_hz": 31.21,
+        "pitch_voiced_frames": 523,
+        "syllable_peaks": 24,
+        "syllable_rate_per_s": 3.77,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s09_tired_sim",
+        "ms": 89
+      },
+      {
+        "duration_ms": 4614,
+        "peak": 0.179473876953125,
+        "rms_db_mean": -30.08,
+        "rms_db_std": 5.34,
+        "voiced_ratio": 0.97,
+        "pitch_mean_hz": 232.4,
+        "pitch_std_hz": 41.6,
+        "pitch_voiced_frames": 411,
+        "syllable_peaks": 17,
+        "syllable_rate_per_s": 3.81,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s13_neutral",
+        "ms": 64
+      },
+      {
+        "duration_ms": 3910,
+        "peak": 0.249114990234375,
+        "rms_db_mean": -27.15,
+        "rms_db_std": 5.24,
+        "voiced_ratio": 0.97,
+        "pitch_mean_hz": 275.69,
+        "pitch_std_hz": 45.78,
+        "pitch_voiced_frames": 358,
+        "syllable_peaks": 16,
+        "syllable_rate_per_s": 4.22,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s13_excited_sim",
+        "ms": 61
+      },
+      {
+        "duration_ms": 5428,
+        "peak": 0.107391357421875,
+        "rms_db_mean": -34.51,
+        "rms_db_std": 5.28,
+        "voiced_ratio": 0.96,
+        "pitch_mean_hz": 198.16,
+        "pitch_std_hz": 34.46,
+        "pitch_voiced_frames": 447,
+        "syllable_peaks": 20,
+        "syllable_rate_per_s": 3.84,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s13_tired_sim",
+        "ms": 79
+      },
+      {
+        "duration_ms": 4440,
+        "peak": 0.23236083984375,
+        "rms_db_mean": -29.4,
+        "rms_db_std": 6.07,
+        "voiced_ratio": 0.86,
+        "pitch_mean_hz": 242.53,
+        "pitch_std_hz": 55.46,
+        "pitch_voiced_frames": 343,
+        "syllable_peaks": 16,
+        "syllable_rate_per_s": 4.22,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s16_neutral",
+        "ms": 60
+      },
+      {
+        "duration_ms": 3762,
+        "peak": 0.317413330078125,
+        "rms_db_mean": -26.62,
+        "rms_db_std": 6.2,
+        "voiced_ratio": 0.87,
+        "pitch_mean_hz": 284.08,
+        "pitch_std_hz": 66.15,
+        "pitch_voiced_frames": 301,
+        "syllable_peaks": 16,
+        "syllable_rate_per_s": 4.92,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s16_excited_sim",
+        "ms": 53
+      },
+      {
+        "duration_ms": 5223,
+        "peak": 0.1387939453125,
+        "rms_db_mean": -33.86,
+        "rms_db_std": 6.16,
+        "voiced_ratio": 0.85,
+        "pitch_mean_hz": 209.74,
+        "pitch_std_hz": 39.91,
+        "pitch_voiced_frames": 365,
+        "syllable_peaks": 17,
+        "syllable_rate_per_s": 3.85,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "s16_tired_sim",
+        "ms": 62
+      },
+      {
+        "duration_ms": 1271,
+        "peak": 0.1944580078125,
+        "rms_db_mean": -30.96,
+        "rms_db_std": 7.44,
+        "voiced_ratio": 0.93,
+        "pitch_mean_hz": 252.61,
+        "pitch_std_hz": 42.25,
+        "pitch_voiced_frames": 91,
+        "syllable_peaks": 5,
+        "syllable_rate_per_s": 4.31,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "cmd_time_neutral",
+        "ms": 16
+      },
+      {
+        "duration_ms": 1077,
+        "peak": 0.2662353515625,
+        "rms_db_mean": -28.06,
+        "rms_db_std": 7.41,
+        "voiced_ratio": 0.93,
+        "pitch_mean_hz": 293.76,
+        "pitch_std_hz": 66.76,
+        "pitch_voiced_frames": 84,
+        "syllable_peaks": 5,
+        "syllable_rate_per_s": 5.05,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "cmd_time_excited_sim",
+        "ms": 14
+      },
+      {
+        "duration_ms": 1496,
+        "peak": 0.111480712890625,
+        "rms_db_mean": -35.26,
+        "rms_db_std": 7.4,
+        "voiced_ratio": 0.91,
+        "pitch_mean_hz": 211.73,
+        "pitch_std_hz": 40.84,
+        "pitch_voiced_frames": 101,
+        "syllable_peaks": 5,
+        "syllable_rate_per_s": 3.73,
+        "pause_count": 0,
+        "pause_ratio": 0,
+        "id": "cmd_time_tired_sim",
+        "ms": 16
+      },
+      {
+        "duration_ms": 2276,
+        "peak": 0.173919677734375,
+        "rms_db_mean": -29.28,
+        "rms_db_std": 5.88,
+        "voiced_ratio": 0.88,
+        "pitch_mean_hz": 252.71,
+        "pitch_std_hz": 42.44,
+        "pitch_voiced_frames": 189,
+        "syllable_peaks": 9,
+        "syllable_rate_per_s": 4.5,
+        "pause_count": 1,
+        "pause_ratio": 0.09,
+        "id": "cmd_weather_neutral",
+        "ms": 33
+      },
+      {
+        "duration_ms": 1929,
+        "peak": 0.242767333984375,
+        "rms_db_mean": -26.26,
+        "rms_db_std": 5.74,
+        "voiced_ratio": 0.88,
+        "pitch_mean_hz": 298.7,
+        "pitch_std_hz": 48.23,
+        "pitch_voiced_frames": 168,
+        "syllable_peaks": 7,
+        "syllable_rate_per_s": 4.14,
+        "pause_count": 1,
+        "pause_ratio": 0.09,
+        "id": "cmd_weather_excited_sim",
+        "ms": 29
+      },
+      {
+        "duration_ms": 2678,
+        "peak": 0.104034423828125,
+        "rms_db_mean": -33.69,
+        "rms_db_std": 5.86,
+        "voiced_ratio": 0.88,
+        "pitch_mean_hz": 216.09,
+        "pitch_std_hz": 32.63,
+        "pitch_voiced_frames": 197,
+        "syllable_peaks": 10,
+        "syllable_rate_per_s": 4.29,
+        "pause_count": 1,
+        "pause_ratio": 0.09,
+        "id": "cmd_weather_tired_sim",
+        "ms": 34
+      }
+    ],
+    "count": 24,
+    "ms_p50": 78,
+    "ms_max": 133,
+    "ms_mean": 68.29
+  },
+  "mem_before": {
+    "pss_kb": 249136,
+    "rss_kb": 214360,
+    "private_dirty_kb": 198908,
+    "shared_dirty_kb": 15452,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 199212,
+    "threads": 35,
+    "cpu_self_ms": 486880,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 249136,
+    "rss_kb": 214360,
+    "private_dirty_kb": 198908,
+    "shared_dirty_kb": 15452,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 211300,
+    "threads": 35,
+    "cpu_self_ms": 490140,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "acoustic",
+    "spec": {
+      "wavs": [
+        {
+          "id": "s01_neutral",
+          "path": "wavs/emotion/s01_neutral.wav"
+        },
+        {
+          "id": "s01_excited_sim",
+          "path": "wavs/emotion/s01_excited_sim.wav"
+        },
+        {
+          "id": "s01_tired_sim",
+          "path": "wavs/emotion/s01_tired_sim.wav"
+        },
+        {
+          "id": "s02_neutral",
+          "path": "wavs/emotion/s02_neutral.wav"
+        },
+        {
+          "id": "s02_excited_sim",
+          "path": "wavs/emotion/s02_excited_sim.wav"
+        },
+        {
+          "id": "s02_tired_sim",
+          "path": "wavs/emotion/s02_tired_sim.wav"
+        },
+        {
+          "id": "s04_neutral",
+          "path": "wavs/emotion/s04_neutral.wav"
+        },
+        {
+          "id": "s04_excited_sim",
+          "path": "wavs/emotion/s04_excited_sim.wav"
+        },
+        {
+          "id": "s04_tired_sim",
+          "path": "wavs/emotion/s04_tired_sim.wav"
+        },
+        {
+          "id": "s09_neutral",
+          "path": "wavs/emotion/s09_neutral.wav"
+        },
+        {
+          "id": "s09_excited_sim",
+          "path": "wavs/emotion/s09_excited_sim.wav"
+        },
+        {
+          "id": "s09_tired_sim",
+          "path": "wavs/emotion/s09_tired_sim.wav"
+        },
+        {
+          "id": "s13_neutral",
+          "path": "wavs/emotion/s13_neutral.wav"
+        },
+        {
+          "id": "s13_excited_sim",
+          "path": "wavs/emotion/s13_excited_sim.wav"
+        },
+        {
+          "id": "s13_tired_sim",
+          "path": "wavs/emotion/s13_tired_sim.wav"
+        },
+        {
+          "id": "s16_neutral",
+          "path": "wavs/emotion/s16_neutral.wav"
+        },
+        {
+          "id": "s16_excited_sim",
+          "path": "wavs/emotion/s16_excited_sim.wav"
+        },
+        {
+          "id": "s16_tired_sim",
+          "path": "wavs/emotion/s16_tired_sim.wav"
+        },
+        {
+          "id": "cmd_time_neutral",
+          "path": "wavs/emotion/cmd_time_neutral.wav"
+        },
+        {
+          "id": "cmd_time_excited_sim",
+          "path": "wavs/emotion/cmd_time_excited_sim.wav"
+        },
+        {
+          "id": "cmd_time_tired_sim",
+          "path": "wavs/emotion/cmd_time_tired_sim.wav"
+        },
+        {
+          "id": "cmd_weather_neutral",
+          "path": "wavs/emotion/cmd_weather_neutral.wav"
+        },
+        {
+          "id": "cmd_weather_excited_sim",
+          "path": "wavs/emotion/cmd_weather_excited_sim.wav"
+        },
+        {
+          "id": "cmd_weather_tired_sim",
+          "path": "wavs/emotion/cmd_weather_tired_sim.wav"
+        }
+      ]
+    },
+    "spec_name": "spec_acoustic.json",
+    "wall_s": 3.5,
+    "device_before": {
+      "level": 100,
+      "temp_c": 22.4,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 23.1,
+      "voltage": 4980736
+    },
+    "tag": "full",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_acoustic_full_20261223_050106.json"
+  }
+}

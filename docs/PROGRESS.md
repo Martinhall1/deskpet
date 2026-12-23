@@ -1,6 +1,43 @@
 # 项目进度
 
-更新时间：2026-12-23（新增家庭视觉感知分级架构规划，待用户确认后开工）
+更新时间：2026-12-23（完成 Phase 4.12 手机本地 AI 能力 Benchmark；正式工程未改动）
+
+## 2026-12-23 Phase 4.12 手机本地 AI 能力 Benchmark（预研完成，未集成正式工程）
+
+完整报告：[docs/PHASE4_12_BENCHMARK.md](PHASE4_12_BENCHMARK.md)。设备 iQOO Neo7 竞速版（V2232A，Android 16/API36，8 核，11GB RAM），所有性能结论来自 vivo 真机 CPU；bench 为独立工程 `bench/`（包名 `com.deskpet.bench.sherpa` / `.ort`，无 INTERNET 权限，模型存设备 `files/bench/models`，不污染正式应用/用户数据）。
+
+- **环境探测**：无 `android.hardware.neuralnetworks` 特性，Android 16 无 NNAPI Java API；ORT providers=[CPU,NNAPI,XNNPACK,WEBGPU]，`addNnapi()` 实测与 CPU 同速（p50 4ms）判定为 CPU 回退，无 NPU 加速。复用现有 sherpa-onnx 2.0.4 / ORT 1.28.2（libonnxruntime.so 21.22MB、libsherpa jni 6.64MB）。
+- **评估1 记忆检索**：bge-small-zh-v1.5 int8（22.9MB）单条嵌入 P50 2ms；100/1000/10000 记忆 R@1 .791/.756/.733（加检索指令 .802/.779/.744），R@3 .954/.895/.884，MRR .873/.825/.800，全面优于关键词（R@3 .849/.802/.802）；但时间变化查询旧记忆陷阱 top1 达 75–83%，无答案阈值难兼顾；qwen-flash 重排 R@1 .861、320ms、100 条约 ¥0.00225。结论 B（本地召回+时间过滤+低置信云端兜底）。
+- **评估2 意图识别**：100 条 10 类测试集；规则 acc .83 / 0.045ms，关键词 .71，线性分类器（348KB） .81，bge 原型 .77，qwen-flash .86 / 335ms / ¥0.00223。否定句拒识全部偏弱（规则/云端 .33）。结论：规则为主+否定拦截+线性兜底（A），复杂/低置信交云端（D）。
+- **评估3 结束判断**：228 条回放；能量 VAD 800ms 完整检出 .644/抢答 .698；Silero VAD .364/.260（0.188ms/窗）；Smart Turn v3.2 int8（8.28MB）完整 .955/抢答 .760/acc .654，朴素特征 122ms+推理 31ms=153ms 过慢。结论 B（影子模式+增量特征优化，不替换现网 VAD）。
+- **评估4 本地 ASR**：14M zipformer int8（24.1MB）与 small-CTC-zh int8（25.1MB，2025-04）。8k TTS 78 条 CER 分别为 .395 / .304，RTF .028 / .029，首字 23 / 18ms；16k Huihui 14 条命令 CER 14M .107、**CTC .010（12/14 完全正确）**。2 线程最优，4 线程反而变慢。真人语音 NOT TESTED。结论 CTC 用于离线短指令（A），通用本地 ASR 待真人验证（B）。
+- **评估5 离线指令**：飞行模式下（`airplane_mode_on=1`）完成 ASR→规则意图→本地工具执行→VITS 中文 TTS 全链路；16k 合成语音 CTC 成功率 92.9%（13/14，唯一失败为“我喜欢喝什么”规则缺口），链路均值 277ms；8k TTS 仅 20%（音质主导）。TTS 目录 203.6MB（`rule.far` 172MB 可裁，`model.onnx` 29MB）。KWS：Huihui 正例 3/4 命中、20 负例 0 误触，加载 560ms，解码 ~7ms/块。
+- **评估6 声纹**：campplus zh_en 27MB/192 维，加载 794ms，57/74ms；同人 min .686、异人 max .628（TTS 说话人，th .63 FAR/FRR/EER=0 偏乐观）；仅便利性（B），不作认证，真人/电视/回放 NOT TESTED。
+- **评估7 情绪**：文本规则 .933（0.005ms）、bge 原型 .983、qwen-flash 1.0（316ms）；声学特征（pitch/rms）P50 78ms，在 24 条合成 3 类韵律上规则 1.0，真实情绪 NOT TESTED。结论保留文本规则（A），不引入额外情绪模型（C）。
+- **并发与资源**：sherpa ASR+VAD+声纹+TTS 并发 CPU 591%（5.9 核），加 KWS 后 686%（6.9 核），ASR RTF 由 .029 退化至 .068；ort bge(4t)+Smart Turn(1t) 503%，Smart Turn 31→71ms；主线程帧率均保持 59–60fps（P95 16ms）。新增模型 63MB（不含 TTS）/267MB（含 TTS）；设备测试时充电中，耗电趋势 NOT TESTED。
+- **成本结论**：当前使用量级下直接云端费用节省预计 <1 元/月；主要收益为离线可用、隐私与延迟。本阶段云端对照总支出约 ¥0.0053。
+- **未完成/NOT TESTED**：真人语音 ASR/声纹/情绪、真实耗电与长时温升、冷/热启动区分、GPU/NPU 加速、WSA 功能验证、正式应用集成后的实时语音/音频/帧率影响、ASR+bge/ASR+Smart Turn 同进程并发、Smart Turn 设备与 Python 参考的 0.02–0.08 概率差异复核。
+- 工具与数据：`tools/phase412_*.py`、`bench/`、`artifacts/phase4_12/`（结果、汇总 JSON、模型清单）；正式工程与用户数据未改动；设备飞行模式已恢复关闭。
+
+## 2026-12-23 下班问候场景评估 + 云台控制实测（待用户确认）
+
+### 云台实测（ONVIF 2020，WS-Security）
+
+- `GetDeviceInformation`：TP-Link **TL-IPC48AW-PLUS**，固件 `1.0.3 Build 260119 Rel.38255n`，HardwareId 5.0；官网规格：800 万 4K（3840×2160）、水平+垂直云台、内置麦克风+扬声器、双向语音。
+- Profile：`profile_1` / `profile_2`；PTZ Node 支持 Relative/Continuous/Absolute PanTilt（-1..1）、Speed 0..1、Zoom 范围 0（无光学变焦）。
+- **RelativeMove 实测可用**：x 从 `-0.404266` 移到 `-0.454125`（请求 +0.05 使坐标减小，方向需实测标定），随后请求 -0.05 精确复位到 `(-0.404266, 0.725523)`，diff=(0,0)。
+- `AbsoluteMove` 返回 400 `ter:InvalidArgVal`（实际不支持）；`GetPresets` 返回 8 个默认预置位（均 x=-1,y=0）；`GetSnapshotUri` 返回 500 `ActionNotSupported`。
+- 结论：**程序可通过 ONVIF 相对/持续移动控制云台**；门口位置可由用户在 TP-LINK物联 App 手动对准后读取 PTZ 坐标保存，程序用相对移动复现；原鱼缸位置 `(-0.404266, 0.725523)` 已记录并已复位。
+
+### 下班问候场景评估
+
+- 时间窗：工作日 17:00–20:00 本地定时（可配置）。
+- 触发：优先门口 ROI 人形检测；开门声作为可选预触发/辅助确认（摄像头音频 PCMA 8kHz，需录 5~10 次正/负样本离线验证，单靠声音易误报）。
+- 身份：本地人脸检测+特征比对，注册男主/女主各 3~5 张门口视角照片；识别不到时降级为通用问候，不猜测身份。
+- 播报：摄像头喇叭 `MULTITRANS`（已验证），预生成固定问候/提醒音频（G.711 μ-law 16k）；播报期间麦克风静音且 RTSP 会话被抢占，播报后需重连拉流。
+- 资源：单 Docker 容器（VAAPI 解码 + ONNX Runtime + opencv + ffmpeg），限制内存 ~1GB、CPU 1~2 核；不装宿主机依赖、不改现有容器；本阶段不引入 PC/VLM。
+- 风险：镜头视野/逆光/夜间/人脸角度、App 智能追踪可能抢占云台、多 RTSP 客户端冲突、PTZ 噪声、对讲抢占拉流。
+- 下一步：用户用 App 将摄像头对准门口 → 读取并保存门口 PTZ 坐标并确认画面；录制开门声样本与两张注册人脸；确认后再在 fnos 部署最小容器。
 
 ## 2026-12-23 家庭视觉感知分级架构规划（待确认）
 

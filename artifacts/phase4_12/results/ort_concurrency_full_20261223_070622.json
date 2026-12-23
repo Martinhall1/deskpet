@@ -1,0 +1,104 @@
+{
+  "ok": true,
+  "task": "concurrency",
+  "elapsed_ms": 21059,
+  "result": {
+    "ok": true,
+    "wall_ms": 20060,
+    "cpu_ms": 100838,
+    "cpu_pct": 502.6819541375873,
+    "mem_before": {
+      "pss_kb": 29299,
+      "rss_kb": 50100,
+      "private_dirty_kb": 24688,
+      "shared_dirty_kb": 25412,
+      "vm_hwm_kb": 249192,
+      "vm_rss_kb": 241584,
+      "threads": 31,
+      "cpu_self_ms": 1740,
+      "_unused": 52
+    },
+    "mem_after": {
+      "pss_kb": 29299,
+      "rss_kb": 50100,
+      "private_dirty_kb": 24688,
+      "shared_dirty_kb": 25412,
+      "vm_hwm_kb": 349312,
+      "vm_rss_kb": 349284,
+      "threads": 34,
+      "cpu_self_ms": 102650,
+      "_unused": 52
+    },
+    "embed": {
+      "n": 4584,
+      "ms": 17860,
+      "ms_mean": 3.8961605584642234,
+      "threads": 4
+    },
+    "turn": {
+      "n": 281,
+      "ms": 19923,
+      "ms_mean": 70.90035587188612,
+      "threads": 1
+    },
+    "frames": {
+      "n": 1205,
+      "p50_ms": 16,
+      "p95_ms": 16,
+      "max_ms": 16,
+      "dropped_gt25ms": 0,
+      "fps": 60.069790628115655
+    }
+  },
+  "mem_before": {
+    "pss_kb": 29299,
+    "rss_kb": 50100,
+    "private_dirty_kb": 24688,
+    "shared_dirty_kb": 25412,
+    "vm_hwm_kb": 149612,
+    "vm_rss_kb": 149612,
+    "threads": 27,
+    "cpu_self_ms": 370,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 29299,
+    "rss_kb": 50100,
+    "private_dirty_kb": 24688,
+    "shared_dirty_kb": 25412,
+    "vm_hwm_kb": 349520,
+    "vm_rss_kb": 317320,
+    "threads": 31,
+    "cpu_self_ms": 102700,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "ort",
+    "task": "concurrency",
+    "spec": {
+      "duration_ms": 20000,
+      "model": "models/bge-small-zh-v1.5/model_quantized.onnx",
+      "vocab": "models/bge-small-zh-v1.5/vocab.txt",
+      "embed_threads": 4,
+      "turn_threads": 1,
+      "turn_model": "models/smart-turn/smart-turn-v3.2-cpu.onnx",
+      "mel_filters": "models/smart-turn/mel_filters.bin",
+      "wav": "wavs/turn/s01_complete_sil800.wav",
+      "text": "帮我定一个早上七点的闹钟"
+    },
+    "spec_name": "spec_conc_ort.json",
+    "wall_s": 23.0,
+    "device_before": {
+      "level": 100,
+      "temp_c": 22.8,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 23.3,
+      "voltage": 4980736
+    },
+    "tag": "full",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\ort_concurrency_full_20261223_070622.json"
+  }
+}

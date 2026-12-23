@@ -1,0 +1,39 @@
+{
+  "ok": false,
+  "task": "speaker",
+  "elapsed_ms": 167,
+  "error": "IllegalArgumentException: Invalid SpeakerEmbeddingExtractorConfig: failed to create native SpeakerEmbeddingExtractor",
+  "stack": "java.lang.IllegalArgumentException: Invalid SpeakerEmbeddingExtractorConfig: failed to create native SpeakerEmbeddingExtractor\n\tat com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor.<init>(Speaker.kt:18)\n\tat com.deskpet.bench.FlavorTasks.speaker(FlavorTasks.kt:249)\n\tat com.deskpet.bench.FlavorTasks.run(FlavorTasks.kt:46)\n\tat com.deskpet.bench.BenchMain.run(BenchMain.kt:22)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:33)\n\tat com.deskpet.bench.BenchInstrumentation.onStart$lambda$3(BenchInstrumentation.kt:46)\n\tat com.deskpet.bench.BenchInstrumentation.$r8$lambda$HdLLJfK7-AMQgrFM9MXXEXyhkoU(Unknown Source:0)\n\tat com.deskpet.bench.BenchInstrumentation$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\n",
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "speaker",
+    "spec": {
+      "model": "models/speaker_campplus_zh_en.onnx",
+      "threads": 2,
+      "wavs": [
+        {
+          "id": "t0",
+          "path": "wavs/t0.wav"
+        },
+        {
+          "id": "t1",
+          "path": "wavs/t1.wav"
+        }
+      ]
+    },
+    "spec_name": "spec_spk_smoke.json",
+    "wall_s": 2.3,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.2,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.2,
+      "voltage": 4980736
+    },
+    "tag": "smoke3",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_speaker_smoke3_20261223_040751.json"
+  }
+}

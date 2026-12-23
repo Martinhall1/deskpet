@@ -1,0 +1,4620 @@
+{
+  "ok": true,
+  "task": "turn_vad_energy",
+  "elapsed_ms": 2567,
+  "result": {
+    "ok": true,
+    "results": [
+      {
+        "id": "s01_complete_sil300",
+        "duration_ms": 7140,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 6720,
+        "trailing_silence_ms": 420,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s01_complete_sil500",
+        "duration_ms": 7340,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 6720,
+        "trailing_silence_ms": 620,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s01_complete_sil800",
+        "duration_ms": 7640,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 6720,
+        "trailing_silence_ms": 920,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_complete_sil1200",
+        "duration_ms": 8040,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 6720,
+        "trailing_silence_ms": 1320,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_complete_sil2000",
+        "duration_ms": 8840,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 6720,
+        "trailing_silence_ms": 2120,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_incomplete_f45_sil500",
+        "duration_ms": 3580,
+        "speech_ms": 1980,
+        "last_speech_end_ms": 2980,
+        "trailing_silence_ms": 600,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s01_incomplete_f45_sil1000",
+        "duration_ms": 4080,
+        "speech_ms": 1980,
+        "last_speech_end_ms": 2980,
+        "trailing_silence_ms": 1100,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_incomplete_f55_sil800",
+        "duration_ms": 4560,
+        "speech_ms": 2380,
+        "last_speech_end_ms": 3780,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s01_incomplete_f55_sil1500",
+        "duration_ms": 5260,
+        "speech_ms": 2380,
+        "last_speech_end_ms": 3780,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_hesitant_sil800",
+        "duration_ms": 8340,
+        "speech_ms": 5920,
+        "last_speech_end_ms": 7560,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s01_complete_sil500_noise15",
+        "duration_ms": 7340,
+        "speech_ms": 1120,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 920,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_complete_sil1200_noise15",
+        "duration_ms": 8040,
+        "speech_ms": 1200,
+        "last_speech_end_ms": 6660,
+        "trailing_silence_ms": 1380,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s01_incomplete_f50_sil500_noise15",
+        "duration_ms": 3920,
+        "speech_ms": 760,
+        "last_speech_end_ms": 3240,
+        "trailing_silence_ms": 680,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s01_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4620,
+        "speech_ms": 760,
+        "last_speech_end_ms": 3240,
+        "trailing_silence_ms": 1380,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_complete_sil300",
+        "duration_ms": 6360,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 5700,
+        "trailing_silence_ms": 660,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s02_complete_sil500",
+        "duration_ms": 6560,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 5700,
+        "trailing_silence_ms": 860,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s02_complete_sil800",
+        "duration_ms": 6860,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 5700,
+        "trailing_silence_ms": 1160,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_complete_sil1200",
+        "duration_ms": 7260,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 5700,
+        "trailing_silence_ms": 1560,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_complete_sil2000",
+        "duration_ms": 8060,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 5700,
+        "trailing_silence_ms": 2360,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_incomplete_f45_sil500",
+        "duration_ms": 3220,
+        "speech_ms": 900,
+        "last_speech_end_ms": 2700,
+        "trailing_silence_ms": 520,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s02_incomplete_f45_sil1000",
+        "duration_ms": 3720,
+        "speech_ms": 900,
+        "last_speech_end_ms": 2700,
+        "trailing_silence_ms": 1020,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_incomplete_f55_sil800",
+        "duration_ms": 4140,
+        "speech_ms": 960,
+        "last_speech_end_ms": 3360,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s02_incomplete_f55_sil1500",
+        "duration_ms": 4840,
+        "speech_ms": 960,
+        "last_speech_end_ms": 3360,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_hesitant_sil800",
+        "duration_ms": 7560,
+        "speech_ms": 4440,
+        "last_speech_end_ms": 6780,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s02_complete_sil500_noise15",
+        "duration_ms": 6560,
+        "speech_ms": 620,
+        "last_speech_end_ms": 3780,
+        "trailing_silence_ms": 2780,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_complete_sil1200_noise15",
+        "duration_ms": 7260,
+        "speech_ms": 660,
+        "last_speech_end_ms": 4580,
+        "trailing_silence_ms": 2680,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_incomplete_f50_sil500_noise15",
+        "duration_ms": 3520,
+        "speech_ms": 440,
+        "last_speech_end_ms": 1620,
+        "trailing_silence_ms": 1900,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s02_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4220,
+        "speech_ms": 460,
+        "last_speech_end_ms": 1620,
+        "trailing_silence_ms": 2600,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s03_complete_sil300",
+        "duration_ms": 6740,
+        "speech_ms": 6280,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 320,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s03_complete_sil500",
+        "duration_ms": 6940,
+        "speech_ms": 6280,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 520,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s03_complete_sil800",
+        "duration_ms": 7240,
+        "speech_ms": 6280,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 820,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s03_complete_sil1200",
+        "duration_ms": 7640,
+        "speech_ms": 6280,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 1220,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s03_complete_sil2000",
+        "duration_ms": 8440,
+        "speech_ms": 6280,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 2020,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s03_incomplete_f45_sil500",
+        "duration_ms": 3380,
+        "speech_ms": 2780,
+        "last_speech_end_ms": 2900,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s03_incomplete_f45_sil1000",
+        "duration_ms": 3880,
+        "speech_ms": 2780,
+        "last_speech_end_ms": 2900,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s03_incomplete_f55_sil800",
+        "duration_ms": 4340,
+        "speech_ms": 3440,
+        "last_speech_end_ms": 3560,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s03_incomplete_f55_sil1500",
+        "duration_ms": 5040,
+        "speech_ms": 3440,
+        "last_speech_end_ms": 3560,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s03_hesitant_sil800",
+        "duration_ms": 7940,
+        "speech_ms": 6420,
+        "last_speech_end_ms": 7140,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s03_complete_sil500_noise15",
+        "duration_ms": 6940,
+        "speech_ms": 820,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 1400,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s03_complete_sil1200_noise15",
+        "duration_ms": 7640,
+        "speech_ms": 800,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 2100,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s03_incomplete_f50_sil500_noise15",
+        "duration_ms": 3720,
+        "speech_ms": 400,
+        "last_speech_end_ms": 2440,
+        "trailing_silence_ms": 1280,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s03_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4420,
+        "speech_ms": 460,
+        "last_speech_end_ms": 2440,
+        "trailing_silence_ms": 1980,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s04_complete_sil300",
+        "duration_ms": 6520,
+        "speech_ms": 6200,
+        "last_speech_end_ms": 6220,
+        "trailing_silence_ms": 300,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s04_complete_sil500",
+        "duration_ms": 6720,
+        "speech_ms": 6200,
+        "last_speech_end_ms": 6220,
+        "trailing_silence_ms": 500,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s04_complete_sil800",
+        "duration_ms": 7020,
+        "speech_ms": 6200,
+        "last_speech_end_ms": 6220,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s04_complete_sil1200",
+        "duration_ms": 7420,
+        "speech_ms": 6200,
+        "last_speech_end_ms": 6220,
+        "trailing_silence_ms": 1200,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s04_complete_sil2000",
+        "duration_ms": 8220,
+        "speech_ms": 6200,
+        "last_speech_end_ms": 6220,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s04_incomplete_f45_sil500",
+        "duration_ms": 3280,
+        "speech_ms": 2780,
+        "last_speech_end_ms": 2800,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s04_incomplete_f45_sil1000",
+        "duration_ms": 3780,
+        "speech_ms": 2780,
+        "last_speech_end_ms": 2800,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s04_incomplete_f55_sil800",
+        "duration_ms": 4220,
+        "speech_ms": 3420,
+        "last_speech_end_ms": 3440,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s04_incomplete_f55_sil1500",
+        "duration_ms": 4920,
+        "speech_ms": 3420,
+        "last_speech_end_ms": 3440,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s04_hesitant_sil800",
+        "duration_ms": 7720,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 6920,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s04_complete_sil500_noise15",
+        "duration_ms": 6720,
+        "speech_ms": 620,
+        "last_speech_end_ms": 5320,
+        "trailing_silence_ms": 1400,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s04_complete_sil1200_noise15",
+        "duration_ms": 7420,
+        "speech_ms": 900,
+        "last_speech_end_ms": 6080,
+        "trailing_silence_ms": 1340,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s04_incomplete_f50_sil500_noise15",
+        "duration_ms": 3600,
+        "speech_ms": 400,
+        "last_speech_end_ms": 1660,
+        "trailing_silence_ms": 1940,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s04_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4300,
+        "speech_ms": 380,
+        "last_speech_end_ms": 980,
+        "trailing_silence_ms": 3320,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s05_complete_sil300",
+        "duration_ms": 8620,
+        "speech_ms": 8200,
+        "last_speech_end_ms": 8320,
+        "trailing_silence_ms": 300,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s05_complete_sil500",
+        "duration_ms": 8820,
+        "speech_ms": 8200,
+        "last_speech_end_ms": 8320,
+        "trailing_silence_ms": 500,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s05_complete_sil800",
+        "duration_ms": 9120,
+        "speech_ms": 8200,
+        "last_speech_end_ms": 8320,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s05_complete_sil1200",
+        "duration_ms": 9520,
+        "speech_ms": 8200,
+        "last_speech_end_ms": 8320,
+        "trailing_silence_ms": 1200,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s05_complete_sil2000",
+        "duration_ms": 10320,
+        "speech_ms": 8200,
+        "last_speech_end_ms": 8320,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s05_incomplete_f45_sil500",
+        "duration_ms": 4240,
+        "speech_ms": 3720,
+        "last_speech_end_ms": 3760,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s05_incomplete_f45_sil1000",
+        "duration_ms": 4740,
+        "speech_ms": 3720,
+        "last_speech_end_ms": 3760,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s05_incomplete_f55_sil800",
+        "duration_ms": 5360,
+        "speech_ms": 4540,
+        "last_speech_end_ms": 4580,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s05_incomplete_f55_sil1500",
+        "duration_ms": 6060,
+        "speech_ms": 4540,
+        "last_speech_end_ms": 4580,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s05_hesitant_sil800",
+        "duration_ms": 9820,
+        "speech_ms": 8320,
+        "last_speech_end_ms": 9040,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s05_complete_sil500_noise15",
+        "duration_ms": 8820,
+        "speech_ms": 980,
+        "last_speech_end_ms": 4840,
+        "trailing_silence_ms": 3980,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s05_complete_sil1200_noise15",
+        "duration_ms": 9520,
+        "speech_ms": 960,
+        "last_speech_end_ms": 7160,
+        "trailing_silence_ms": 2360,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s05_incomplete_f50_sil500_noise15",
+        "duration_ms": 4660,
+        "speech_ms": 780,
+        "last_speech_end_ms": 3640,
+        "trailing_silence_ms": 1020,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s05_incomplete_f50_sil1200_noise15",
+        "duration_ms": 5360,
+        "speech_ms": 700,
+        "last_speech_end_ms": 3640,
+        "trailing_silence_ms": 1720,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s06_complete_sil300",
+        "duration_ms": 9880,
+        "speech_ms": 9460,
+        "last_speech_end_ms": 9580,
+        "trailing_silence_ms": 300,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s06_complete_sil500",
+        "duration_ms": 10080,
+        "speech_ms": 9460,
+        "last_speech_end_ms": 9580,
+        "trailing_silence_ms": 500,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s06_complete_sil800",
+        "duration_ms": 10380,
+        "speech_ms": 9460,
+        "last_speech_end_ms": 9580,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s06_complete_sil1200",
+        "duration_ms": 10780,
+        "speech_ms": 9460,
+        "last_speech_end_ms": 9580,
+        "trailing_silence_ms": 1200,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s06_complete_sil2000",
+        "duration_ms": 11580,
+        "speech_ms": 9460,
+        "last_speech_end_ms": 9580,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s06_incomplete_f45_sil500",
+        "duration_ms": 4800,
+        "speech_ms": 4300,
+        "last_speech_end_ms": 4320,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s06_incomplete_f45_sil1000",
+        "duration_ms": 5300,
+        "speech_ms": 4300,
+        "last_speech_end_ms": 4320,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s06_incomplete_f55_sil800",
+        "duration_ms": 6060,
+        "speech_ms": 5260,
+        "last_speech_end_ms": 5280,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s06_incomplete_f55_sil1500",
+        "duration_ms": 6760,
+        "speech_ms": 5260,
+        "last_speech_end_ms": 5280,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s06_hesitant_sil800",
+        "duration_ms": 11080,
+        "speech_ms": 9600,
+        "last_speech_end_ms": 10300,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s06_complete_sil500_noise15",
+        "duration_ms": 10080,
+        "speech_ms": 1080,
+        "last_speech_end_ms": 9460,
+        "trailing_silence_ms": 620,
+        "internal_pauses": 11,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s06_complete_sil1200_noise15",
+        "duration_ms": 10780,
+        "speech_ms": 960,
+        "last_speech_end_ms": 9460,
+        "trailing_silence_ms": 1320,
+        "internal_pauses": 11,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s06_incomplete_f50_sil500_noise15",
+        "duration_ms": 5280,
+        "speech_ms": 660,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 1260,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s06_incomplete_f50_sil1200_noise15",
+        "duration_ms": 5980,
+        "speech_ms": 760,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 1960,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_complete_sil300",
+        "duration_ms": 8560,
+        "speech_ms": 3020,
+        "last_speech_end_ms": 8200,
+        "trailing_silence_ms": 360,
+        "internal_pauses": 12,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s07_complete_sil500",
+        "duration_ms": 8760,
+        "speech_ms": 3020,
+        "last_speech_end_ms": 8200,
+        "trailing_silence_ms": 560,
+        "internal_pauses": 12,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s07_complete_sil800",
+        "duration_ms": 9060,
+        "speech_ms": 3020,
+        "last_speech_end_ms": 8200,
+        "trailing_silence_ms": 860,
+        "internal_pauses": 12,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s07_complete_sil1200",
+        "duration_ms": 9460,
+        "speech_ms": 3020,
+        "last_speech_end_ms": 8200,
+        "trailing_silence_ms": 1260,
+        "internal_pauses": 12,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_complete_sil2000",
+        "duration_ms": 10260,
+        "speech_ms": 3020,
+        "last_speech_end_ms": 8200,
+        "trailing_silence_ms": 2060,
+        "internal_pauses": 12,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_incomplete_f45_sil500",
+        "duration_ms": 4220,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 3680,
+        "trailing_silence_ms": 540,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s07_incomplete_f45_sil1000",
+        "duration_ms": 4720,
+        "speech_ms": 1460,
+        "last_speech_end_ms": 3680,
+        "trailing_silence_ms": 1040,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_incomplete_f55_sil800",
+        "duration_ms": 5340,
+        "speech_ms": 1720,
+        "last_speech_end_ms": 4340,
+        "trailing_silence_ms": 1000,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_incomplete_f55_sil1500",
+        "duration_ms": 6040,
+        "speech_ms": 1720,
+        "last_speech_end_ms": 4340,
+        "trailing_silence_ms": 1700,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_hesitant_sil800",
+        "duration_ms": 9760,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 8980,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s07_complete_sil500_noise15",
+        "duration_ms": 8760,
+        "speech_ms": 820,
+        "last_speech_end_ms": 7360,
+        "trailing_silence_ms": 1400,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_complete_sil1200_noise15",
+        "duration_ms": 9460,
+        "speech_ms": 880,
+        "last_speech_end_ms": 7360,
+        "trailing_silence_ms": 2100,
+        "internal_pauses": 10,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_incomplete_f50_sil500_noise15",
+        "duration_ms": 4620,
+        "speech_ms": 400,
+        "last_speech_end_ms": 3560,
+        "trailing_silence_ms": 1060,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s07_incomplete_f50_sil1200_noise15",
+        "duration_ms": 5320,
+        "speech_ms": 440,
+        "last_speech_end_ms": 3580,
+        "trailing_silence_ms": 1740,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s08_complete_sil300",
+        "duration_ms": 6540,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 6240,
+        "trailing_silence_ms": 300,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s08_complete_sil500",
+        "duration_ms": 6740,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 6240,
+        "trailing_silence_ms": 500,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s08_complete_sil800",
+        "duration_ms": 7040,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 6240,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s08_complete_sil1200",
+        "duration_ms": 7440,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 6240,
+        "trailing_silence_ms": 1200,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s08_complete_sil2000",
+        "duration_ms": 8240,
+        "speech_ms": 6220,
+        "last_speech_end_ms": 6240,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s08_incomplete_f45_sil500",
+        "duration_ms": 3300,
+        "speech_ms": 2800,
+        "last_speech_end_ms": 2820,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s08_incomplete_f45_sil1000",
+        "duration_ms": 3800,
+        "speech_ms": 2800,
+        "last_speech_end_ms": 2820,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s08_incomplete_f55_sil800",
+        "duration_ms": 4220,
+        "speech_ms": 3420,
+        "last_speech_end_ms": 3440,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s08_incomplete_f55_sil1500",
+        "duration_ms": 4920,
+        "speech_ms": 3420,
+        "last_speech_end_ms": 3440,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s08_hesitant_sil800",
+        "duration_ms": 7740,
+        "speech_ms": 6260,
+        "last_speech_end_ms": 6960,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s08_complete_sil500_noise15",
+        "duration_ms": 6740,
+        "speech_ms": 720,
+        "last_speech_end_ms": 5720,
+        "trailing_silence_ms": 1020,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s08_complete_sil1200_noise15",
+        "duration_ms": 7440,
+        "speech_ms": 820,
+        "last_speech_end_ms": 5720,
+        "trailing_silence_ms": 1720,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s08_incomplete_f50_sil500_noise15",
+        "duration_ms": 3620,
+        "speech_ms": 420,
+        "last_speech_end_ms": 1540,
+        "trailing_silence_ms": 2080,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s08_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4320,
+        "speech_ms": 560,
+        "last_speech_end_ms": 1560,
+        "trailing_silence_ms": 2760,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_complete_sil300",
+        "duration_ms": 6140,
+        "speech_ms": 2900,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 600,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s09_complete_sil500",
+        "duration_ms": 6340,
+        "speech_ms": 2900,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s09_complete_sil800",
+        "duration_ms": 6640,
+        "speech_ms": 2900,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 1100,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_complete_sil1200",
+        "duration_ms": 7040,
+        "speech_ms": 2900,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 1500,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_complete_sil2000",
+        "duration_ms": 7840,
+        "speech_ms": 2900,
+        "last_speech_end_ms": 5540,
+        "trailing_silence_ms": 2300,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_incomplete_f45_sil500",
+        "duration_ms": 3120,
+        "speech_ms": 1920,
+        "last_speech_end_ms": 2640,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s09_incomplete_f45_sil1000",
+        "duration_ms": 3620,
+        "speech_ms": 1920,
+        "last_speech_end_ms": 2640,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s09_incomplete_f55_sil800",
+        "duration_ms": 4020,
+        "speech_ms": 2340,
+        "last_speech_end_ms": 3200,
+        "trailing_silence_ms": 820,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s09_incomplete_f55_sil1500",
+        "duration_ms": 4720,
+        "speech_ms": 2340,
+        "last_speech_end_ms": 3200,
+        "trailing_silence_ms": 1520,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s09_hesitant_sil800",
+        "duration_ms": 7340,
+        "speech_ms": 5400,
+        "last_speech_end_ms": 6560,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s09_complete_sil500_noise15",
+        "duration_ms": 6340,
+        "speech_ms": 560,
+        "last_speech_end_ms": 2120,
+        "trailing_silence_ms": 4220,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_complete_sil1200_noise15",
+        "duration_ms": 7040,
+        "speech_ms": 560,
+        "last_speech_end_ms": 4820,
+        "trailing_silence_ms": 2220,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_incomplete_f50_sil500_noise15",
+        "duration_ms": 3420,
+        "speech_ms": 520,
+        "last_speech_end_ms": 2100,
+        "trailing_silence_ms": 1320,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s09_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4120,
+        "speech_ms": 640,
+        "last_speech_end_ms": 2120,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_complete_sil300",
+        "duration_ms": 7300,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 6820,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s10_complete_sil500",
+        "duration_ms": 7500,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 6820,
+        "trailing_silence_ms": 680,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s10_complete_sil800",
+        "duration_ms": 7800,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 6820,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_complete_sil1200",
+        "duration_ms": 8200,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 6820,
+        "trailing_silence_ms": 1380,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_complete_sil2000",
+        "duration_ms": 9000,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 6820,
+        "trailing_silence_ms": 2180,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_incomplete_f45_sil500",
+        "duration_ms": 3640,
+        "speech_ms": 920,
+        "last_speech_end_ms": 2800,
+        "trailing_silence_ms": 840,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s10_incomplete_f45_sil1000",
+        "duration_ms": 4140,
+        "speech_ms": 920,
+        "last_speech_end_ms": 2800,
+        "trailing_silence_ms": 1340,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_incomplete_f55_sil800",
+        "duration_ms": 4640,
+        "speech_ms": 1060,
+        "last_speech_end_ms": 3600,
+        "trailing_silence_ms": 1040,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_incomplete_f55_sil1500",
+        "duration_ms": 5340,
+        "speech_ms": 1060,
+        "last_speech_end_ms": 3600,
+        "trailing_silence_ms": 1740,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_hesitant_sil800",
+        "duration_ms": 8500,
+        "speech_ms": 5140,
+        "last_speech_end_ms": 7720,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s10_complete_sil500_noise15",
+        "duration_ms": 7500,
+        "speech_ms": 860,
+        "last_speech_end_ms": 6040,
+        "trailing_silence_ms": 1460,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_complete_sil1200_noise15",
+        "duration_ms": 8200,
+        "speech_ms": 840,
+        "last_speech_end_ms": 6040,
+        "trailing_silence_ms": 2160,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_incomplete_f50_sil500_noise15",
+        "duration_ms": 4000,
+        "speech_ms": 380,
+        "last_speech_end_ms": 1920,
+        "trailing_silence_ms": 2080,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s10_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4700,
+        "speech_ms": 580,
+        "last_speech_end_ms": 2680,
+        "trailing_silence_ms": 2020,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s11_complete_sil300",
+        "duration_ms": 5200,
+        "speech_ms": 4880,
+        "last_speech_end_ms": 4900,
+        "trailing_silence_ms": 300,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s11_complete_sil500",
+        "duration_ms": 5400,
+        "speech_ms": 4880,
+        "last_speech_end_ms": 4900,
+        "trailing_silence_ms": 500,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s11_complete_sil800",
+        "duration_ms": 5700,
+        "speech_ms": 4880,
+        "last_speech_end_ms": 4900,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s11_complete_sil1200",
+        "duration_ms": 6100,
+        "speech_ms": 4880,
+        "last_speech_end_ms": 4900,
+        "trailing_silence_ms": 1200,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s11_complete_sil2000",
+        "duration_ms": 6900,
+        "speech_ms": 4880,
+        "last_speech_end_ms": 4900,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s11_incomplete_f45_sil500",
+        "duration_ms": 2700,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 2220,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 450,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "450": true
+        }
+      },
+      {
+        "id": "s11_incomplete_f45_sil1000",
+        "duration_ms": 3200,
+        "speech_ms": 2200,
+        "last_speech_end_ms": 2220,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 450,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "450": true
+        }
+      },
+      {
+        "id": "s11_incomplete_f55_sil800",
+        "duration_ms": 3480,
+        "speech_ms": 2680,
+        "last_speech_end_ms": 2700,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s11_incomplete_f55_sil1500",
+        "duration_ms": 4180,
+        "speech_ms": 2680,
+        "last_speech_end_ms": 2700,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s11_hesitant_sil800",
+        "duration_ms": 6400,
+        "speech_ms": 4880,
+        "last_speech_end_ms": 5600,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s11_complete_sil500_noise15",
+        "duration_ms": 5400,
+        "speech_ms": 320,
+        "last_speech_end_ms": 4460,
+        "trailing_silence_ms": 940,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s11_complete_sil1200_noise15",
+        "duration_ms": 6100,
+        "speech_ms": 400,
+        "last_speech_end_ms": 4480,
+        "trailing_silence_ms": 1620,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s11_incomplete_f50_sil500_noise15",
+        "duration_ms": 2940,
+        "speech_ms": 120,
+        "last_speech_end_ms": 2460,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s11_incomplete_f50_sil1200_noise15",
+        "duration_ms": 3640,
+        "speech_ms": 160,
+        "last_speech_end_ms": 2460,
+        "trailing_silence_ms": 1180,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s12_complete_sil300",
+        "duration_ms": 7460,
+        "speech_ms": 4640,
+        "last_speech_end_ms": 7100,
+        "trailing_silence_ms": 360,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s12_complete_sil500",
+        "duration_ms": 7660,
+        "speech_ms": 4640,
+        "last_speech_end_ms": 7100,
+        "trailing_silence_ms": 560,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s12_complete_sil800",
+        "duration_ms": 7960,
+        "speech_ms": 4640,
+        "last_speech_end_ms": 7100,
+        "trailing_silence_ms": 860,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s12_complete_sil1200",
+        "duration_ms": 8360,
+        "speech_ms": 4640,
+        "last_speech_end_ms": 7100,
+        "trailing_silence_ms": 1260,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s12_complete_sil2000",
+        "duration_ms": 9160,
+        "speech_ms": 4640,
+        "last_speech_end_ms": 7100,
+        "trailing_silence_ms": 2060,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s12_incomplete_f45_sil500",
+        "duration_ms": 3720,
+        "speech_ms": 3120,
+        "last_speech_end_ms": 3220,
+        "trailing_silence_ms": 500,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s12_incomplete_f45_sil1000",
+        "duration_ms": 4220,
+        "speech_ms": 3120,
+        "last_speech_end_ms": 3220,
+        "trailing_silence_ms": 1000,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s12_incomplete_f55_sil800",
+        "duration_ms": 4740,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 3960,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s12_incomplete_f55_sil1500",
+        "duration_ms": 5440,
+        "speech_ms": 3560,
+        "last_speech_end_ms": 3960,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s12_hesitant_sil800",
+        "duration_ms": 8660,
+        "speech_ms": 7120,
+        "last_speech_end_ms": 7880,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s12_complete_sil500_noise15",
+        "duration_ms": 7660,
+        "speech_ms": 500,
+        "last_speech_end_ms": 4620,
+        "trailing_silence_ms": 3040,
+        "internal_pauses": 6,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s12_complete_sil1200_noise15",
+        "duration_ms": 8360,
+        "speech_ms": 700,
+        "last_speech_end_ms": 7100,
+        "trailing_silence_ms": 1260,
+        "internal_pauses": 9,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s12_incomplete_f50_sil500_noise15",
+        "duration_ms": 4080,
+        "speech_ms": 220,
+        "last_speech_end_ms": 3420,
+        "trailing_silence_ms": 660,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s12_incomplete_f50_sil1200_noise15",
+        "duration_ms": 4780,
+        "speech_ms": 340,
+        "last_speech_end_ms": 3440,
+        "trailing_silence_ms": 1340,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s13_complete_sil300",
+        "duration_ms": 4900,
+        "speech_ms": 4520,
+        "last_speech_end_ms": 4560,
+        "trailing_silence_ms": 340,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s13_complete_sil500",
+        "duration_ms": 5100,
+        "speech_ms": 4520,
+        "last_speech_end_ms": 4560,
+        "trailing_silence_ms": 540,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s13_complete_sil800",
+        "duration_ms": 5400,
+        "speech_ms": 4520,
+        "last_speech_end_ms": 4560,
+        "trailing_silence_ms": 840,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s13_complete_sil1200",
+        "duration_ms": 5800,
+        "speech_ms": 4520,
+        "last_speech_end_ms": 4560,
+        "trailing_silence_ms": 1240,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s13_complete_sil2000",
+        "duration_ms": 6600,
+        "speech_ms": 4520,
+        "last_speech_end_ms": 4560,
+        "trailing_silence_ms": 2040,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s13_incomplete_f45_sil500",
+        "duration_ms": 2560,
+        "speech_ms": 2040,
+        "last_speech_end_ms": 2080,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 450,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "450": true
+        }
+      },
+      {
+        "id": "s13_incomplete_f45_sil1000",
+        "duration_ms": 3060,
+        "speech_ms": 2040,
+        "last_speech_end_ms": 2080,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 450,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "450": true
+        }
+      },
+      {
+        "id": "s13_incomplete_f55_sil800",
+        "duration_ms": 3320,
+        "speech_ms": 2500,
+        "last_speech_end_ms": 2540,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s13_incomplete_f55_sil1500",
+        "duration_ms": 4020,
+        "speech_ms": 2500,
+        "last_speech_end_ms": 2540,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s13_hesitant_sil800",
+        "duration_ms": 6100,
+        "speech_ms": 4600,
+        "last_speech_end_ms": 5320,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s13_complete_sil500_noise15",
+        "duration_ms": 5100,
+        "speech_ms": 180,
+        "last_speech_end_ms": 2220,
+        "trailing_silence_ms": 2880,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s13_complete_sil1200_noise15",
+        "duration_ms": 5800,
+        "speech_ms": 160,
+        "last_speech_end_ms": 2220,
+        "trailing_silence_ms": 3580,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s13_incomplete_f50_sil500_noise15",
+        "duration_ms": 2800,
+        "speech_ms": 160,
+        "last_speech_end_ms": 2240,
+        "trailing_silence_ms": 560,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s13_incomplete_f50_sil1200_noise15",
+        "duration_ms": 3500,
+        "speech_ms": 320,
+        "last_speech_end_ms": 2240,
+        "trailing_silence_ms": 1260,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s14_complete_sil300",
+        "duration_ms": 8420,
+        "speech_ms": 2960,
+        "last_speech_end_ms": 7880,
+        "trailing_silence_ms": 540,
+        "internal_pauses": 13,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s14_complete_sil500",
+        "duration_ms": 8620,
+        "speech_ms": 2960,
+        "last_speech_end_ms": 7880,
+        "trailing_silence_ms": 740,
+        "internal_pauses": 13,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s14_complete_sil800",
+        "duration_ms": 8920,
+        "speech_ms": 2960,
+        "last_speech_end_ms": 7880,
+        "trailing_silence_ms": 1040,
+        "internal_pauses": 13,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_complete_sil1200",
+        "duration_ms": 9320,
+        "speech_ms": 2960,
+        "last_speech_end_ms": 7880,
+        "trailing_silence_ms": 1440,
+        "internal_pauses": 13,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_complete_sil2000",
+        "duration_ms": 10120,
+        "speech_ms": 2960,
+        "last_speech_end_ms": 7880,
+        "trailing_silence_ms": 2240,
+        "internal_pauses": 13,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_incomplete_f45_sil500",
+        "duration_ms": 4140,
+        "speech_ms": 1780,
+        "last_speech_end_ms": 3140,
+        "trailing_silence_ms": 1000,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_incomplete_f45_sil1000",
+        "duration_ms": 4640,
+        "speech_ms": 1780,
+        "last_speech_end_ms": 3140,
+        "trailing_silence_ms": 1500,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_incomplete_f55_sil800",
+        "duration_ms": 5260,
+        "speech_ms": 1900,
+        "last_speech_end_ms": 4380,
+        "trailing_silence_ms": 880,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s14_incomplete_f55_sil1500",
+        "duration_ms": 5960,
+        "speech_ms": 1900,
+        "last_speech_end_ms": 4380,
+        "trailing_silence_ms": 1580,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_hesitant_sil800",
+        "duration_ms": 9620,
+        "speech_ms": 6680,
+        "last_speech_end_ms": 8840,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s14_complete_sil500_noise15",
+        "duration_ms": 8620,
+        "speech_ms": 640,
+        "last_speech_end_ms": 7160,
+        "trailing_silence_ms": 1460,
+        "internal_pauses": 7,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_complete_sil1200_noise15",
+        "duration_ms": 9320,
+        "speech_ms": 680,
+        "last_speech_end_ms": 7820,
+        "trailing_silence_ms": 1500,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_incomplete_f50_sil500_noise15",
+        "duration_ms": 4560,
+        "speech_ms": 500,
+        "last_speech_end_ms": 2920,
+        "trailing_silence_ms": 1640,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s14_incomplete_f50_sil1200_noise15",
+        "duration_ms": 5260,
+        "speech_ms": 540,
+        "last_speech_end_ms": 2920,
+        "trailing_silence_ms": 2340,
+        "internal_pauses": 5,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s15_complete_sil300",
+        "duration_ms": 5220,
+        "speech_ms": 4920,
+        "last_speech_end_ms": 4940,
+        "trailing_silence_ms": 280,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": false,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s15_complete_sil500",
+        "duration_ms": 5420,
+        "speech_ms": 4920,
+        "last_speech_end_ms": 4940,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "650": false
+        }
+      },
+      {
+        "id": "s15_complete_sil800",
+        "duration_ms": 5720,
+        "speech_ms": 4920,
+        "last_speech_end_ms": 4940,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_complete_sil1200",
+        "duration_ms": 6120,
+        "speech_ms": 4920,
+        "last_speech_end_ms": 4940,
+        "trailing_silence_ms": 1180,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_complete_sil2000",
+        "duration_ms": 6920,
+        "speech_ms": 4920,
+        "last_speech_end_ms": 4940,
+        "trailing_silence_ms": 1980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_incomplete_f45_sil500",
+        "duration_ms": 2720,
+        "speech_ms": 2220,
+        "last_speech_end_ms": 2240,
+        "trailing_silence_ms": 480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 450,
+        "decisions": {
+          "300": true,
+          "500": false,
+          "800": false,
+          "1200": false,
+          "450": true
+        }
+      },
+      {
+        "id": "s15_incomplete_f45_sil1000",
+        "duration_ms": 3220,
+        "speech_ms": 2220,
+        "last_speech_end_ms": 2240,
+        "trailing_silence_ms": 980,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 450,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "450": true
+        }
+      },
+      {
+        "id": "s15_incomplete_f55_sil800",
+        "duration_ms": 3500,
+        "speech_ms": 2700,
+        "last_speech_end_ms": 2720,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_incomplete_f55_sil1500",
+        "duration_ms": 4200,
+        "speech_ms": 2700,
+        "last_speech_end_ms": 2720,
+        "trailing_silence_ms": 1480,
+        "internal_pauses": 0,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_hesitant_sil800",
+        "duration_ms": 6420,
+        "speech_ms": 4940,
+        "last_speech_end_ms": 5640,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_complete_sil500_noise15",
+        "duration_ms": 5420,
+        "speech_ms": 560,
+        "last_speech_end_ms": 3960,
+        "trailing_silence_ms": 1460,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s15_complete_sil1200_noise15",
+        "duration_ms": 6120,
+        "speech_ms": 540,
+        "last_speech_end_ms": 3960,
+        "trailing_silence_ms": 2160,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s15_incomplete_f50_sil500_noise15",
+        "duration_ms": 2960,
+        "speech_ms": 340,
+        "last_speech_end_ms": 960,
+        "trailing_silence_ms": 2000,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s15_incomplete_f50_sil1200_noise15",
+        "duration_ms": 3660,
+        "speech_ms": 320,
+        "last_speech_end_ms": 960,
+        "trailing_silence_ms": 2700,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 650,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "650": true
+        }
+      },
+      {
+        "id": "s16_complete_sil300",
+        "duration_ms": 4740,
+        "speech_ms": 1660,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 720,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s16_complete_sil500",
+        "duration_ms": 4940,
+        "speech_ms": 1660,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 920,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_complete_sil800",
+        "duration_ms": 5240,
+        "speech_ms": 1660,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 1220,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_complete_sil1200",
+        "duration_ms": 5640,
+        "speech_ms": 1660,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 1620,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_complete_sil2000",
+        "duration_ms": 6440,
+        "speech_ms": 1660,
+        "last_speech_end_ms": 4020,
+        "trailing_silence_ms": 2420,
+        "internal_pauses": 8,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_incomplete_f45_sil500",
+        "duration_ms": 2480,
+        "speech_ms": 980,
+        "last_speech_end_ms": 1900,
+        "trailing_silence_ms": 580,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s16_incomplete_f45_sil1000",
+        "duration_ms": 2980,
+        "speech_ms": 980,
+        "last_speech_end_ms": 1900,
+        "trailing_silence_ms": 1080,
+        "internal_pauses": 2,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_incomplete_f55_sil800",
+        "duration_ms": 3240,
+        "speech_ms": 1140,
+        "last_speech_end_ms": 2280,
+        "trailing_silence_ms": 960,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_incomplete_f55_sil1500",
+        "duration_ms": 3940,
+        "speech_ms": 1140,
+        "last_speech_end_ms": 2280,
+        "trailing_silence_ms": 1660,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_hesitant_sil800",
+        "duration_ms": 5940,
+        "speech_ms": 3540,
+        "last_speech_end_ms": 5140,
+        "trailing_silence_ms": 800,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "s16_complete_sil500_noise15",
+        "duration_ms": 4940,
+        "speech_ms": 460,
+        "last_speech_end_ms": 1780,
+        "trailing_silence_ms": 3160,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_complete_sil1200_noise15",
+        "duration_ms": 5640,
+        "speech_ms": 440,
+        "last_speech_end_ms": 3780,
+        "trailing_silence_ms": 1860,
+        "internal_pauses": 4,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_incomplete_f50_sil500_noise15",
+        "duration_ms": 2720,
+        "speech_ms": 440,
+        "last_speech_end_ms": 1760,
+        "trailing_silence_ms": 960,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": false,
+          "900": true
+        }
+      },
+      {
+        "id": "s16_incomplete_f50_sil1200_noise15",
+        "duration_ms": 3420,
+        "speech_ms": 460,
+        "last_speech_end_ms": 1760,
+        "trailing_silence_ms": 1660,
+        "internal_pauses": 3,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": true,
+          "1200": true,
+          "900": true
+        }
+      },
+      {
+        "id": "think_s01",
+        "duration_ms": 9420,
+        "speech_ms": 8120,
+        "last_speech_end_ms": 8640,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "think_s04",
+        "duration_ms": 8800,
+        "speech_ms": 7500,
+        "last_speech_end_ms": 8020,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "think_s08",
+        "duration_ms": 8820,
+        "speech_ms": 7520,
+        "last_speech_end_ms": 8040,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      },
+      {
+        "id": "think_s13",
+        "duration_ms": 7200,
+        "speech_ms": 5900,
+        "last_speech_end_ms": 6420,
+        "trailing_silence_ms": 780,
+        "internal_pauses": 1,
+        "adaptive_threshold_ms": 900,
+        "decisions": {
+          "300": true,
+          "500": true,
+          "800": false,
+          "1200": false,
+          "900": false
+        }
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 249136,
+    "rss_kb": 214360,
+    "private_dirty_kb": 198908,
+    "shared_dirty_kb": 15452,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 191772,
+    "threads": 34,
+    "cpu_self_ms": 476110,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 249136,
+    "rss_kb": 214360,
+    "private_dirty_kb": 198908,
+    "shared_dirty_kb": 15452,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 199604,
+    "threads": 34,
+    "cpu_self_ms": 479710,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "turn_vad_energy",
+    "spec": {
+      "thresholds_ms": [
+        300,
+        500,
+        800,
+        1200
+      ],
+      "wavs": [
+        {
+          "id": "s01_complete_sil300",
+          "path": "wavs/turn/s01_complete_sil300.wav"
+        },
+        {
+          "id": "s01_complete_sil500",
+          "path": "wavs/turn/s01_complete_sil500.wav"
+        },
+        {
+          "id": "s01_complete_sil800",
+          "path": "wavs/turn/s01_complete_sil800.wav"
+        },
+        {
+          "id": "s01_complete_sil1200",
+          "path": "wavs/turn/s01_complete_sil1200.wav"
+        },
+        {
+          "id": "s01_complete_sil2000",
+          "path": "wavs/turn/s01_complete_sil2000.wav"
+        },
+        {
+          "id": "s01_incomplete_f45_sil500",
+          "path": "wavs/turn/s01_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s01_incomplete_f45_sil1000",
+          "path": "wavs/turn/s01_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s01_incomplete_f55_sil800",
+          "path": "wavs/turn/s01_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s01_incomplete_f55_sil1500",
+          "path": "wavs/turn/s01_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s01_hesitant_sil800",
+          "path": "wavs/turn/s01_hesitant_sil800.wav"
+        },
+        {
+          "id": "s01_complete_sil500_noise15",
+          "path": "wavs/turn/s01_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s01_complete_sil1200_noise15",
+          "path": "wavs/turn/s01_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s01_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s01_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s01_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s01_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s02_complete_sil300",
+          "path": "wavs/turn/s02_complete_sil300.wav"
+        },
+        {
+          "id": "s02_complete_sil500",
+          "path": "wavs/turn/s02_complete_sil500.wav"
+        },
+        {
+          "id": "s02_complete_sil800",
+          "path": "wavs/turn/s02_complete_sil800.wav"
+        },
+        {
+          "id": "s02_complete_sil1200",
+          "path": "wavs/turn/s02_complete_sil1200.wav"
+        },
+        {
+          "id": "s02_complete_sil2000",
+          "path": "wavs/turn/s02_complete_sil2000.wav"
+        },
+        {
+          "id": "s02_incomplete_f45_sil500",
+          "path": "wavs/turn/s02_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s02_incomplete_f45_sil1000",
+          "path": "wavs/turn/s02_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s02_incomplete_f55_sil800",
+          "path": "wavs/turn/s02_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s02_incomplete_f55_sil1500",
+          "path": "wavs/turn/s02_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s02_hesitant_sil800",
+          "path": "wavs/turn/s02_hesitant_sil800.wav"
+        },
+        {
+          "id": "s02_complete_sil500_noise15",
+          "path": "wavs/turn/s02_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s02_complete_sil1200_noise15",
+          "path": "wavs/turn/s02_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s02_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s02_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s02_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s02_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s03_complete_sil300",
+          "path": "wavs/turn/s03_complete_sil300.wav"
+        },
+        {
+          "id": "s03_complete_sil500",
+          "path": "wavs/turn/s03_complete_sil500.wav"
+        },
+        {
+          "id": "s03_complete_sil800",
+          "path": "wavs/turn/s03_complete_sil800.wav"
+        },
+        {
+          "id": "s03_complete_sil1200",
+          "path": "wavs/turn/s03_complete_sil1200.wav"
+        },
+        {
+          "id": "s03_complete_sil2000",
+          "path": "wavs/turn/s03_complete_sil2000.wav"
+        },
+        {
+          "id": "s03_incomplete_f45_sil500",
+          "path": "wavs/turn/s03_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s03_incomplete_f45_sil1000",
+          "path": "wavs/turn/s03_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s03_incomplete_f55_sil800",
+          "path": "wavs/turn/s03_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s03_incomplete_f55_sil1500",
+          "path": "wavs/turn/s03_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s03_hesitant_sil800",
+          "path": "wavs/turn/s03_hesitant_sil800.wav"
+        },
+        {
+          "id": "s03_complete_sil500_noise15",
+          "path": "wavs/turn/s03_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s03_complete_sil1200_noise15",
+          "path": "wavs/turn/s03_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s03_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s03_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s03_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s03_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s04_complete_sil300",
+          "path": "wavs/turn/s04_complete_sil300.wav"
+        },
+        {
+          "id": "s04_complete_sil500",
+          "path": "wavs/turn/s04_complete_sil500.wav"
+        },
+        {
+          "id": "s04_complete_sil800",
+          "path": "wavs/turn/s04_complete_sil800.wav"
+        },
+        {
+          "id": "s04_complete_sil1200",
+          "path": "wavs/turn/s04_complete_sil1200.wav"
+        },
+        {
+          "id": "s04_complete_sil2000",
+          "path": "wavs/turn/s04_complete_sil2000.wav"
+        },
+        {
+          "id": "s04_incomplete_f45_sil500",
+          "path": "wavs/turn/s04_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s04_incomplete_f45_sil1000",
+          "path": "wavs/turn/s04_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s04_incomplete_f55_sil800",
+          "path": "wavs/turn/s04_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s04_incomplete_f55_sil1500",
+          "path": "wavs/turn/s04_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s04_hesitant_sil800",
+          "path": "wavs/turn/s04_hesitant_sil800.wav"
+        },
+        {
+          "id": "s04_complete_sil500_noise15",
+          "path": "wavs/turn/s04_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s04_complete_sil1200_noise15",
+          "path": "wavs/turn/s04_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s04_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s04_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s04_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s04_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s05_complete_sil300",
+          "path": "wavs/turn/s05_complete_sil300.wav"
+        },
+        {
+          "id": "s05_complete_sil500",
+          "path": "wavs/turn/s05_complete_sil500.wav"
+        },
+        {
+          "id": "s05_complete_sil800",
+          "path": "wavs/turn/s05_complete_sil800.wav"
+        },
+        {
+          "id": "s05_complete_sil1200",
+          "path": "wavs/turn/s05_complete_sil1200.wav"
+        },
+        {
+          "id": "s05_complete_sil2000",
+          "path": "wavs/turn/s05_complete_sil2000.wav"
+        },
+        {
+          "id": "s05_incomplete_f45_sil500",
+          "path": "wavs/turn/s05_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s05_incomplete_f45_sil1000",
+          "path": "wavs/turn/s05_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s05_incomplete_f55_sil800",
+          "path": "wavs/turn/s05_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s05_incomplete_f55_sil1500",
+          "path": "wavs/turn/s05_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s05_hesitant_sil800",
+          "path": "wavs/turn/s05_hesitant_sil800.wav"
+        },
+        {
+          "id": "s05_complete_sil500_noise15",
+          "path": "wavs/turn/s05_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s05_complete_sil1200_noise15",
+          "path": "wavs/turn/s05_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s05_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s05_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s05_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s05_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s06_complete_sil300",
+          "path": "wavs/turn/s06_complete_sil300.wav"
+        },
+        {
+          "id": "s06_complete_sil500",
+          "path": "wavs/turn/s06_complete_sil500.wav"
+        },
+        {
+          "id": "s06_complete_sil800",
+          "path": "wavs/turn/s06_complete_sil800.wav"
+        },
+        {
+          "id": "s06_complete_sil1200",
+          "path": "wavs/turn/s06_complete_sil1200.wav"
+        },
+        {
+          "id": "s06_complete_sil2000",
+          "path": "wavs/turn/s06_complete_sil2000.wav"
+        },
+        {
+          "id": "s06_incomplete_f45_sil500",
+          "path": "wavs/turn/s06_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s06_incomplete_f45_sil1000",
+          "path": "wavs/turn/s06_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s06_incomplete_f55_sil800",
+          "path": "wavs/turn/s06_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s06_incomplete_f55_sil1500",
+          "path": "wavs/turn/s06_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s06_hesitant_sil800",
+          "path": "wavs/turn/s06_hesitant_sil800.wav"
+        },
+        {
+          "id": "s06_complete_sil500_noise15",
+          "path": "wavs/turn/s06_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s06_complete_sil1200_noise15",
+          "path": "wavs/turn/s06_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s06_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s06_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s06_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s06_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s07_complete_sil300",
+          "path": "wavs/turn/s07_complete_sil300.wav"
+        },
+        {
+          "id": "s07_complete_sil500",
+          "path": "wavs/turn/s07_complete_sil500.wav"
+        },
+        {
+          "id": "s07_complete_sil800",
+          "path": "wavs/turn/s07_complete_sil800.wav"
+        },
+        {
+          "id": "s07_complete_sil1200",
+          "path": "wavs/turn/s07_complete_sil1200.wav"
+        },
+        {
+          "id": "s07_complete_sil2000",
+          "path": "wavs/turn/s07_complete_sil2000.wav"
+        },
+        {
+          "id": "s07_incomplete_f45_sil500",
+          "path": "wavs/turn/s07_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s07_incomplete_f45_sil1000",
+          "path": "wavs/turn/s07_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s07_incomplete_f55_sil800",
+          "path": "wavs/turn/s07_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s07_incomplete_f55_sil1500",
+          "path": "wavs/turn/s07_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s07_hesitant_sil800",
+          "path": "wavs/turn/s07_hesitant_sil800.wav"
+        },
+        {
+          "id": "s07_complete_sil500_noise15",
+          "path": "wavs/turn/s07_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s07_complete_sil1200_noise15",
+          "path": "wavs/turn/s07_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s07_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s07_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s07_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s07_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s08_complete_sil300",
+          "path": "wavs/turn/s08_complete_sil300.wav"
+        },
+        {
+          "id": "s08_complete_sil500",
+          "path": "wavs/turn/s08_complete_sil500.wav"
+        },
+        {
+          "id": "s08_complete_sil800",
+          "path": "wavs/turn/s08_complete_sil800.wav"
+        },
+        {
+          "id": "s08_complete_sil1200",
+          "path": "wavs/turn/s08_complete_sil1200.wav"
+        },
+        {
+          "id": "s08_complete_sil2000",
+          "path": "wavs/turn/s08_complete_sil2000.wav"
+        },
+        {
+          "id": "s08_incomplete_f45_sil500",
+          "path": "wavs/turn/s08_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s08_incomplete_f45_sil1000",
+          "path": "wavs/turn/s08_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s08_incomplete_f55_sil800",
+          "path": "wavs/turn/s08_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s08_incomplete_f55_sil1500",
+          "path": "wavs/turn/s08_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s08_hesitant_sil800",
+          "path": "wavs/turn/s08_hesitant_sil800.wav"
+        },
+        {
+          "id": "s08_complete_sil500_noise15",
+          "path": "wavs/turn/s08_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s08_complete_sil1200_noise15",
+          "path": "wavs/turn/s08_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s08_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s08_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s08_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s08_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s09_complete_sil300",
+          "path": "wavs/turn/s09_complete_sil300.wav"
+        },
+        {
+          "id": "s09_complete_sil500",
+          "path": "wavs/turn/s09_complete_sil500.wav"
+        },
+        {
+          "id": "s09_complete_sil800",
+          "path": "wavs/turn/s09_complete_sil800.wav"
+        },
+        {
+          "id": "s09_complete_sil1200",
+          "path": "wavs/turn/s09_complete_sil1200.wav"
+        },
+        {
+          "id": "s09_complete_sil2000",
+          "path": "wavs/turn/s09_complete_sil2000.wav"
+        },
+        {
+          "id": "s09_incomplete_f45_sil500",
+          "path": "wavs/turn/s09_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s09_incomplete_f45_sil1000",
+          "path": "wavs/turn/s09_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s09_incomplete_f55_sil800",
+          "path": "wavs/turn/s09_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s09_incomplete_f55_sil1500",
+          "path": "wavs/turn/s09_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s09_hesitant_sil800",
+          "path": "wavs/turn/s09_hesitant_sil800.wav"
+        },
+        {
+          "id": "s09_complete_sil500_noise15",
+          "path": "wavs/turn/s09_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s09_complete_sil1200_noise15",
+          "path": "wavs/turn/s09_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s09_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s09_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s09_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s09_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s10_complete_sil300",
+          "path": "wavs/turn/s10_complete_sil300.wav"
+        },
+        {
+          "id": "s10_complete_sil500",
+          "path": "wavs/turn/s10_complete_sil500.wav"
+        },
+        {
+          "id": "s10_complete_sil800",
+          "path": "wavs/turn/s10_complete_sil800.wav"
+        },
+        {
+          "id": "s10_complete_sil1200",
+          "path": "wavs/turn/s10_complete_sil1200.wav"
+        },
+        {
+          "id": "s10_complete_sil2000",
+          "path": "wavs/turn/s10_complete_sil2000.wav"
+        },
+        {
+          "id": "s10_incomplete_f45_sil500",
+          "path": "wavs/turn/s10_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s10_incomplete_f45_sil1000",
+          "path": "wavs/turn/s10_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s10_incomplete_f55_sil800",
+          "path": "wavs/turn/s10_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s10_incomplete_f55_sil1500",
+          "path": "wavs/turn/s10_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s10_hesitant_sil800",
+          "path": "wavs/turn/s10_hesitant_sil800.wav"
+        },
+        {
+          "id": "s10_complete_sil500_noise15",
+          "path": "wavs/turn/s10_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s10_complete_sil1200_noise15",
+          "path": "wavs/turn/s10_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s10_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s10_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s10_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s10_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s11_complete_sil300",
+          "path": "wavs/turn/s11_complete_sil300.wav"
+        },
+        {
+          "id": "s11_complete_sil500",
+          "path": "wavs/turn/s11_complete_sil500.wav"
+        },
+        {
+          "id": "s11_complete_sil800",
+          "path": "wavs/turn/s11_complete_sil800.wav"
+        },
+        {
+          "id": "s11_complete_sil1200",
+          "path": "wavs/turn/s11_complete_sil1200.wav"
+        },
+        {
+          "id": "s11_complete_sil2000",
+          "path": "wavs/turn/s11_complete_sil2000.wav"
+        },
+        {
+          "id": "s11_incomplete_f45_sil500",
+          "path": "wavs/turn/s11_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s11_incomplete_f45_sil1000",
+          "path": "wavs/turn/s11_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s11_incomplete_f55_sil800",
+          "path": "wavs/turn/s11_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s11_incomplete_f55_sil1500",
+          "path": "wavs/turn/s11_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s11_hesitant_sil800",
+          "path": "wavs/turn/s11_hesitant_sil800.wav"
+        },
+        {
+          "id": "s11_complete_sil500_noise15",
+          "path": "wavs/turn/s11_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s11_complete_sil1200_noise15",
+          "path": "wavs/turn/s11_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s11_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s11_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s11_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s11_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s12_complete_sil300",
+          "path": "wavs/turn/s12_complete_sil300.wav"
+        },
+        {
+          "id": "s12_complete_sil500",
+          "path": "wavs/turn/s12_complete_sil500.wav"
+        },
+        {
+          "id": "s12_complete_sil800",
+          "path": "wavs/turn/s12_complete_sil800.wav"
+        },
+        {
+          "id": "s12_complete_sil1200",
+          "path": "wavs/turn/s12_complete_sil1200.wav"
+        },
+        {
+          "id": "s12_complete_sil2000",
+          "path": "wavs/turn/s12_complete_sil2000.wav"
+        },
+        {
+          "id": "s12_incomplete_f45_sil500",
+          "path": "wavs/turn/s12_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s12_incomplete_f45_sil1000",
+          "path": "wavs/turn/s12_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s12_incomplete_f55_sil800",
+          "path": "wavs/turn/s12_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s12_incomplete_f55_sil1500",
+          "path": "wavs/turn/s12_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s12_hesitant_sil800",
+          "path": "wavs/turn/s12_hesitant_sil800.wav"
+        },
+        {
+          "id": "s12_complete_sil500_noise15",
+          "path": "wavs/turn/s12_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s12_complete_sil1200_noise15",
+          "path": "wavs/turn/s12_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s12_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s12_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s12_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s12_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s13_complete_sil300",
+          "path": "wavs/turn/s13_complete_sil300.wav"
+        },
+        {
+          "id": "s13_complete_sil500",
+          "path": "wavs/turn/s13_complete_sil500.wav"
+        },
+        {
+          "id": "s13_complete_sil800",
+          "path": "wavs/turn/s13_complete_sil800.wav"
+        },
+        {
+          "id": "s13_complete_sil1200",
+          "path": "wavs/turn/s13_complete_sil1200.wav"
+        },
+        {
+          "id": "s13_complete_sil2000",
+          "path": "wavs/turn/s13_complete_sil2000.wav"
+        },
+        {
+          "id": "s13_incomplete_f45_sil500",
+          "path": "wavs/turn/s13_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s13_incomplete_f45_sil1000",
+          "path": "wavs/turn/s13_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s13_incomplete_f55_sil800",
+          "path": "wavs/turn/s13_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s13_incomplete_f55_sil1500",
+          "path": "wavs/turn/s13_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s13_hesitant_sil800",
+          "path": "wavs/turn/s13_hesitant_sil800.wav"
+        },
+        {
+          "id": "s13_complete_sil500_noise15",
+          "path": "wavs/turn/s13_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s13_complete_sil1200_noise15",
+          "path": "wavs/turn/s13_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s13_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s13_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s13_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s13_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s14_complete_sil300",
+          "path": "wavs/turn/s14_complete_sil300.wav"
+        },
+        {
+          "id": "s14_complete_sil500",
+          "path": "wavs/turn/s14_complete_sil500.wav"
+        },
+        {
+          "id": "s14_complete_sil800",
+          "path": "wavs/turn/s14_complete_sil800.wav"
+        },
+        {
+          "id": "s14_complete_sil1200",
+          "path": "wavs/turn/s14_complete_sil1200.wav"
+        },
+        {
+          "id": "s14_complete_sil2000",
+          "path": "wavs/turn/s14_complete_sil2000.wav"
+        },
+        {
+          "id": "s14_incomplete_f45_sil500",
+          "path": "wavs/turn/s14_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s14_incomplete_f45_sil1000",
+          "path": "wavs/turn/s14_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s14_incomplete_f55_sil800",
+          "path": "wavs/turn/s14_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s14_incomplete_f55_sil1500",
+          "path": "wavs/turn/s14_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s14_hesitant_sil800",
+          "path": "wavs/turn/s14_hesitant_sil800.wav"
+        },
+        {
+          "id": "s14_complete_sil500_noise15",
+          "path": "wavs/turn/s14_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s14_complete_sil1200_noise15",
+          "path": "wavs/turn/s14_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s14_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s14_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s14_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s14_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s15_complete_sil300",
+          "path": "wavs/turn/s15_complete_sil300.wav"
+        },
+        {
+          "id": "s15_complete_sil500",
+          "path": "wavs/turn/s15_complete_sil500.wav"
+        },
+        {
+          "id": "s15_complete_sil800",
+          "path": "wavs/turn/s15_complete_sil800.wav"
+        },
+        {
+          "id": "s15_complete_sil1200",
+          "path": "wavs/turn/s15_complete_sil1200.wav"
+        },
+        {
+          "id": "s15_complete_sil2000",
+          "path": "wavs/turn/s15_complete_sil2000.wav"
+        },
+        {
+          "id": "s15_incomplete_f45_sil500",
+          "path": "wavs/turn/s15_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s15_incomplete_f45_sil1000",
+          "path": "wavs/turn/s15_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s15_incomplete_f55_sil800",
+          "path": "wavs/turn/s15_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s15_incomplete_f55_sil1500",
+          "path": "wavs/turn/s15_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s15_hesitant_sil800",
+          "path": "wavs/turn/s15_hesitant_sil800.wav"
+        },
+        {
+          "id": "s15_complete_sil500_noise15",
+          "path": "wavs/turn/s15_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s15_complete_sil1200_noise15",
+          "path": "wavs/turn/s15_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s15_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s15_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s15_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s15_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "s16_complete_sil300",
+          "path": "wavs/turn/s16_complete_sil300.wav"
+        },
+        {
+          "id": "s16_complete_sil500",
+          "path": "wavs/turn/s16_complete_sil500.wav"
+        },
+        {
+          "id": "s16_complete_sil800",
+          "path": "wavs/turn/s16_complete_sil800.wav"
+        },
+        {
+          "id": "s16_complete_sil1200",
+          "path": "wavs/turn/s16_complete_sil1200.wav"
+        },
+        {
+          "id": "s16_complete_sil2000",
+          "path": "wavs/turn/s16_complete_sil2000.wav"
+        },
+        {
+          "id": "s16_incomplete_f45_sil500",
+          "path": "wavs/turn/s16_incomplete_f45_sil500.wav"
+        },
+        {
+          "id": "s16_incomplete_f45_sil1000",
+          "path": "wavs/turn/s16_incomplete_f45_sil1000.wav"
+        },
+        {
+          "id": "s16_incomplete_f55_sil800",
+          "path": "wavs/turn/s16_incomplete_f55_sil800.wav"
+        },
+        {
+          "id": "s16_incomplete_f55_sil1500",
+          "path": "wavs/turn/s16_incomplete_f55_sil1500.wav"
+        },
+        {
+          "id": "s16_hesitant_sil800",
+          "path": "wavs/turn/s16_hesitant_sil800.wav"
+        },
+        {
+          "id": "s16_complete_sil500_noise15",
+          "path": "wavs/turn/s16_complete_sil500_noise15.wav"
+        },
+        {
+          "id": "s16_complete_sil1200_noise15",
+          "path": "wavs/turn/s16_complete_sil1200_noise15.wav"
+        },
+        {
+          "id": "s16_incomplete_f50_sil500_noise15",
+          "path": "wavs/turn/s16_incomplete_f50_sil500_noise15.wav"
+        },
+        {
+          "id": "s16_incomplete_f50_sil1200_noise15",
+          "path": "wavs/turn/s16_incomplete_f50_sil1200_noise15.wav"
+        },
+        {
+          "id": "think_s01",
+          "path": "wavs/turn/think_s01.wav"
+        },
+        {
+          "id": "think_s04",
+          "path": "wavs/turn/think_s04.wav"
+        },
+        {
+          "id": "think_s08",
+          "path": "wavs/turn/think_s08.wav"
+        },
+        {
+          "id": "think_s13",
+          "path": "wavs/turn/think_s13.wav"
+        }
+      ]
+    },
+    "spec_name": "spec_turn_energy.json",
+    "wall_s": 3.6,
+    "device_before": {
+      "level": 100,
+      "temp_c": 21.9,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 21.9,
+      "voltage": 4980736
+    },
+    "tag": "full",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_turn_vad_energy_full_20261223_045912.json"
+  }
+}

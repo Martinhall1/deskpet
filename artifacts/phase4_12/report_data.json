@@ -1,0 +1,394 @@
+{
+ "device": {
+  "model": "V2232A",
+  "manufacturer": "vivo",
+  "android": "16",
+  "sdk": 36,
+  "cores": 8,
+  "cpu_freq": [
+   {
+    "cpu": 0,
+    "max_khz": 2016000,
+    "min_khz": 300000
+   },
+   {
+    "cpu": 1,
+    "max_khz": 2016000,
+    "min_khz": 300000
+   },
+   {
+    "cpu": 2,
+    "max_khz": 2016000,
+    "min_khz": 300000
+   },
+   {
+    "cpu": 3,
+    "max_khz": 2016000,
+    "min_khz": 300000
+   },
+   {
+    "cpu": 4,
+    "max_khz": 2745600,
+    "min_khz": 633600
+   },
+   {
+    "cpu": 5,
+    "max_khz": 2745600,
+    "min_khz": 633600
+   },
+   {
+    "cpu": 6,
+    "max_khz": 2745600,
+    "min_khz": 633600
+   },
+   {
+    "cpu": 7,
+    "max_khz": 3187200,
+    "min_khz": 787200
+   }
+  ],
+  "mem_total_mb": 11271.2,
+  "mem_avail_mb": 5523.7,
+  "features": {
+   "android.hardware.vulkan.compute": true,
+   "android.hardware.vulkan.level": true,
+   "android.hardware.vulkan.version": true,
+   "android.hardware.neuralnetworks": false,
+   "android.hardware.gpu": false,
+   "android.hardware.opencl": false,
+   "android.hardware.audio.low_latency": true,
+   "android.hardware.microphone": true
+  },
+  "nnapi_error": "ClassNotFoundException: android.neuralnetworks.NeuralNetworks",
+  "refresh_hz": 120.00000762939453,
+  "engine": {
+   "ort_providers": [
+    "CPU",
+    "NNAPI",
+    "XNNPACK",
+    "WEBGPU"
+   ],
+   "nnapi_ep_option_ok": true
+  },
+  "battery": {
+   "level": 100,
+   "temp_c": 19.7,
+   "voltage_mv": 4344,
+   "charging": 5
+  },
+  "peak_thermal_c": 43.8
+ },
+ "tasks": {
+  "embed_bge": {
+   "file": "ort_embed_full_t4_20261223_044732.json",
+   "ok": true,
+   "elapsed_ms": 25724,
+   "load_ms": 73,
+   "pss_before_kb": 58325,
+   "pss_after_kb": 58325,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 456952,
+   "cpu_self_ms_delta": 84060,
+   "temp_before": 19.6,
+   "temp_after": 19.8,
+   "battery_level": 100
+  },
+  "embed_bge_instruct": {
+   "file": "ort_embed_full_t4_inst_20261223_045035.json",
+   "ok": true,
+   "elapsed_ms": 18191,
+   "load_ms": 103,
+   "pss_before_kb": 58325,
+   "pss_after_kb": 58325,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 456952,
+   "cpu_self_ms_delta": 67520,
+   "temp_before": 20.7,
+   "temp_after": 20.7,
+   "battery_level": 100
+  },
+  "embed_timing_t1": {
+   "file": "ort_embed_timing_t1_20261223_034557.json",
+   "ok": true,
+   "elapsed_ms": 1131,
+   "load_ms": 86,
+   "pss_before_kb": 24793,
+   "pss_after_kb": 77254,
+   "pss_delta_kb": 52461,
+   "vm_hwm_kb": 178776,
+   "cpu_self_ms_delta": 1260,
+   "temp_before": 19.3,
+   "temp_after": 19.3,
+   "battery_level": 100
+  },
+  "embed_timing_t2": {
+   "file": "ort_embed_timing_t2_20261223_034601.json",
+   "ok": true,
+   "elapsed_ms": 787,
+   "load_ms": 82,
+   "pss_before_kb": 24146,
+   "pss_after_kb": 77568,
+   "pss_delta_kb": 53422,
+   "vm_hwm_kb": 179708,
+   "cpu_self_ms_delta": 1400,
+   "temp_before": 19.3,
+   "temp_after": 19.3,
+   "battery_level": 100
+  },
+  "embed_timing_t4": {
+   "file": "ort_embed_timing_t4_20261223_034443.json",
+   "ok": true,
+   "elapsed_ms": 1032,
+   "load_ms": 85,
+   "pss_before_kb": 24209,
+   "pss_after_kb": 77624,
+   "pss_delta_kb": 53415,
+   "vm_hwm_kb": 179952,
+   "cpu_self_ms_delta": 2650,
+   "temp_before": 19.3,
+   "temp_after": 19.3,
+   "battery_level": 100
+  },
+  "embed_timing_t4_nnapi": {
+   "file": "ort_embed_timing_t4_nnapi_20261223_034607.json",
+   "ok": true,
+   "elapsed_ms": 1219,
+   "load_ms": 90,
+   "pss_before_kb": 24691,
+   "pss_after_kb": 80769,
+   "pss_delta_kb": 56078,
+   "vm_hwm_kb": 214056,
+   "cpu_self_ms_delta": 3130,
+   "temp_before": 19.3,
+   "temp_after": 19.4,
+   "battery_level": 100
+  },
+  "turn_smart": {
+   "file": "ort_turn_smart_full2_20261223_051407.json",
+   "ok": true,
+   "elapsed_ms": 107491,
+   "load_ms": 218,
+   "pss_before_kb": 42078,
+   "pss_after_kb": 42078,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 326540,
+   "cpu_self_ms_delta": 202550,
+   "temp_before": 21.7,
+   "temp_after": 22.4,
+   "battery_level": 100
+  },
+  "text_intent": {
+   "file": "ort_text_intent_full_20261223_053555.json",
+   "ok": true,
+   "elapsed_ms": 208,
+   "load_ms": null,
+   "pss_before_kb": 82494,
+   "pss_after_kb": 82494,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 326540,
+   "cpu_self_ms_delta": 50,
+   "temp_before": 20.7,
+   "temp_after": 20.7,
+   "battery_level": 100
+  },
+  "embed_intent": {
+   "file": "ort_embed_intent_20261223_053559.json",
+   "ok": true,
+   "elapsed_ms": 815,
+   "load_ms": 108,
+   "pss_before_kb": 82494,
+   "pss_after_kb": 82494,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 326540,
+   "cpu_self_ms_delta": 2190,
+   "temp_before": 20.5,
+   "temp_after": 20.6,
+   "battery_level": 100
+  },
+  "embed_emotion": {
+   "file": "ort_embed_emotion_20261223_070850.json",
+   "ok": true,
+   "elapsed_ms": 494,
+   "load_ms": 80,
+   "pss_before_kb": 29299,
+   "pss_after_kb": 29299,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 349520,
+   "cpu_self_ms_delta": 1470,
+   "temp_before": 23.7,
+   "temp_after": 23.7,
+   "battery_level": 100
+  },
+  "asr_14m_t2": {
+   "file": "sherpa_asr_t2b_20261223_050447.json",
+   "ok": true,
+   "elapsed_ms": 23566,
+   "load_ms": 681,
+   "pss_before_kb": 28741,
+   "pss_after_kb": 28741,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 293556,
+   "cpu_self_ms_delta": 86310,
+   "temp_before": 23.2,
+   "temp_after": 23.2,
+   "battery_level": 100
+  },
+  "asr_ctc_t2": {
+   "file": "sherpa_asr_ctc_t2_20261223_052752.json",
+   "ok": true,
+   "elapsed_ms": 28205,
+   "load_ms": 1153,
+   "pss_before_kb": 29277,
+   "pss_after_kb": 29277,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 351368,
+   "cpu_self_ms_delta": 55070,
+   "temp_before": 21.4,
+   "temp_after": 21.4,
+   "battery_level": 100
+  },
+  "tts": {
+   "file": "sherpa_tts_s0e_20261223_044616.json",
+   "ok": true,
+   "elapsed_ms": 13705,
+   "load_ms": 3846,
+   "pss_before_kb": 29215,
+   "pss_after_kb": 29215,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 579444,
+   "cpu_self_ms_delta": 23280,
+   "temp_before": 19.4,
+   "temp_after": 19.5,
+   "battery_level": 100
+  },
+  "speaker": {
+   "file": "sherpa_speaker_full_20261223_050101.json",
+   "ok": true,
+   "elapsed_ms": 3898,
+   "load_ms": 794,
+   "pss_before_kb": 249136,
+   "pss_after_kb": 249136,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 579444,
+   "cpu_self_ms_delta": 6860,
+   "temp_before": 22.4,
+   "temp_after": 22.4,
+   "battery_level": 100
+  },
+  "vad_silero": {
+   "file": "sherpa_vad_full_20261223_045906.json",
+   "ok": true,
+   "elapsed_ms": 30573,
+   "load_ms": 211,
+   "pss_before_kb": 105975,
+   "pss_after_kb": 249136,
+   "pss_delta_kb": 143161,
+   "vm_hwm_kb": 579444,
+   "cpu_self_ms_delta": 30710,
+   "temp_before": 21.1,
+   "temp_after": 21.9,
+   "battery_level": 100
+  },
+  "turn_energy": {
+   "file": "sherpa_turn_vad_energy_full_20261223_045912.json",
+   "ok": true,
+   "elapsed_ms": 2567,
+   "load_ms": null,
+   "pss_before_kb": 249136,
+   "pss_after_kb": 249136,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 579444,
+   "cpu_self_ms_delta": 3600,
+   "temp_before": 21.9,
+   "temp_after": 21.9,
+   "battery_level": 100
+  },
+  "acoustic": {
+   "file": "sherpa_acoustic_full_20261223_050106.json",
+   "ok": true,
+   "elapsed_ms": 1872,
+   "load_ms": null,
+   "pss_before_kb": 249136,
+   "pss_after_kb": 249136,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 579444,
+   "cpu_self_ms_delta": 3260,
+   "temp_before": 22.4,
+   "temp_after": 23.1,
+   "battery_level": 100
+  },
+  "keyword_search": {
+   "file": "sherpa_keyword_search_kw_20261223_045014.json",
+   "ok": true,
+   "elapsed_ms": 4952,
+   "load_ms": null,
+   "pss_before_kb": 29215,
+   "pss_after_kb": 29215,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 579444,
+   "cpu_self_ms_delta": 4960,
+   "temp_before": 20.6,
+   "temp_after": 20.7,
+   "battery_level": 100
+  },
+  "kws": {
+   "file": "sherpa_kws_full3_20261223_065926.json",
+   "ok": true,
+   "elapsed_ms": 2460,
+   "load_ms": 560,
+   "pss_before_kb": 90657,
+   "pss_after_kb": 90657,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 255376,
+   "cpu_self_ms_delta": 2410,
+   "temp_before": 22.2,
+   "temp_after": 22.2,
+   "battery_level": 100
+  },
+  "conc_sherpa": {
+   "file": "sherpa_concurrency_full_20261223_070557.json",
+   "ok": true,
+   "elapsed_ms": 25608,
+   "load_ms": {
+    "asr": 1186,
+    "tts": 3273
+   },
+   "pss_before_kb": 101774,
+   "pss_after_kb": 101774,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 731832,
+   "cpu_self_ms_delta": 125380,
+   "temp_before": 22.9,
+   "temp_after": 22.8,
+   "battery_level": 100
+  },
+  "conc_ort": {
+   "file": "ort_concurrency_full_20261223_070622.json",
+   "ok": true,
+   "elapsed_ms": 21059,
+   "load_ms": null,
+   "pss_before_kb": 29299,
+   "pss_after_kb": 29299,
+   "pss_delta_kb": 0,
+   "vm_hwm_kb": 349520,
+   "cpu_self_ms_delta": 102330,
+   "temp_before": 22.8,
+   "temp_after": 23.3,
+   "battery_level": 100
+  }
+ },
+ "sizes_mb": {
+  "bge_small_zh_quantized_mb": 22.9,
+  "smart_turn_v32_int8_mb": 8.28,
+  "asr_14m_int8_mb": 24.13,
+  "asr_small_ctc_int8_mb": 25.12,
+  "speaker_campplus_mb": 26.97,
+  "silero_vad_v5_mb": 2.21,
+  "tts_vits_icefall_mb": 203.59,
+  "kws_mb": 4.79,
+  "libsherpa_jni_so_mb": 6.64,
+  "libonnxruntime_so_mb": 21.22,
+  "bench_apk_ort_mb": 28.45,
+  "bench_apk_sherpa_mb": 28.83
+ }
+}

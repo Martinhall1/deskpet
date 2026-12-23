@@ -1,0 +1,604 @@
+{
+ "queries": [
+  {
+   "id": "q001",
+   "text": "那个能开门的东西我放哪了",
+   "category": "vague",
+   "gold_id": "g001"
+  },
+  {
+   "id": "q002",
+   "text": "我平时提神喝的那个东西还有吗",
+   "category": "vague",
+   "gold_id": "g002"
+  },
+  {
+   "id": "q003",
+   "text": "晚上睡觉前总要做的那件事是啥",
+   "category": "vague",
+   "gold_id": "g003"
+  },
+  {
+   "id": "q004",
+   "text": "上次家里坏掉的那个大件修好了没",
+   "category": "vague",
+   "gold_id": "g004"
+  },
+  {
+   "id": "q005",
+   "text": "我用来记事情的本子搁哪儿了",
+   "category": "vague",
+   "gold_id": "g005"
+  },
+  {
+   "id": "q006",
+   "text": "出门必带的那个小东西是什么来着",
+   "category": "vague",
+   "gold_id": "g006"
+  },
+  {
+   "id": "q007",
+   "text": "我最近在追的那部剧叫什么",
+   "category": "vague",
+   "gold_id": "g007"
+  },
+  {
+   "id": "q008",
+   "text": "家里那个会响的圆东西在哪",
+   "category": "vague",
+   "gold_id": "g008"
+  },
+  {
+   "id": "q009",
+   "text": "那个能测体重的小家电放哪了",
+   "category": "vague",
+   "gold_id": "g009"
+  },
+  {
+   "id": "q010",
+   "text": "我早上用来磨豆子的机器在哪",
+   "category": "vague",
+   "gold_id": "g010"
+  },
+  {
+   "id": "q011",
+   "text": "上次说要给爸妈买的那个东西买了没",
+   "category": "vague",
+   "gold_id": "g011"
+  },
+  {
+   "id": "q012",
+   "text": "我加班晚了会点的那个外卖是什么",
+   "category": "vague",
+   "gold_id": "g012"
+  },
+  {
+   "id": "q013",
+   "text": "我的主机最近老卡顿怎么处理",
+   "category": "synonym",
+   "gold_id": "g013"
+  },
+  {
+   "id": "q014",
+   "text": "家里那个看剧的大屏幕是什么牌子",
+   "category": "synonym",
+   "gold_id": "g014"
+  },
+  {
+   "id": "q015",
+   "text": "我的移动电话是哪年买的",
+   "category": "synonym",
+   "gold_id": "g015"
+  },
+  {
+   "id": "q016",
+   "text": "我那个能装水随身带的容器多少钱",
+   "category": "synonym",
+   "gold_id": "g016"
+  },
+  {
+   "id": "q017",
+   "text": "我家的宠物猫叫什么名字",
+   "category": "synonym",
+   "gold_id": "g017"
+  },
+  {
+   "id": "q018",
+   "text": "我太太最喜欢吃什么水果",
+   "category": "synonym",
+   "gold_id": "g018"
+  },
+  {
+   "id": "q019",
+   "text": "我用来照明的床头小灯放哪了",
+   "category": "synonym",
+   "gold_id": "g019"
+  },
+  {
+   "id": "q020",
+   "text": "我用来给手机补电的线放哪了",
+   "category": "synonym",
+   "gold_id": "g020"
+  },
+  {
+   "id": "q021",
+   "text": "我平时骑的交通工具停在哪",
+   "category": "synonym",
+   "gold_id": "g021"
+  },
+  {
+   "id": "q022",
+   "text": "我用来记录每天花销的软件是什么",
+   "category": "synonym",
+   "gold_id": "g022"
+  },
+  {
+   "id": "q023",
+   "text": "我上次去医院的检查结果怎么样",
+   "category": "synonym",
+   "gold_id": "g023"
+  },
+  {
+   "id": "q024",
+   "text": "我放在办公桌上的水杯是什么颜色",
+   "category": "synonym",
+   "gold_id": "g024"
+  },
+  {
+   "id": "q025",
+   "text": "我妈生日是哪天",
+   "category": "person",
+   "gold_id": "g025"
+  },
+  {
+   "id": "q026",
+   "text": "我爸平时有什么爱好",
+   "category": "person",
+   "gold_id": "g026"
+  },
+  {
+   "id": "q027",
+   "text": "老婆的手机号尾号是多少",
+   "category": "person",
+   "gold_id": "g027"
+  },
+  {
+   "id": "q028",
+   "text": "我同事老王家住哪个小区",
+   "category": "person",
+   "gold_id": "g028"
+  },
+  {
+   "id": "q029",
+   "text": "我妹妹现在在哪个城市上大学",
+   "category": "person",
+   "gold_id": "g029"
+  },
+  {
+   "id": "q030",
+   "text": "我最好的朋友叫什么",
+   "category": "person",
+   "gold_id": "g030"
+  },
+  {
+   "id": "q031",
+   "text": "我爷爷今年多大年纪了",
+   "category": "person",
+   "gold_id": "g031"
+  },
+  {
+   "id": "q032",
+   "text": "我舅舅是做什么工作的",
+   "category": "person",
+   "gold_id": "g032"
+  },
+  {
+   "id": "q033",
+   "text": "我儿子在哪上幼儿园",
+   "category": "person",
+   "gold_id": "g033"
+  },
+  {
+   "id": "q034",
+   "text": "我邻居张阿姨养了什么宠物",
+   "category": "person",
+   "gold_id": "g034"
+  },
+  {
+   "id": "q035",
+   "text": "我大学室友现在做什么",
+   "category": "person",
+   "gold_id": "g035"
+  },
+  {
+   "id": "q036",
+   "text": "我外婆家在哪里",
+   "category": "person",
+   "gold_id": "g036"
+  },
+  {
+   "id": "q037",
+   "text": "上次去海边玩住的地方叫什么",
+   "category": "place",
+   "gold_id": "g037"
+  },
+  {
+   "id": "q038",
+   "text": "我常去的那家理发店在哪条街",
+   "category": "place",
+   "gold_id": "g038"
+  },
+  {
+   "id": "q039",
+   "text": "公司楼下那家好吃的面馆叫什么",
+   "category": "place",
+   "gold_id": "g039"
+  },
+  {
+   "id": "q040",
+   "text": "我办的健身卡是哪家健身房",
+   "category": "place",
+   "gold_id": "g040"
+  },
+  {
+   "id": "q041",
+   "text": "我上次出差去的城市是哪里",
+   "category": "place",
+   "gold_id": "g041"
+  },
+  {
+   "id": "q042",
+   "text": "我家附近的超市叫什么名字",
+   "category": "place",
+   "gold_id": "g042"
+  },
+  {
+   "id": "q043",
+   "text": "我周末常去的公园在哪里",
+   "category": "place",
+   "gold_id": "g043"
+  },
+  {
+   "id": "q044",
+   "text": "我的车位在车库哪个位置",
+   "category": "place",
+   "gold_id": "g044"
+  },
+  {
+   "id": "q045",
+   "text": "我上次住的那家酒店在哪个区",
+   "category": "place",
+   "gold_id": "g045"
+  },
+  {
+   "id": "q046",
+   "text": "我老家是哪个县的",
+   "category": "place",
+   "gold_id": "g046"
+  },
+  {
+   "id": "q047",
+   "text": "我经常买咖啡的那家店在哪",
+   "category": "place",
+   "gold_id": "g047"
+  },
+  {
+   "id": "q048",
+   "text": "我公司搬到了哪栋楼",
+   "category": "place",
+   "gold_id": "g048"
+  },
+  {
+   "id": "q049",
+   "text": "充电头放在哪里",
+   "category": "item",
+   "gold_id": "g049"
+  },
+  {
+   "id": "q050",
+   "text": "我的备用钥匙放哪了",
+   "category": "item",
+   "gold_id": "g050"
+  },
+  {
+   "id": "q051",
+   "text": "身份证放在哪个抽屉",
+   "category": "item",
+   "gold_id": "g051"
+  },
+  {
+   "id": "q052",
+   "text": "我买的电动牙刷是什么牌子",
+   "category": "item",
+   "gold_id": "g052"
+  },
+  {
+   "id": "q053",
+   "text": "我的笔记本电脑是多少寸的",
+   "category": "item",
+   "gold_id": "g053"
+  },
+  {
+   "id": "q054",
+   "text": "我那个黑色的双肩包放哪了",
+   "category": "item",
+   "gold_id": "g054"
+  },
+  {
+   "id": "q055",
+   "text": "家里的路由器是什么型号",
+   "category": "item",
+   "gold_id": "g055"
+  },
+  {
+   "id": "q056",
+   "text": "我常用的雨伞放在哪",
+   "category": "item",
+   "gold_id": "g056"
+  },
+  {
+   "id": "q057",
+   "text": "我那块运动手表是什么颜色",
+   "category": "item",
+   "gold_id": "g057"
+  },
+  {
+   "id": "q058",
+   "text": "我的护照放在哪里",
+   "category": "item",
+   "gold_id": "g058"
+  },
+  {
+   "id": "q059",
+   "text": "我买的那本书放在哪个书架",
+   "category": "item",
+   "gold_id": "g059"
+  },
+  {
+   "id": "q060",
+   "text": "家里的医药箱放在哪",
+   "category": "item",
+   "gold_id": "g060"
+  },
+  {
+   "id": "q061",
+   "text": "那次比赛我得了第几名",
+   "category": "event",
+   "gold_id": "g061"
+  },
+  {
+   "id": "q062",
+   "text": "我上次搬家是哪一天",
+   "category": "event",
+   "gold_id": "g062"
+  },
+  {
+   "id": "q063",
+   "text": "我拿到驾照是哪一年",
+   "category": "event",
+   "gold_id": "g063"
+  },
+  {
+   "id": "q064",
+   "text": "我上次和老婆看的电影叫什么",
+   "category": "event",
+   "gold_id": "g064"
+  },
+  {
+   "id": "q065",
+   "text": "我去年生日收到了什么礼物",
+   "category": "event",
+   "gold_id": "g065"
+  },
+  {
+   "id": "q066",
+   "text": "我上次发烧是什么时候",
+   "category": "event",
+   "gold_id": "g066"
+  },
+  {
+   "id": "q067",
+   "text": "我第一次带团子去宠物医院是什么事",
+   "category": "event",
+   "gold_id": "g067"
+  },
+  {
+   "id": "q068",
+   "text": "我上次公司团建去了哪里",
+   "category": "event",
+   "gold_id": "g068"
+  },
+  {
+   "id": "q069",
+   "text": "我买第一辆车是什么时候",
+   "category": "event",
+   "gold_id": "g069"
+  },
+  {
+   "id": "q070",
+   "text": "我上次回老家待了几天",
+   "category": "event",
+   "gold_id": "g070"
+  },
+  {
+   "id": "q071",
+   "text": "我上次上台做汇报讲的什么主题",
+   "category": "event",
+   "gold_id": "g071"
+  },
+  {
+   "id": "q072",
+   "text": "我上次换手机是什么原因",
+   "category": "event",
+   "gold_id": "g072"
+  },
+  {
+   "id": "q073",
+   "text": "我现在还喜欢喝咖啡吗",
+   "category": "temporal",
+   "gold_id": "g073"
+  },
+  {
+   "id": "q074",
+   "text": "我现在的手机号是哪个",
+   "category": "temporal",
+   "gold_id": "g074"
+  },
+  {
+   "id": "q075",
+   "text": "我现在还在原来的公司上班吗",
+   "category": "temporal",
+   "gold_id": "g075"
+  },
+  {
+   "id": "q076",
+   "text": "我现在的健身计划是什么",
+   "category": "temporal",
+   "gold_id": "g076"
+  },
+  {
+   "id": "q077",
+   "text": "我现在住哪里",
+   "category": "temporal",
+   "gold_id": "g077"
+  },
+  {
+   "id": "q078",
+   "text": "我现在还养猫吗",
+   "category": "temporal",
+   "gold_id": "g078"
+  },
+  {
+   "id": "q079",
+   "text": "我现在的工作岗位是什么",
+   "category": "temporal",
+   "gold_id": "g079"
+  },
+  {
+   "id": "q080",
+   "text": "我现在的作息是几点睡",
+   "category": "temporal",
+   "gold_id": "g080"
+  },
+  {
+   "id": "q081",
+   "text": "我现在每天怎么通勤",
+   "category": "temporal",
+   "gold_id": "g081"
+  },
+  {
+   "id": "q082",
+   "text": "我现在还喜欢喝奶茶吗",
+   "category": "temporal",
+   "gold_id": "g082"
+  },
+  {
+   "id": "q083",
+   "text": "我现在的目标是存多少钱",
+   "category": "temporal",
+   "gold_id": "g083"
+  },
+  {
+   "id": "q084",
+   "text": "我现在用什么电脑写代码",
+   "category": "temporal",
+   "gold_id": "g084"
+  },
+  {
+   "id": "q085",
+   "text": "我上周去北京出差住的哪家酒店",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q086",
+   "text": "我去年买的那辆特斯拉是什么颜色",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q087",
+   "text": "我妹妹结婚我随了多少礼",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q088",
+   "text": "我上次去东京旅游花了多少钱",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q089",
+   "text": "我养的狗叫什么名字",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q090",
+   "text": "我儿子的期末考试成绩怎么样",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q091",
+   "text": "我上次参加马拉松跑了多少时间",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q092",
+   "text": "我买的第二套房在哪个小区",
+   "category": "false_premise",
+   "gold_id": null
+  },
+  {
+   "id": "q093",
+   "text": "我的护照号码是多少",
+   "category": "unanswerable",
+   "gold_id": null
+  },
+  {
+   "id": "q094",
+   "text": "我的银行卡密码是多少",
+   "category": "unanswerable",
+   "gold_id": null
+  },
+  {
+   "id": "q095",
+   "text": "我公司的统一社会信用代码是什么",
+   "category": "unanswerable",
+   "gold_id": null
+  },
+  {
+   "id": "q096",
+   "text": "我的社保卡号是多少",
+   "category": "unanswerable",
+   "gold_id": null
+  },
+  {
+   "id": "q097",
+   "text": "我上次体检的血型是什么",
+   "category": "unanswerable",
+   "gold_id": null
+  },
+  {
+   "id": "q098",
+   "text": "我家的WiFi密码是多少",
+   "category": "unanswerable",
+   "gold_id": null
+  },
+  {
+   "id": "q099",
+   "text": "我放在公司的那把折叠伞是什么颜色",
+   "category": "item",
+   "gold_id": "g085"
+  },
+  {
+   "id": "q100",
+   "text": "我常去的那个健身房年卡什么时候到期",
+   "category": "place",
+   "gold_id": "g086"
+  }
+ ]
+}

@@ -1,0 +1,711 @@
+{
+ "results": {
+  "i001": {
+   "label": "time",
+   "raw": "time=问时间日期",
+   "ms": 848.9,
+   "in": 124,
+   "out": 5
+  },
+  "i002": {
+   "label": "time",
+   "raw": "time=问时间日期",
+   "ms": 848.3,
+   "in": 124,
+   "out": 5
+  },
+  "i003": {
+   "label": "time",
+   "raw": "time",
+   "ms": 830.6,
+   "in": 124,
+   "out": 1
+  },
+  "i004": {
+   "label": "time",
+   "raw": "time=问时间日期",
+   "ms": 756.7,
+   "in": 124,
+   "out": 5
+  },
+  "i005": {
+   "label": "time",
+   "raw": "time=问时间日期",
+   "ms": 576.5,
+   "in": 127,
+   "out": 5
+  },
+  "i006": {
+   "label": "time",
+   "raw": "time",
+   "ms": 790.1,
+   "in": 126,
+   "out": 1
+  },
+  "i007": {
+   "label": "time",
+   "raw": "time=问时间日期",
+   "ms": 737.2,
+   "in": 125,
+   "out": 5
+  },
+  "i008": {
+   "label": "time",
+   "raw": "time",
+   "ms": 758.5,
+   "in": 125,
+   "out": 1
+  },
+  "i009": {
+   "label": "time",
+   "raw": "time",
+   "ms": 362.6,
+   "in": 126,
+   "out": 1
+  },
+  "i010": {
+   "label": "unknown",
+   "raw": "ERR:<urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of ",
+   "ms": 0,
+   "in": 0,
+   "out": 0
+  },
+  "i011": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 366.7,
+   "in": 124,
+   "out": 1
+  },
+  "i012": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 388.3,
+   "in": 125,
+   "out": 1
+  },
+  "i013": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 302.0,
+   "in": 125,
+   "out": 1
+  },
+  "i014": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 227.5,
+   "in": 125,
+   "out": 1
+  },
+  "i015": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 325.8,
+   "in": 124,
+   "out": 1
+  },
+  "i016": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 320.7,
+   "in": 126,
+   "out": 1
+  },
+  "i017": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 345.4,
+   "in": 125,
+   "out": 1
+  },
+  "i018": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 309.0,
+   "in": 125,
+   "out": 1
+  },
+  "i019": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 311.9,
+   "in": 126,
+   "out": 1
+  },
+  "i020": {
+   "label": "weather",
+   "raw": "weather",
+   "ms": 339.4,
+   "in": 124,
+   "out": 1
+  },
+  "i021": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 325.6,
+   "in": 130,
+   "out": 1
+  },
+  "i022": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 346.7,
+   "in": 128,
+   "out": 1
+  },
+  "i023": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 294.2,
+   "in": 128,
+   "out": 1
+  },
+  "i024": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 241.8,
+   "in": 124,
+   "out": 1
+  },
+  "i025": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 316.0,
+   "in": 126,
+   "out": 1
+  },
+  "i026": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 247.1,
+   "in": 126,
+   "out": 1
+  },
+  "i027": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 253.1,
+   "in": 131,
+   "out": 1
+  },
+  "i028": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 358.2,
+   "in": 128,
+   "out": 1
+  },
+  "i029": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 270.7,
+   "in": 127,
+   "out": 1
+  },
+  "i030": {
+   "label": "alarm",
+   "raw": "alarm",
+   "ms": 269.0,
+   "in": 129,
+   "out": 1
+  },
+  "i031": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 334.9,
+   "in": 127,
+   "out": 1
+  },
+  "i032": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 283.6,
+   "in": 126,
+   "out": 1
+  },
+  "i033": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 336.6,
+   "in": 128,
+   "out": 1
+  },
+  "i034": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 254.6,
+   "in": 128,
+   "out": 1
+  },
+  "i035": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 339.3,
+   "in": 130,
+   "out": 1
+  },
+  "i036": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 334.5,
+   "in": 127,
+   "out": 1
+  },
+  "i037": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 333.1,
+   "in": 126,
+   "out": 1
+  },
+  "i038": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 225.5,
+   "in": 128,
+   "out": 1
+  },
+  "i039": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 354.2,
+   "in": 127,
+   "out": 1
+  },
+  "i040": {
+   "label": "reminder",
+   "raw": "reminder",
+   "ms": 361.1,
+   "in": 128,
+   "out": 1
+  },
+  "i041": {
+   "label": "memory",
+   "raw": "memory=记忆存取/回忆",
+   "ms": 388.8,
+   "in": 128,
+   "out": 7
+  },
+  "i042": {
+   "label": "memory",
+   "raw": "memory=记忆存取/回忆",
+   "ms": 398.0,
+   "in": 124,
+   "out": 7
+  },
+  "i043": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 273.2,
+   "in": 128,
+   "out": 1
+  },
+  "i044": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 313.5,
+   "in": 128,
+   "out": 1
+  },
+  "i045": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 251.2,
+   "in": 127,
+   "out": 1
+  },
+  "i046": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 259.6,
+   "in": 127,
+   "out": 1
+  },
+  "i047": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 281.5,
+   "in": 126,
+   "out": 1
+  },
+  "i048": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 343.4,
+   "in": 125,
+   "out": 1
+  },
+  "i049": {
+   "label": "memory",
+   "raw": "memory=记忆存取/回忆",
+   "ms": 364.6,
+   "in": 129,
+   "out": 7
+  },
+  "i050": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 407.7,
+   "in": 126,
+   "out": 1
+  },
+  "i051": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 330.8,
+   "in": 123,
+   "out": 3
+  },
+  "i052": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 325.3,
+   "in": 123,
+   "out": 3
+  },
+  "i053": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 326.9,
+   "in": 122,
+   "out": 3
+  },
+  "i054": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 350.0,
+   "in": 123,
+   "out": 3
+  },
+  "i055": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 304.0,
+   "in": 124,
+   "out": 3
+  },
+  "i056": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 413.1,
+   "in": 123,
+   "out": 3
+  },
+  "i057": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 252.1,
+   "in": 123,
+   "out": 3
+  },
+  "i058": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 434.7,
+   "in": 124,
+   "out": 3
+  },
+  "i059": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 326.1,
+   "in": 127,
+   "out": 1
+  },
+  "i060": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 319.3,
+   "in": 127,
+   "out": 1
+  },
+  "i061": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 323.9,
+   "in": 124,
+   "out": 1
+  },
+  "i062": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 329.7,
+   "in": 128,
+   "out": 1
+  },
+  "i063": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 311.6,
+   "in": 125,
+   "out": 1
+  },
+  "i064": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 328.0,
+   "in": 123,
+   "out": 1
+  },
+  "i065": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 386.2,
+   "in": 126,
+   "out": 1
+  },
+  "i066": {
+   "label": "volume",
+   "raw": "volume",
+   "ms": 250.0,
+   "in": 128,
+   "out": 1
+  },
+  "i067": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 359.0,
+   "in": 122,
+   "out": 3
+  },
+  "i068": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 391.1,
+   "in": 123,
+   "out": 3
+  },
+  "i069": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 322.2,
+   "in": 125,
+   "out": 3
+  },
+  "i070": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 411.0,
+   "in": 125,
+   "out": 3
+  },
+  "i071": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 366.1,
+   "in": 125,
+   "out": 3
+  },
+  "i072": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 345.8,
+   "in": 125,
+   "out": 3
+  },
+  "i073": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 308.1,
+   "in": 122,
+   "out": 3
+  },
+  "i074": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 333.4,
+   "in": 124,
+   "out": 3
+  },
+  "i075": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 345.4,
+   "in": 124,
+   "out": 3
+  },
+  "i076": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 462.0,
+   "in": 123,
+   "out": 3
+  },
+  "i077": {
+   "label": "weather",
+   "raw": "weather=问天气; reminder=定时",
+   "ms": 374.8,
+   "in": 130,
+   "out": 8
+  },
+  "i078": {
+   "label": "alarm",
+   "raw": "alarm=定闹钟/叫醒",
+   "ms": 403.2,
+   "in": 132,
+   "out": 8
+  },
+  "i079": {
+   "label": "memory",
+   "raw": "memory=记忆存取/回忆",
+   "ms": 344.9,
+   "in": 131,
+   "out": 7
+  },
+  "i080": {
+   "label": "time",
+   "raw": "time=问时间日期; reminder=",
+   "ms": 344.2,
+   "in": 130,
+   "out": 8
+  },
+  "i081": {
+   "label": "complex",
+   "raw": "complex",
+   "ms": 353.4,
+   "in": 134,
+   "out": 1
+  },
+  "i082": {
+   "label": "complex",
+   "raw": "complex",
+   "ms": 335.6,
+   "in": 130,
+   "out": 1
+  },
+  "i083": {
+   "label": "volume",
+   "raw": "volume=调音量/静音",
+   "ms": 339.0,
+   "in": 129,
+   "out": 8
+  },
+  "i084": {
+   "label": "reminder",
+   "raw": "reminder=定时提醒/待办",
+   "ms": 380.9,
+   "in": 129,
+   "out": 7
+  },
+  "i085": {
+   "label": "alarm",
+   "raw": "stop_playback, alarm",
+   "ms": 382.5,
+   "in": 129,
+   "out": 5
+  },
+  "i086": {
+   "label": "time",
+   "raw": "weather=问天气; time=问",
+   "ms": 411.8,
+   "in": 127,
+   "out": 8
+  },
+  "i087": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 358.8,
+   "in": 126,
+   "out": 3
+  },
+  "i088": {
+   "label": "stop_playback",
+   "raw": "stop_playback",
+   "ms": 288.4,
+   "in": 125,
+   "out": 3
+  },
+  "i089": {
+   "label": "unknown",
+   "raw": "unknown",
+   "ms": 257.0,
+   "in": 126,
+   "out": 1
+  },
+  "i090": {
+   "label": "unknown",
+   "raw": "unknown",
+   "ms": 324.8,
+   "in": 124,
+   "out": 1
+  },
+  "i091": {
+   "label": "unknown",
+   "raw": "unknown",
+   "ms": 267.4,
+   "in": 123,
+   "out": 1
+  },
+  "i092": {
+   "label": "unknown",
+   "raw": "unknown",
+   "ms": 244.3,
+   "in": 122,
+   "out": 1
+  },
+  "i093": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 352.1,
+   "in": 122,
+   "out": 3
+  },
+  "i094": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 331.6,
+   "in": 123,
+   "out": 3
+  },
+  "i095": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 343.9,
+   "in": 130,
+   "out": 1
+  },
+  "i096": {
+   "label": "memory",
+   "raw": "memory",
+   "ms": 320.0,
+   "in": 126,
+   "out": 1
+  },
+  "i097": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 324.5,
+   "in": 126,
+   "out": 3
+  },
+  "i098": {
+   "label": "unknown",
+   "raw": "unknown",
+   "ms": 266.5,
+   "in": 124,
+   "out": 1
+  },
+  "i099": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 288.3,
+   "in": 125,
+   "out": 3
+  },
+  "i100": {
+   "label": "chitchat",
+   "raw": "chitchat",
+   "ms": 357.8,
+   "in": 125,
+   "out": 3
+  }
+ },
+ "latency_ms_p50": 334.9,
+ "latency_ms_p95": 758.5,
+ "tokens": {
+  "input": 12473,
+  "output": 238
+ },
+ "cost_cny": 0.00223
+}

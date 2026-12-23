@@ -1,0 +1,202 @@
+{
+  "ok": false,
+  "task": "tts",
+  "elapsed_ms": 53,
+  "error": "IllegalArgumentException: Invalid OfflineTtsConfig: failed to create native OfflineTts",
+  "stack": "java.lang.IllegalArgumentException: Invalid OfflineTtsConfig: failed to create native OfflineTts\n\tat com.k2fsa.sherpa.onnx.OfflineTts.<init>(Tts.kt:161)\n\tat com.deskpet.bench.FlavorTasks.tts(FlavorTasks.kt:178)\n\tat com.deskpet.bench.FlavorTasks.run(FlavorTasks.kt:45)\n\tat com.deskpet.bench.BenchMain.run(BenchMain.kt:22)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:33)\n\tat com.deskpet.bench.BenchInstrumentation.onStart$lambda$3(BenchInstrumentation.kt:46)\n\tat com.deskpet.bench.BenchInstrumentation.$r8$lambda$HdLLJfK7-AMQgrFM9MXXEXyhkoU(Unknown Source:0)\n\tat com.deskpet.bench.BenchInstrumentation$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\n",
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "tts",
+    "spec": {
+      "model_dir": "models/tts",
+      "threads": 2,
+      "sid": 0,
+      "speed": 1.0,
+      "out_prefix": "tts_s0",
+      "texts": [
+        {
+          "id": "cmd_time",
+          "text": "现在几点了"
+        },
+        {
+          "id": "cmd_weather",
+          "text": "今天天气怎么样"
+        },
+        {
+          "id": "cmd_alarm_7",
+          "text": "帮我定一个早上七点的闹钟"
+        },
+        {
+          "id": "cmd_remind_10",
+          "text": "十分钟后提醒我关火"
+        },
+        {
+          "id": "cmd_remind_meeting",
+          "text": "提醒我下午三点开会"
+        },
+        {
+          "id": "cmd_stop",
+          "text": "停止播放"
+        },
+        {
+          "id": "cmd_volume_up",
+          "text": "把音量调大一点"
+        },
+        {
+          "id": "cmd_volume_30",
+          "text": "音量调到百分之三十"
+        },
+        {
+          "id": "cmd_mem_save",
+          "text": "记住我喜欢喝无糖豆浆"
+        },
+        {
+          "id": "cmd_mem_query",
+          "text": "我喜欢喝什么"
+        },
+        {
+          "id": "cmd_mem_birthday",
+          "text": "还记得我生日是哪天吗"
+        },
+        {
+          "id": "cmd_alarm_wake",
+          "text": "明天早上八点叫醒我"
+        },
+        {
+          "id": "cmd_countdown",
+          "text": "倒计时五分钟"
+        },
+        {
+          "id": "cmd_stop2",
+          "text": "别说了"
+        },
+        {
+          "id": "cmd_mem_keys",
+          "text": "我昨天把钥匙放在哪里了"
+        },
+        {
+          "id": "cmd_weekday",
+          "text": "今天星期几"
+        },
+        {
+          "id": "s01",
+          "text": "我今天早上先去买了早餐，然后坐地铁去公司上班。"
+        },
+        {
+          "id": "s02",
+          "text": "周末我打算带孩子去公园玩，顺便买点水果回来。"
+        },
+        {
+          "id": "s03",
+          "text": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。"
+        },
+        {
+          "id": "s04",
+          "text": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。"
+        },
+        {
+          "id": "s05",
+          "text": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。"
+        },
+        {
+          "id": "s06",
+          "text": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。"
+        },
+        {
+          "id": "s07",
+          "text": "这个项目我负责后端的接口开发，前端是小王在做，测试由小李负责。"
+        },
+        {
+          "id": "s08",
+          "text": "他说他明天可能来不了，让我们先把会议改到后天上午。"
+        },
+        {
+          "id": "s09",
+          "text": "我妈妈下个月过生日，我准备给她买一件羽绒服。"
+        },
+        {
+          "id": "s10",
+          "text": "去年夏天我和朋友去了一趟云南，在大理住了四天。"
+        },
+        {
+          "id": "s11",
+          "text": "请把空调温度调到二十六度，风速调到最小。"
+        },
+        {
+          "id": "s12",
+          "text": "你觉得我应该先学吉他，还是先把游泳学会比较好。"
+        },
+        {
+          "id": "s13",
+          "text": "我今天有点累，不想做饭了，我们点个外卖吧。"
+        },
+        {
+          "id": "s14",
+          "text": "明天下午两点半在第三会议室开需求评审会，记得带上电脑。"
+        },
+        {
+          "id": "s15",
+          "text": "如果路上堵车，我可能会迟到十分钟左右。"
+        },
+        {
+          "id": "s16",
+          "text": "这个周末天气不错，适合出去走走。"
+        },
+        {
+          "id": "n01",
+          "text": "我的手机号是幺三八幺二三四五六七八。"
+        },
+        {
+          "id": "n02",
+          "text": "我住在杭州市西湖区文三路。"
+        },
+        {
+          "id": "n03",
+          "text": "明天下午三点二十分出发。"
+        },
+        {
+          "id": "n04",
+          "text": "这杯咖啡三十二块钱。"
+        },
+        {
+          "id": "n05",
+          "text": "下周三上午十点半在二号会议室开会。"
+        },
+        {
+          "id": "n06",
+          "text": "请帮我查一下明天北京的天气。"
+        },
+        {
+          "id": "sp0_a",
+          "text": "今天天气真不错，我们出去走走吧。"
+        },
+        {
+          "id": "sp0_b",
+          "text": "记得下午三点要把文件发给客户。"
+        },
+        {
+          "id": "sp0_c",
+          "text": "我晚上想吃清淡一点的面条。"
+        },
+        {
+          "id": "sp0_d",
+          "text": "这个周末你有空一起去看电影吗。"
+        }
+      ]
+    },
+    "spec_name": "spec_tts_s0.json",
+    "wall_s": 2.1,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.4,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.4,
+      "voltage": 4980736
+    },
+    "tag": "s0",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_tts_s0_20261223_035139.json"
+  }
+}

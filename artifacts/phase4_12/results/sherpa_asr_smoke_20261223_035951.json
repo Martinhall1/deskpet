@@ -1,0 +1,47 @@
+{
+  "ok": false,
+  "task": "asr",
+  "elapsed_ms": 89,
+  "error": "IllegalArgumentException: Invalid OnlineRecognizerConfig: failed to create native OnlineRecognizer",
+  "stack": "java.lang.IllegalArgumentException: Invalid OnlineRecognizerConfig: failed to create native OnlineRecognizer\n\tat com.k2fsa.sherpa.onnx.OnlineRecognizer.<init>(OnlineRecognizer.kt:104)\n\tat com.deskpet.bench.FlavorTasks.asr(FlavorTasks.kt:81)\n\tat com.deskpet.bench.FlavorTasks.run(FlavorTasks.kt:44)\n\tat com.deskpet.bench.BenchMain.run(BenchMain.kt:22)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:33)\n\tat com.deskpet.bench.BenchInstrumentation.onStart$lambda$3(BenchInstrumentation.kt:46)\n\tat com.deskpet.bench.BenchInstrumentation.$r8$lambda$HdLLJfK7-AMQgrFM9MXXEXyhkoU(Unknown Source:0)\n\tat com.deskpet.bench.BenchInstrumentation$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\n",
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "asr",
+    "spec": {
+      "encoder": "models/asr/encoder-epoch-99-avg-1.int8.onnx",
+      "decoder": "models/asr/decoder-epoch-99-avg-1.int8.onnx",
+      "joiner": "models/asr/joiner-epoch-99-avg-1.int8.onnx",
+      "tokens": "models/asr/tokens.txt",
+      "threads": 2,
+      "chunk_ms": 100,
+      "repeat": 1,
+      "warmup": 1,
+      "wavs": [
+        {
+          "id": "t0",
+          "path": "wavs/t0.wav",
+          "ref": "今天天气怎么样"
+        },
+        {
+          "id": "t1",
+          "path": "wavs/t1.wav",
+          "ref": "帮我定一个早上七点的闹钟"
+        }
+      ]
+    },
+    "spec_name": "spec_asr_smoke.json",
+    "wall_s": 2.3,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "tag": "smoke",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_asr_smoke_20261223_035951.json"
+  }
+}

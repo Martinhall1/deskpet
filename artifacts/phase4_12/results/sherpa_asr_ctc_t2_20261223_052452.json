@@ -1,0 +1,516 @@
+{
+  "ok": false,
+  "task": "asr",
+  "elapsed_ms": 103,
+  "error": "IllegalArgumentException: failed to create native OnlineRecognizer from file",
+  "stack": "java.lang.IllegalArgumentException: failed to create native OnlineRecognizer from file\n\tat com.deskpet.bench.SherpaFile.createFromFile(SherpaFile.kt:26)\n\tat com.deskpet.bench.FlavorTasks.asr(FlavorTasks.kt:119)\n\tat com.deskpet.bench.FlavorTasks.run(FlavorTasks.kt:44)\n\tat com.deskpet.bench.BenchMain.run(BenchMain.kt:22)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:34)\n\tat com.deskpet.bench.BenchActivity.onCreate$lambda$2(BenchActivity.kt:40)\n\tat com.deskpet.bench.BenchActivity.$r8$lambda$AFaiER_QA7unVX4L1jcONOjmYOk(Unknown Source:0)\n\tat com.deskpet.bench.BenchActivity$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\n",
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "asr",
+    "spec": {
+      "model_type": "zipformer2_ctc",
+      "encoder": "models/asr_ctc/model.int8.onnx",
+      "tokens": "models/asr_ctc/tokens.txt",
+      "threads": 2,
+      "chunk_ms": 100,
+      "warmup": 1,
+      "repeat": 1,
+      "wavs": [
+        {
+          "id": "cmd_alarm_7",
+          "path": "wavs/asr/cmd_alarm_7.wav",
+          "ref": "帮我定一个早上七点的闹钟",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_alarm_7_far",
+          "path": "wavs/asr/cmd_alarm_7_far.wav",
+          "ref": "帮我定一个早上七点的闹钟",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "cmd_alarm_7_fast",
+          "path": "wavs/asr/cmd_alarm_7_fast.wav",
+          "ref": "帮我定一个早上七点的闹钟",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "cmd_alarm_7_noise10",
+          "path": "wavs/asr/cmd_alarm_7_noise10.wav",
+          "ref": "帮我定一个早上七点的闹钟",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "cmd_alarm_7_noise15",
+          "path": "wavs/asr/cmd_alarm_7_noise15.wav",
+          "ref": "帮我定一个早上七点的闹钟",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "cmd_alarm_wake",
+          "path": "wavs/asr/cmd_alarm_wake.wav",
+          "ref": "明天早上八点叫醒我",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_countdown",
+          "path": "wavs/asr/cmd_countdown.wav",
+          "ref": "倒计时五分钟",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_mem_birthday",
+          "path": "wavs/asr/cmd_mem_birthday.wav",
+          "ref": "还记得我生日是哪天吗",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_mem_birthday_far",
+          "path": "wavs/asr/cmd_mem_birthday_far.wav",
+          "ref": "还记得我生日是哪天吗",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "cmd_mem_birthday_fast",
+          "path": "wavs/asr/cmd_mem_birthday_fast.wav",
+          "ref": "还记得我生日是哪天吗",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "cmd_mem_birthday_noise10",
+          "path": "wavs/asr/cmd_mem_birthday_noise10.wav",
+          "ref": "还记得我生日是哪天吗",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "cmd_mem_birthday_noise15",
+          "path": "wavs/asr/cmd_mem_birthday_noise15.wav",
+          "ref": "还记得我生日是哪天吗",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "cmd_mem_keys",
+          "path": "wavs/asr/cmd_mem_keys.wav",
+          "ref": "我昨天把钥匙放在哪里了",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_mem_query",
+          "path": "wavs/asr/cmd_mem_query.wav",
+          "ref": "我喜欢喝什么",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_mem_save",
+          "path": "wavs/asr/cmd_mem_save.wav",
+          "ref": "记住我喜欢喝无糖豆浆",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_remind_10",
+          "path": "wavs/asr/cmd_remind_10.wav",
+          "ref": "十分钟后提醒我关火",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_remind_meeting",
+          "path": "wavs/asr/cmd_remind_meeting.wav",
+          "ref": "提醒我下午三点开会",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_stop",
+          "path": "wavs/asr/cmd_stop.wav",
+          "ref": "停止播放",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_stop2",
+          "path": "wavs/asr/cmd_stop2.wav",
+          "ref": "别说了",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_time",
+          "path": "wavs/asr/cmd_time.wav",
+          "ref": "现在几点了",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_volume_30",
+          "path": "wavs/asr/cmd_volume_30.wav",
+          "ref": "音量调到百分之三十",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_volume_up",
+          "path": "wavs/asr/cmd_volume_up.wav",
+          "ref": "把音量调大一点",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_weather",
+          "path": "wavs/asr/cmd_weather.wav",
+          "ref": "今天天气怎么样",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "cmd_weekday",
+          "path": "wavs/asr/cmd_weekday.wav",
+          "ref": "今天星期几",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "n01",
+          "path": "wavs/asr/n01.wav",
+          "ref": "我的手机号是幺三八幺二三四五六七八。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "n01_far",
+          "path": "wavs/asr/n01_far.wav",
+          "ref": "我的手机号是幺三八幺二三四五六七八。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "n01_fast",
+          "path": "wavs/asr/n01_fast.wav",
+          "ref": "我的手机号是幺三八幺二三四五六七八。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "n01_noise10",
+          "path": "wavs/asr/n01_noise10.wav",
+          "ref": "我的手机号是幺三八幺二三四五六七八。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "n01_noise15",
+          "path": "wavs/asr/n01_noise15.wav",
+          "ref": "我的手机号是幺三八幺二三四五六七八。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "n02",
+          "path": "wavs/asr/n02.wav",
+          "ref": "我住在杭州市西湖区文三路。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "n02_far",
+          "path": "wavs/asr/n02_far.wav",
+          "ref": "我住在杭州市西湖区文三路。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "n02_fast",
+          "path": "wavs/asr/n02_fast.wav",
+          "ref": "我住在杭州市西湖区文三路。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "n02_noise10",
+          "path": "wavs/asr/n02_noise10.wav",
+          "ref": "我住在杭州市西湖区文三路。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "n02_noise15",
+          "path": "wavs/asr/n02_noise15.wav",
+          "ref": "我住在杭州市西湖区文三路。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "n03",
+          "path": "wavs/asr/n03.wav",
+          "ref": "明天下午三点二十分出发。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "n04",
+          "path": "wavs/asr/n04.wav",
+          "ref": "这杯咖啡三十二块钱。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "n05",
+          "path": "wavs/asr/n05.wav",
+          "ref": "下周三上午十点半在二号会议室开会。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "n06",
+          "path": "wavs/asr/n06.wav",
+          "ref": "请帮我查一下明天北京的天气。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "real_0",
+          "path": "wavs/asr/real_0.wav",
+          "ref": "",
+          "cond": "real_human"
+        },
+        {
+          "id": "real_1",
+          "path": "wavs/asr/real_1.wav",
+          "ref": "",
+          "cond": "real_human"
+        },
+        {
+          "id": "s01",
+          "path": "wavs/asr/s01.wav",
+          "ref": "我今天早上先去买了早餐，然后坐地铁去公司上班。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s01_far",
+          "path": "wavs/asr/s01_far.wav",
+          "ref": "我今天早上先去买了早餐，然后坐地铁去公司上班。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "s01_fast",
+          "path": "wavs/asr/s01_fast.wav",
+          "ref": "我今天早上先去买了早餐，然后坐地铁去公司上班。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "s01_noise10",
+          "path": "wavs/asr/s01_noise10.wav",
+          "ref": "我今天早上先去买了早餐，然后坐地铁去公司上班。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "s01_noise15",
+          "path": "wavs/asr/s01_noise15.wav",
+          "ref": "我今天早上先去买了早餐，然后坐地铁去公司上班。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "s02",
+          "path": "wavs/asr/s02.wav",
+          "ref": "周末我打算带孩子去公园玩，顺便买点水果回来。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s02_far",
+          "path": "wavs/asr/s02_far.wav",
+          "ref": "周末我打算带孩子去公园玩，顺便买点水果回来。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "s02_fast",
+          "path": "wavs/asr/s02_fast.wav",
+          "ref": "周末我打算带孩子去公园玩，顺便买点水果回来。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "s02_noise10",
+          "path": "wavs/asr/s02_noise10.wav",
+          "ref": "周末我打算带孩子去公园玩，顺便买点水果回来。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "s02_noise15",
+          "path": "wavs/asr/s02_noise15.wav",
+          "ref": "周末我打算带孩子去公园玩，顺便买点水果回来。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "s03",
+          "path": "wavs/asr/s03.wav",
+          "ref": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s03_far",
+          "path": "wavs/asr/s03_far.wav",
+          "ref": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "s03_fast",
+          "path": "wavs/asr/s03_fast.wav",
+          "ref": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "s03_noise10",
+          "path": "wavs/asr/s03_noise10.wav",
+          "ref": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "s03_noise15",
+          "path": "wavs/asr/s03_noise15.wav",
+          "ref": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "s04",
+          "path": "wavs/asr/s04.wav",
+          "ref": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s04_far",
+          "path": "wavs/asr/s04_far.wav",
+          "ref": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "s04_fast",
+          "path": "wavs/asr/s04_fast.wav",
+          "ref": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "s04_noise10",
+          "path": "wavs/asr/s04_noise10.wav",
+          "ref": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "s04_noise15",
+          "path": "wavs/asr/s04_noise15.wav",
+          "ref": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "s05",
+          "path": "wavs/asr/s05.wav",
+          "ref": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s05_far",
+          "path": "wavs/asr/s05_far.wav",
+          "ref": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "s05_fast",
+          "path": "wavs/asr/s05_fast.wav",
+          "ref": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "s05_noise10",
+          "path": "wavs/asr/s05_noise10.wav",
+          "ref": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "s05_noise15",
+          "path": "wavs/asr/s05_noise15.wav",
+          "ref": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "s06",
+          "path": "wavs/asr/s06.wav",
+          "ref": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s06_far",
+          "path": "wavs/asr/s06_far.wav",
+          "ref": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。",
+          "cond": "far_gain0.22"
+        },
+        {
+          "id": "s06_fast",
+          "path": "wavs/asr/s06_fast.wav",
+          "ref": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。",
+          "cond": "fast1.25x"
+        },
+        {
+          "id": "s06_noise10",
+          "path": "wavs/asr/s06_noise10.wav",
+          "ref": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。",
+          "cond": "noise10dB"
+        },
+        {
+          "id": "s06_noise15",
+          "path": "wavs/asr/s06_noise15.wav",
+          "ref": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。",
+          "cond": "noise15dB"
+        },
+        {
+          "id": "s07",
+          "path": "wavs/asr/s07.wav",
+          "ref": "这个项目我负责后端的接口开发，前端是小王在做，测试由小李负责。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s08",
+          "path": "wavs/asr/s08.wav",
+          "ref": "他说他明天可能来不了，让我们先把会议改到后天上午。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s09",
+          "path": "wavs/asr/s09.wav",
+          "ref": "我妈妈下个月过生日，我准备给她买一件羽绒服。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s10",
+          "path": "wavs/asr/s10.wav",
+          "ref": "去年夏天我和朋友去了一趟云南，在大理住了四天。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s11",
+          "path": "wavs/asr/s11.wav",
+          "ref": "请把空调温度调到二十六度，风速调到最小。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s12",
+          "path": "wavs/asr/s12.wav",
+          "ref": "你觉得我应该先学吉他，还是先把游泳学会比较好。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s13",
+          "path": "wavs/asr/s13.wav",
+          "ref": "我今天有点累，不想做饭了，我们点个外卖吧。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s14",
+          "path": "wavs/asr/s14.wav",
+          "ref": "明天下午两点半在第三会议室开需求评审会，记得带上电脑。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s15",
+          "path": "wavs/asr/s15.wav",
+          "ref": "如果路上堵车，我可能会迟到十分钟左右。",
+          "cond": "clean_tts"
+        },
+        {
+          "id": "s16",
+          "path": "wavs/asr/s16.wav",
+          "ref": "这个周末天气不错，适合出去走走。",
+          "cond": "clean_tts"
+        }
+      ]
+    },
+    "spec_name": "spec_asr_ctc_t2.json",
+    "wall_s": 1.0,
+    "device_before": {
+      "level": 100,
+      "temp_c": 21.8,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 21.8,
+      "voltage": 4980736
+    },
+    "tag": "ctc_t2",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_asr_ctc_t2_20261223_052452.json"
+  }
+}

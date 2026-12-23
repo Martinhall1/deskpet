@@ -1,0 +1,649 @@
+{
+  "ok": true,
+  "task": "tts",
+  "elapsed_ms": 13705,
+  "result": {
+    "ok": true,
+    "load_ms": 3846,
+    "num_speakers": 1,
+    "results": [
+      {
+        "id": "cmd_time",
+        "text": "现在几点了",
+        "ms": 96,
+        "audio_ms": 1494,
+        "rtf": 0.0642570281124498,
+        "sample_rate": 8000,
+        "samples": 11955,
+        "wav": "tts_s0_cmd_time.wav"
+      },
+      {
+        "id": "cmd_weather",
+        "text": "今天天气怎么样",
+        "ms": 128,
+        "audio_ms": 2468,
+        "rtf": 0.05186385737439222,
+        "sample_rate": 8000,
+        "samples": 19747,
+        "wav": "tts_s0_cmd_weather.wav"
+      },
+      {
+        "id": "cmd_alarm_7",
+        "text": "帮我定一个早上七点的闹钟",
+        "ms": 185,
+        "audio_ms": 3926,
+        "rtf": 0.04712175241976566,
+        "sample_rate": 8000,
+        "samples": 31410,
+        "wav": "tts_s0_cmd_alarm_7.wav"
+      },
+      {
+        "id": "cmd_remind_10",
+        "text": "十分钟后提醒我关火",
+        "ms": 149,
+        "audio_ms": 3125,
+        "rtf": 0.04768,
+        "sample_rate": 8000,
+        "samples": 25002,
+        "wav": "tts_s0_cmd_remind_10.wav"
+      },
+      {
+        "id": "cmd_remind_meeting",
+        "text": "提醒我下午三点开会",
+        "ms": 160,
+        "audio_ms": 3473,
+        "rtf": 0.04606968039159228,
+        "sample_rate": 8000,
+        "samples": 27790,
+        "wav": "tts_s0_cmd_remind_meeting.wav"
+      },
+      {
+        "id": "cmd_stop",
+        "text": "停止播放",
+        "ms": 87,
+        "audio_ms": 1400,
+        "rtf": 0.062142857142857146,
+        "sample_rate": 8000,
+        "samples": 11201,
+        "wav": "tts_s0_cmd_stop.wav"
+      },
+      {
+        "id": "cmd_volume_up",
+        "text": "把音量调大一点",
+        "ms": 126,
+        "audio_ms": 2307,
+        "rtf": 0.054616384915474644,
+        "sample_rate": 8000,
+        "samples": 18463,
+        "wav": "tts_s0_cmd_volume_up.wav"
+      },
+      {
+        "id": "cmd_volume_30",
+        "text": "音量调到百分之三十",
+        "ms": 144,
+        "audio_ms": 3130,
+        "rtf": 0.04600638977635783,
+        "sample_rate": 8000,
+        "samples": 25047,
+        "wav": "tts_s0_cmd_volume_30.wav"
+      },
+      {
+        "id": "cmd_mem_save",
+        "text": "记住我喜欢喝无糖豆浆",
+        "ms": 169,
+        "audio_ms": 3505,
+        "rtf": 0.04821683309557775,
+        "sample_rate": 8000,
+        "samples": 28044,
+        "wav": "tts_s0_cmd_mem_save.wav"
+      },
+      {
+        "id": "cmd_mem_query",
+        "text": "我喜欢喝什么",
+        "ms": 113,
+        "audio_ms": 1971,
+        "rtf": 0.05733130390664637,
+        "sample_rate": 8000,
+        "samples": 15775,
+        "wav": "tts_s0_cmd_mem_query.wav"
+      },
+      {
+        "id": "cmd_mem_birthday",
+        "text": "还记得我生日是哪天吗",
+        "ms": 164,
+        "audio_ms": 3266,
+        "rtf": 0.05021432945499082,
+        "sample_rate": 8000,
+        "samples": 26134,
+        "wav": "tts_s0_cmd_mem_birthday.wav"
+      },
+      {
+        "id": "cmd_alarm_wake",
+        "text": "明天早上八点叫醒我",
+        "ms": 143,
+        "audio_ms": 2851,
+        "rtf": 0.05015783935461242,
+        "sample_rate": 8000,
+        "samples": 22815,
+        "wav": "tts_s0_cmd_alarm_wake.wav"
+      },
+      {
+        "id": "cmd_countdown",
+        "text": "倒计时五分钟",
+        "ms": 106,
+        "audio_ms": 1929,
+        "rtf": 0.054950751684810784,
+        "sample_rate": 8000,
+        "samples": 15438,
+        "wav": "tts_s0_cmd_countdown.wav"
+      },
+      {
+        "id": "cmd_stop2",
+        "text": "别说了",
+        "ms": 78,
+        "audio_ms": 1097,
+        "rtf": 0.07110300820419325,
+        "sample_rate": 8000,
+        "samples": 8782,
+        "wav": "tts_s0_cmd_stop2.wav"
+      },
+      {
+        "id": "cmd_mem_keys",
+        "text": "我昨天把钥匙放在哪里了",
+        "ms": 154,
+        "audio_ms": 3256,
+        "rtf": 0.0472972972972973,
+        "sample_rate": 8000,
+        "samples": 26055,
+        "wav": "tts_s0_cmd_mem_keys.wav"
+      },
+      {
+        "id": "cmd_weekday",
+        "text": "今天星期几",
+        "ms": 95,
+        "audio_ms": 1532,
+        "rtf": 0.06201044386422976,
+        "sample_rate": 8000,
+        "samples": 12258,
+        "wav": "tts_s0_cmd_weekday.wav"
+      },
+      {
+        "id": "s01",
+        "text": "我今天早上先去买了早餐，然后坐地铁去公司上班。",
+        "ms": 325,
+        "audio_ms": 7139,
+        "rtf": 0.045524583274968486,
+        "sample_rate": 8000,
+        "samples": 57116,
+        "wav": "tts_s0_s01.wav"
+      },
+      {
+        "id": "s02",
+        "text": "周末我打算带孩子去公园玩，顺便买点水果回来。",
+        "ms": 312,
+        "audio_ms": 6411,
+        "rtf": 0.04866635470285447,
+        "sample_rate": 8000,
+        "samples": 51292,
+        "wav": "tts_s0_s02.wav"
+      },
+      {
+        "id": "s03",
+        "text": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。",
+        "ms": 334,
+        "audio_ms": 6744,
+        "rtf": 0.04952550415183867,
+        "sample_rate": 8000,
+        "samples": 53954,
+        "wav": "tts_s0_s03.wav"
+      },
+      {
+        "id": "s04",
+        "text": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。",
+        "ms": 304,
+        "audio_ms": 6512,
+        "rtf": 0.04668304668304668,
+        "sample_rate": 8000,
+        "samples": 52103,
+        "wav": "tts_s0_s04.wav"
+      },
+      {
+        "id": "s05",
+        "text": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。",
+        "ms": 387,
+        "audio_ms": 8630,
+        "rtf": 0.04484356894553882,
+        "sample_rate": 8000,
+        "samples": 69045,
+        "wav": "tts_s0_s05.wav"
+      },
+      {
+        "id": "s06",
+        "text": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。",
+        "ms": 475,
+        "audio_ms": 9878,
+        "rtf": 0.04808665721806034,
+        "sample_rate": 8000,
+        "samples": 79027,
+        "wav": "tts_s0_s06.wav"
+      },
+      {
+        "id": "s07",
+        "text": "这个项目我负责后端的接口开发，前端是小王在做，测试由小李负责。",
+        "ms": 414,
+        "audio_ms": 8596,
+        "rtf": 0.04816193578408562,
+        "sample_rate": 8000,
+        "samples": 68768,
+        "wav": "tts_s0_s07.wav"
+      },
+      {
+        "id": "s08",
+        "text": "他说他明天可能来不了，让我们先把会议改到后天上午。",
+        "ms": 309,
+        "audio_ms": 6546,
+        "rtf": 0.04720439963336388,
+        "sample_rate": 8000,
+        "samples": 52372,
+        "wav": "tts_s0_s08.wav"
+      },
+      {
+        "id": "s09",
+        "text": "我妈妈下个月过生日，我准备给她买一件羽绒服。",
+        "ms": 299,
+        "audio_ms": 6123,
+        "rtf": 0.04883227176220807,
+        "sample_rate": 8000,
+        "samples": 48986,
+        "wav": "tts_s0_s09.wav"
+      },
+      {
+        "id": "s10",
+        "text": "去年夏天我和朋友去了一趟云南，在大理住了四天。",
+        "ms": 362,
+        "audio_ms": 7316,
+        "rtf": 0.0494805904866047,
+        "sample_rate": 8000,
+        "samples": 58534,
+        "wav": "tts_s0_s10.wav"
+      },
+      {
+        "id": "s11",
+        "text": "请把空调温度调到二十六度，风速调到最小。",
+        "ms": 274,
+        "audio_ms": 5204,
+        "rtf": 0.05265180630284397,
+        "sample_rate": 8000,
+        "samples": 41634,
+        "wav": "tts_s0_s11.wav"
+      },
+      {
+        "id": "s12",
+        "text": "你觉得我应该先学吉他，还是先把游泳学会比较好。",
+        "ms": 362,
+        "audio_ms": 7467,
+        "rtf": 0.04847997857238516,
+        "sample_rate": 8000,
+        "samples": 59736,
+        "wav": "tts_s0_s12.wav"
+      },
+      {
+        "id": "s13",
+        "text": "我今天有点累，不想做饭了，我们点个外卖吧。",
+        "ms": 252,
+        "audio_ms": 4925,
+        "rtf": 0.05116751269035533,
+        "sample_rate": 8000,
+        "samples": 39407,
+        "wav": "tts_s0_s13.wav"
+      },
+      {
+        "id": "s14",
+        "text": "明天下午两点半在第三会议室开需求评审会，记得带上电脑。",
+        "ms": 403,
+        "audio_ms": 8434,
+        "rtf": 0.04778278396964667,
+        "sample_rate": 8000,
+        "samples": 67475,
+        "wav": "tts_s0_s14.wav"
+      },
+      {
+        "id": "s15",
+        "text": "如果路上堵车，我可能会迟到十分钟左右。",
+        "ms": 266,
+        "audio_ms": 5202,
+        "rtf": 0.051134179161860825,
+        "sample_rate": 8000,
+        "samples": 41620,
+        "wav": "tts_s0_s15.wav"
+      },
+      {
+        "id": "s16",
+        "text": "这个周末天气不错，适合出去走走。",
+        "ms": 252,
+        "audio_ms": 4748,
+        "rtf": 0.05307497893850042,
+        "sample_rate": 8000,
+        "samples": 37986,
+        "wav": "tts_s0_s16.wav"
+      },
+      {
+        "id": "n01",
+        "text": "我的手机号是幺三八幺二三四五六七八。",
+        "ms": 293,
+        "audio_ms": 5646,
+        "rtf": 0.05189514700673043,
+        "sample_rate": 8000,
+        "samples": 45174,
+        "wav": "tts_s0_n01.wav"
+      },
+      {
+        "id": "n02",
+        "text": "我住在杭州市西湖区文三路。",
+        "ms": 228,
+        "audio_ms": 4594,
+        "rtf": 0.049629952111449716,
+        "sample_rate": 8000,
+        "samples": 36759,
+        "wav": "tts_s0_n02.wav"
+      },
+      {
+        "id": "n03",
+        "text": "明天下午三点二十分出发。",
+        "ms": 197,
+        "audio_ms": 3441,
+        "rtf": 0.057250799186283056,
+        "sample_rate": 8000,
+        "samples": 27529,
+        "wav": "tts_s0_n03.wav"
+      },
+      {
+        "id": "n04",
+        "text": "这杯咖啡三十二块钱。",
+        "ms": 174,
+        "audio_ms": 2812,
+        "rtf": 0.061877667140825036,
+        "sample_rate": 8000,
+        "samples": 22502,
+        "wav": "tts_s0_n04.wav"
+      },
+      {
+        "id": "n05",
+        "text": "下周三上午十点半在二号会议室开会。",
+        "ms": 252,
+        "audio_ms": 4594,
+        "rtf": 0.054854157596865474,
+        "sample_rate": 8000,
+        "samples": 36756,
+        "wav": "tts_s0_n05.wav"
+      },
+      {
+        "id": "n06",
+        "text": "请帮我查一下明天北京的天气。",
+        "ms": 225,
+        "audio_ms": 4088,
+        "rtf": 0.05503913894324853,
+        "sample_rate": 8000,
+        "samples": 32709,
+        "wav": "tts_s0_n06.wav"
+      },
+      {
+        "id": "sp0_a",
+        "text": "今天天气真不错，我们出去走走吧。",
+        "ms": 223,
+        "audio_ms": 4114,
+        "rtf": 0.05420515313563442,
+        "sample_rate": 8000,
+        "samples": 32917,
+        "wav": "tts_s0_sp0_a.wav"
+      },
+      {
+        "id": "sp0_b",
+        "text": "记得下午三点要把文件发给客户。",
+        "ms": 221,
+        "audio_ms": 4187,
+        "rtf": 0.05278242178170528,
+        "sample_rate": 8000,
+        "samples": 33501,
+        "wav": "tts_s0_sp0_b.wav"
+      },
+      {
+        "id": "sp0_c",
+        "text": "我晚上想吃清淡一点的面条。",
+        "ms": 194,
+        "audio_ms": 3399,
+        "rtf": 0.05707561047366873,
+        "sample_rate": 8000,
+        "samples": 27193,
+        "wav": "tts_s0_sp0_c.wav"
+      },
+      {
+        "id": "sp0_d",
+        "text": "这个周末你有空一起去看电影吗。",
+        "ms": 212,
+        "audio_ms": 3789,
+        "rtf": 0.05595143837424123,
+        "sample_rate": 8000,
+        "samples": 30314,
+        "wav": "tts_s0_sp0_d.wav"
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 29215,
+    "rss_kb": 38956,
+    "private_dirty_kb": 24596,
+    "shared_dirty_kb": 14360,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 174472,
+    "threads": 32,
+    "cpu_self_ms": 24520,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 29215,
+    "rss_kb": 38956,
+    "private_dirty_kb": 24596,
+    "shared_dirty_kb": 14360,
+    "vm_hwm_kb": 579444,
+    "vm_rss_kb": 244044,
+    "threads": 32,
+    "cpu_self_ms": 47800,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "tts",
+    "spec": {
+      "model_dir": "models/tts",
+      "threads": 2,
+      "sid": 0,
+      "speed": 1.0,
+      "out_prefix": "tts_s0",
+      "texts": [
+        {
+          "id": "cmd_time",
+          "text": "现在几点了"
+        },
+        {
+          "id": "cmd_weather",
+          "text": "今天天气怎么样"
+        },
+        {
+          "id": "cmd_alarm_7",
+          "text": "帮我定一个早上七点的闹钟"
+        },
+        {
+          "id": "cmd_remind_10",
+          "text": "十分钟后提醒我关火"
+        },
+        {
+          "id": "cmd_remind_meeting",
+          "text": "提醒我下午三点开会"
+        },
+        {
+          "id": "cmd_stop",
+          "text": "停止播放"
+        },
+        {
+          "id": "cmd_volume_up",
+          "text": "把音量调大一点"
+        },
+        {
+          "id": "cmd_volume_30",
+          "text": "音量调到百分之三十"
+        },
+        {
+          "id": "cmd_mem_save",
+          "text": "记住我喜欢喝无糖豆浆"
+        },
+        {
+          "id": "cmd_mem_query",
+          "text": "我喜欢喝什么"
+        },
+        {
+          "id": "cmd_mem_birthday",
+          "text": "还记得我生日是哪天吗"
+        },
+        {
+          "id": "cmd_alarm_wake",
+          "text": "明天早上八点叫醒我"
+        },
+        {
+          "id": "cmd_countdown",
+          "text": "倒计时五分钟"
+        },
+        {
+          "id": "cmd_stop2",
+          "text": "别说了"
+        },
+        {
+          "id": "cmd_mem_keys",
+          "text": "我昨天把钥匙放在哪里了"
+        },
+        {
+          "id": "cmd_weekday",
+          "text": "今天星期几"
+        },
+        {
+          "id": "s01",
+          "text": "我今天早上先去买了早餐，然后坐地铁去公司上班。"
+        },
+        {
+          "id": "s02",
+          "text": "周末我打算带孩子去公园玩，顺便买点水果回来。"
+        },
+        {
+          "id": "s03",
+          "text": "如果明天不下雨，我们就去爬山，如果下雨就在家看电影。"
+        },
+        {
+          "id": "s04",
+          "text": "我最近在学做菜，昨天试着做了一道红烧肉，味道还不错。"
+        },
+        {
+          "id": "s05",
+          "text": "麻烦你帮我查一下从杭州到上海的高铁，要明天上午九点左右的。"
+        },
+        {
+          "id": "s06",
+          "text": "我想问一下，上周三下午我放在办公室桌子上的那个蓝色文件夹还在不在。"
+        },
+        {
+          "id": "s07",
+          "text": "这个项目我负责后端的接口开发，前端是小王在做，测试由小李负责。"
+        },
+        {
+          "id": "s08",
+          "text": "他说他明天可能来不了，让我们先把会议改到后天上午。"
+        },
+        {
+          "id": "s09",
+          "text": "我妈妈下个月过生日，我准备给她买一件羽绒服。"
+        },
+        {
+          "id": "s10",
+          "text": "去年夏天我和朋友去了一趟云南，在大理住了四天。"
+        },
+        {
+          "id": "s11",
+          "text": "请把空调温度调到二十六度，风速调到最小。"
+        },
+        {
+          "id": "s12",
+          "text": "你觉得我应该先学吉他，还是先把游泳学会比较好。"
+        },
+        {
+          "id": "s13",
+          "text": "我今天有点累，不想做饭了，我们点个外卖吧。"
+        },
+        {
+          "id": "s14",
+          "text": "明天下午两点半在第三会议室开需求评审会，记得带上电脑。"
+        },
+        {
+          "id": "s15",
+          "text": "如果路上堵车，我可能会迟到十分钟左右。"
+        },
+        {
+          "id": "s16",
+          "text": "这个周末天气不错，适合出去走走。"
+        },
+        {
+          "id": "n01",
+          "text": "我的手机号是幺三八幺二三四五六七八。"
+        },
+        {
+          "id": "n02",
+          "text": "我住在杭州市西湖区文三路。"
+        },
+        {
+          "id": "n03",
+          "text": "明天下午三点二十分出发。"
+        },
+        {
+          "id": "n04",
+          "text": "这杯咖啡三十二块钱。"
+        },
+        {
+          "id": "n05",
+          "text": "下周三上午十点半在二号会议室开会。"
+        },
+        {
+          "id": "n06",
+          "text": "请帮我查一下明天北京的天气。"
+        },
+        {
+          "id": "sp0_a",
+          "text": "今天天气真不错，我们出去走走吧。"
+        },
+        {
+          "id": "sp0_b",
+          "text": "记得下午三点要把文件发给客户。"
+        },
+        {
+          "id": "sp0_c",
+          "text": "我晚上想吃清淡一点的面条。"
+        },
+        {
+          "id": "sp0_d",
+          "text": "这个周末你有空一起去看电影吗。"
+        }
+      ]
+    },
+    "spec_name": "spec_tts_s0.json",
+    "wall_s": 15.4,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.4,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.5,
+      "voltage": 4980736
+    },
+    "tag": "s0e",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_tts_s0e_20261223_044616.json"
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "ok": true,
+  "task": "asr",
+  "elapsed_ms": 770,
+  "result": {
+    "ok": true,
+    "load_ms": 493,
+    "threads": 2,
+    "chunk_ms": 100,
+    "results": [
+      {
+        "id": "pos_0",
+        "ref": "朵朵你好呀",
+        "text": "好嘞",
+        "audio_ms": 1508,
+        "decode_ms": 59,
+        "rtf": 0.03965734946949602,
+        "first_char_audio_ms": 1400,
+        "first_char_wall_ms": 44,
+        "final_latency_ms": 0,
+        "chunks": 16,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 9,
+        "run": 0
+      },
+      {
+        "id": "pos_10",
+        "ref": "朵朵你好呀",
+        "text": "萝卜你跑",
+        "audio_ms": 1082,
+        "decode_ms": 38,
+        "rtf": 0.035500759704251386,
+        "first_char_audio_ms": 800,
+        "first_char_wall_ms": 16,
+        "final_latency_ms": 0,
+        "chunks": 11,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 7,
+        "run": 0
+      },
+      {
+        "id": "pos_30",
+        "ref": "朵朵你好呀",
+        "text": "",
+        "audio_ms": 1296,
+        "decode_ms": 43,
+        "rtf": 0.03330966280864198,
+        "first_char_audio_ms": -1,
+        "first_char_wall_ms": -1,
+        "final_latency_ms": 7,
+        "chunks": 13,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 7,
+        "run": 0
+      },
+      {
+        "id": "pos_60",
+        "ref": "朵朵你好呀",
+        "text": "也好嘞",
+        "audio_ms": 1045,
+        "decode_ms": 39,
+        "rtf": 0.038089615311004785,
+        "first_char_audio_ms": -1,
+        "first_char_wall_ms": -1,
+        "final_latency_ms": 0,
+        "chunks": 11,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 7,
+        "run": 0
+      },
+      {
+        "id": "pos_90",
+        "ref": "朵朵你好呀",
+        "text": "格格一号",
+        "audio_ms": 1154,
+        "decode_ms": 40,
+        "rtf": 0.035188205372616986,
+        "first_char_audio_ms": 800,
+        "first_char_wall_ms": 17,
+        "final_latency_ms": 0,
+        "chunks": 12,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 8,
+        "run": 0
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 30360,
+    "rss_kb": 57156,
+    "private_dirty_kb": 24964,
+    "shared_dirty_kb": 32192,
+    "vm_hwm_kb": 239108,
+    "vm_rss_kb": 181632,
+    "threads": 32,
+    "cpu_self_ms": 4130,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 30360,
+    "rss_kb": 57156,
+    "private_dirty_kb": 24964,
+    "shared_dirty_kb": 32192,
+    "vm_hwm_kb": 255376,
+    "vm_rss_kb": 228484,
+    "threads": 32,
+    "cpu_self_ms": 5460,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "asr",
+    "spec": {
+      "model_type": "zipformer",
+      "encoder": "models/asr/encoder-epoch-99-avg-1.int8.onnx",
+      "decoder": "models/asr/decoder-epoch-99-avg-1.int8.onnx",
+      "joiner": "models/asr/joiner-epoch-99-avg-1.int8.onnx",
+      "tokens": "models/asr/tokens.txt",
+      "threads": 2,
+      "chunk_ms": 100,
+      "warmup": 0,
+      "repeat": 1,
+      "wavs": [
+        {
+          "id": "pos_0",
+          "path": "wavs/kws/pos_0.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_10",
+          "path": "wavs/kws/pos_10.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_30",
+          "path": "wavs/kws/pos_30.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_60",
+          "path": "wavs/kws/pos_60.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_90",
+          "path": "wavs/kws/pos_90.wav",
+          "ref": "朵朵你好呀"
+        }
+      ]
+    },
+    "spec_name": "spec_asr_pos.json",
+    "wall_s": 2.1,
+    "device_before": {
+      "level": 100,
+      "temp_c": 22.2,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 22.2,
+      "voltage": 4980736
+    },
+    "tag": "pos2",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_asr_pos2_20261223_065540.json"
+  }
+}

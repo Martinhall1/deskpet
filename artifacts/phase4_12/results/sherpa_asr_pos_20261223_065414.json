@@ -1,0 +1,63 @@
+{
+  "ok": false,
+  "task": "asr",
+  "elapsed_ms": 22,
+  "error": "IllegalArgumentException: failed to create native OnlineRecognizer from file",
+  "stack": "java.lang.IllegalArgumentException: failed to create native OnlineRecognizer from file\n\tat com.deskpet.bench.SherpaFile.createFromFile(SherpaFile.kt:26)\n\tat com.deskpet.bench.FlavorTasks.asr(FlavorTasks.kt:122)\n\tat com.deskpet.bench.FlavorTasks.run(FlavorTasks.kt:44)\n\tat com.deskpet.bench.BenchMain.run(BenchMain.kt:22)\n\tat com.deskpet.bench.BenchCore.execute(BenchCore.kt:34)\n\tat com.deskpet.bench.BenchActivity.onCreate$lambda$2(BenchActivity.kt:40)\n\tat com.deskpet.bench.BenchActivity.$r8$lambda$AFaiER_QA7unVX4L1jcONOjmYOk(Unknown Source:0)\n\tat com.deskpet.bench.BenchActivity$$ExternalSyntheticLambda0.run(Unknown Source:10)\n\tat java.lang.Thread.run(Thread.java:1149)\n",
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "asr",
+    "spec": {
+      "model_type": "zipformer",
+      "encoder": "models/asr/encoder.int8.onnx",
+      "decoder": "models/asr/decoder.int8.onnx",
+      "joiner": "models/asr/joiner.int8.onnx",
+      "tokens": "models/asr/tokens.txt",
+      "threads": 2,
+      "chunk_ms": 100,
+      "warmup": 0,
+      "repeat": 1,
+      "wavs": [
+        {
+          "id": "pos_0",
+          "path": "wavs/kws/pos_0.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_10",
+          "path": "wavs/kws/pos_10.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_30",
+          "path": "wavs/kws/pos_30.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_60",
+          "path": "wavs/kws/pos_60.wav",
+          "ref": "朵朵你好呀"
+        },
+        {
+          "id": "pos_90",
+          "path": "wavs/kws/pos_90.wav",
+          "ref": "朵朵你好呀"
+        }
+      ]
+    },
+    "spec_name": "spec_asr_pos.json",
+    "wall_s": 1.2,
+    "device_before": {
+      "level": 100,
+      "temp_c": 22.0,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 22.0,
+      "voltage": 4980736
+    },
+    "tag": "pos",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_asr_pos_20261223_065414.json"
+  }
+}

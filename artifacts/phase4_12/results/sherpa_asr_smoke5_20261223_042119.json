@@ -1,0 +1,105 @@
+{
+  "ok": true,
+  "task": "asr",
+  "elapsed_ms": 1399,
+  "result": {
+    "ok": true,
+    "load_ms": 524,
+    "threads": 2,
+    "chunk_ms": 100,
+    "results": [
+      {
+        "id": "t0",
+        "ref": "今天天气怎么样",
+        "text": "对我做了介绍那么我想说的是大家如果对我的研究感兴趣呢",
+        "audio_ms": 5611,
+        "decode_ms": 176,
+        "rtf": 0.031516402958474424,
+        "first_char_audio_ms": 800,
+        "first_char_wall_ms": 21,
+        "final_latency_ms": 0,
+        "chunks": 57,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 10,
+        "run": 0
+      },
+      {
+        "id": "t1",
+        "ref": "帮我定一个早上七点的闹钟",
+        "text": "重点呢想谈三个问题首先呢就是这一轮全球金融动量的表现",
+        "audio_ms": 5153,
+        "decode_ms": 156,
+        "rtf": 0.030466829419755485,
+        "first_char_audio_ms": 800,
+        "first_char_wall_ms": 21,
+        "final_latency_ms": 0,
+        "chunks": 52,
+        "chunk_ms_p50": 0,
+        "chunk_ms_p95": 10,
+        "run": 0
+      }
+    ]
+  },
+  "mem_before": {
+    "pss_kb": 23997,
+    "rss_kb": 36160,
+    "private_dirty_kb": 20984,
+    "shared_dirty_kb": 15176,
+    "vm_hwm_kb": 112252,
+    "vm_rss_kb": 112252,
+    "threads": 17,
+    "cpu_self_ms": 370,
+    "_unused": 52
+  },
+  "mem_after": {
+    "pss_kb": 81418,
+    "rss_kb": 74832,
+    "private_dirty_kb": 55940,
+    "shared_dirty_kb": 18892,
+    "vm_hwm_kb": 200128,
+    "vm_rss_kb": 171516,
+    "threads": 17,
+    "cpu_self_ms": 4000,
+    "_unused": 52
+  },
+  "_meta": {
+    "flavor": "sherpa",
+    "task": "asr",
+    "spec": {
+      "encoder": "models/asr/encoder-epoch-99-avg-1.int8.onnx",
+      "decoder": "models/asr/decoder-epoch-99-avg-1.int8.onnx",
+      "joiner": "models/asr/joiner-epoch-99-avg-1.int8.onnx",
+      "tokens": "models/asr/tokens.txt",
+      "threads": 2,
+      "chunk_ms": 100,
+      "repeat": 1,
+      "warmup": 1,
+      "wavs": [
+        {
+          "id": "t0",
+          "path": "wavs/t0.wav",
+          "ref": "今天天气怎么样"
+        },
+        {
+          "id": "t1",
+          "path": "wavs/t1.wav",
+          "ref": "帮我定一个早上七点的闹钟"
+        }
+      ]
+    },
+    "spec_name": "spec_asr_smoke.json",
+    "wall_s": 3.3,
+    "device_before": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "device_after": {
+      "level": 100,
+      "temp_c": 19.3,
+      "voltage": 4980736
+    },
+    "tag": "smoke5",
+    "result_file": "D:\\Codex\\22-手机宠物\\artifacts\\phase4_12\\results\\sherpa_asr_smoke5_20261223_042119.json"
+  }
+}

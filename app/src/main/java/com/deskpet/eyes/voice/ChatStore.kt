@@ -42,7 +42,8 @@ class ChatStore(ctx: Context) {
         -1L
     }
 
-    fun addMessage(sessionId: Long, role: String, text: String): String {
+    /** @param speaker P5.0 说话人归属（owner_male/owner_female/空=未知），由声纹识别异步回填。 */
+    fun addMessage(sessionId: Long, role: String, text: String, speaker: String = ""): String {
         if (sessionId <= 0 || text.isBlank()) return ""
         return try {
             val convId = ConversationManager(appCtx).currentId()
@@ -58,12 +59,24 @@ class ChatStore(ctx: Context) {
                 put("updated_at", now)
                 put("version", 1)
                 put("schema_version", 2)
+                if (speaker.isNotBlank()) put("speaker", speaker)
             })
-            Log.i(TAG, "DB_MSG role=$role len=${text.length}")
+            Log.i(TAG, "DB_MSG role=$role len=${text.length} spk=${speaker.ifBlank { "?" }}")
             uuid
         } catch (e: Exception) {
             Log.e(TAG, "DB_MSG_FAIL ${e.javaClass.simpleName}")
             ""
+        }
+    }
+
+    /** P5.0 异步声纹识别完成后回填该条消息的说话人。 */
+    fun setMessageSpeaker(uuid: String, speaker: String) {
+        if (uuid.isBlank() || speaker.isBlank()) return
+        try {
+            db.update("messages", ContentValues().apply { put("speaker", speaker) },
+                "uuid=?", arrayOf(uuid))
+        } catch (e: Exception) {
+            Log.w(TAG, "DB_MSG_SPEAKER_FAIL ${e.javaClass.simpleName}")
         }
     }
 

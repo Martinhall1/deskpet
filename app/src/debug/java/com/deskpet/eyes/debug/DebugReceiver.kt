@@ -28,7 +28,11 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("info search") || cmd == "perf" || cmd == "mem consolidate" ||
             cmd.startsWith("mem search2") ||
             cmd.startsWith("async search") || cmd == "proactive eval" ||
-            cmd.startsWith("decodebench")
+            cmd.startsWith("decodebench") ||
+            // P5.0 声纹提取/识别（模型加载+推理，最重约几百 ms）
+            cmd.startsWith("speaker feed") || cmd.startsWith("speaker enroll") ||
+            cmd.startsWith("household feed") || cmd.startsWith("household enroll") ||
+            cmd.startsWith("household checkdue")
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -152,6 +156,10 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("latency") -> latencyResult(context, cmd)
 
             cmd.startsWith("server") -> serverResult(context, cmd)
+
+            // P5.0/5.1 家庭声纹与留言（慢命令在 slow list 中单列）
+            cmd.startsWith("speaker ") || cmd.startsWith("household ") ->
+                householdResult(context, cmd, voice)
 
             cmd.startsWith("voice ") || cmd == "voice" ||
                 cmd.startsWith("tool ") || cmd.startsWith("audio ") -> voiceResult(context, cmd, voice)
@@ -1285,6 +1293,175 @@ class DebugReceiver : BroadcastReceiver() {
 
             else -> """{"ok":false,"error":"unknown_power_cmd"}"""
         }
+    }
+
+    /**
+     * P5.0/5.1 家庭声纹与留言调试命令。
+     * speaker state / speaker params t=0.6 m=0.04 ms=1200 / speaker feed <path> / speaker reset all|male|female
+     * household state / household members / household roster
+     * household create <from> <to> <content> / household list [status] / household set <id> <status>
+     * household checkdue <owner_male|owner_female>（模拟声纹命中触发投递检查）
+     * household playbackdone <true|false>（模拟播报完成/打断回执）
+     * household ack <owner_male|owner_female> / household cancel <id> / household status <id>
+     * household feed <from|to> <path>（注册声纹，from/to = male/female）
+     */
+    private fun householdResult(context: Context, cmd: String, voice: com.deskpet.eyes.voice.VoiceSession?): String {
+        val hm = voice?.householdManager() ?: com.deskpet.eyes.core.household.HouseholdManager.get(context)
+        val engine = voice?.speakerEngine() ?: run {
+            // VoiceSession 未创建时给一个独立引擎（注册/测试仍可用）
+            return """{"ok":false,"error":"voice_not_ready","hint":"先启动 APP 主界面"}"""
+        }
+        val rest = cmd.substringAfter(' ', "").trim()
+        val head = rest.substringBefore(' ', "").trim()
+        val tail = rest.substringAfter(' ', "").trim()
+        return try {
+            when {
+                head == "speaker" || cmd.startsWith("speaker ") -> when {
+                    cmd == "speaker state" || rest.isBlank() -> engine.statsJson()
+                    cmd.startsWith("speaker params") -> {
+                        // speaker params t=0.6 m=0.04 ms=1200
+                        val t = Regex("t=([0-9.]+)").find(tail)?.groupValues?.get(1)?.toFloatOrNull()
+                        val m = Regex("m=([0-9.]+)").find(tail)?.groupValues?.get(1)?.toFloatOrNull()
+                        val ms = Regex("ms=(\\d+)").find(tail)?.groupValues?.get(1)?.toLongOrNull()
+                        if (t != null) engine.threshold = t
+                        if (m != null) engine.margin = m
+                        if (ms != null) engine.minSpeechMs = ms
+                        engine.statsJson()
+                    }
+                    cmd.startsWith("speaker feed") -> feedIdentify(context, engine, tail)
+                    cmd.startsWith("speaker enroll") -> {
+                        val sid = speakerFrom(tail.substringBefore(' ', ""))
+                        if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                            """{"ok":false,"error":"bad_member","hint":"speaker enroll male|female <path>"}"""
+                        } else {
+                            val path = tail.substringAfter(' ', "").trim()
+                            enrollFile(context, engine, sid, path)
+                        }
+                    }
+                    cmd.startsWith("speaker reset") -> {
+                        val target = tail.trim()
+                        if (target == "all" || target == "male") engine.clearEnrollment(com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE)
+                        if (target == "all" || target == "female") engine.clearEnrollment(com.deskpet.eyes.core.household.SpeakerId.OWNER_FEMALE)
+                        engine.statsJson()
+                    }
+                    else -> """{"ok":false,"error":"unknown_speaker_cmd"}"""
+                }
+                cmd == "household state" || cmd == "household" -> hm.statsJson()
+                cmd == "household members" -> {
+                    val arr = org.json.JSONArray()
+                    for (m in com.deskpet.eyes.core.household.SpeakerProfileStore.get(context).members()) arr.put(m.toJson())
+                    """{"ok":true,"members":$arr}"""
+                }
+                cmd == "household roster" -> """{"ok":true,"roster":${org.json.JSONObject.quote(
+                    com.deskpet.eyes.core.household.SpeakerProfileStore.get(context).rosterText()
+                )}}"""
+                cmd.startsWith("household create ") -> {
+                    // household create <from> <to> <content>
+                    val from = speakerFrom(tail.substringBefore(' ', ""))
+                    val mid = tail.substringAfter(' ', "")
+                    val to = speakerFrom(mid.substringBefore(' ', ""))
+                    val content = mid.substringAfter(' ', "").trim()
+                    hm.createMessage(from, to, content).toString()
+                }
+                cmd.startsWith("household create2") -> {
+                    // 带 deliver_after（ISO 或 "HH:mm"）：household create2 <from> <to> <ISO> <content>
+                    val from = speakerFrom(tail.substringBefore(' ', ""))
+                    val p1 = tail.substringAfter(' ', "")
+                    val to = speakerFrom(p1.substringBefore(' ', ""))
+                    val p2 = p1.substringAfter(' ', "")
+                    val whenStr = p2.substringBefore(' ', "").trim()
+                    val content = p2.substringAfter(' ', "").trim()
+                    val executor = com.deskpet.eyes.core.tools.ToolExecutor(context, EngineHolder.engine ?: return """{"ok":false,"error":"no_engine"}""")
+                    val args = org.json.JSONObject()
+                        .put("to", to.id)
+                        .put("content", content)
+                        .put("deliver_after", whenStr)
+                    // 直接走 ToolExecutor 保证时间解析逻辑一致
+                    val r = executor.execute("leave_message", args)
+                    r.toString()
+                }
+                cmd.startsWith("household list") -> {
+                    val status = tail.trim()
+                    org.json.JSONObject().put("ok", true)
+                        .put("messages", hm.listMessages("all", status, 20)).toString()
+                }
+                cmd.startsWith("household set") -> {
+                    // household set <id> <status>（测试用：直接改状态行）
+                    val id = tail.substringBefore(' ', "")
+                    val st = tail.substringAfter(' ', "").trim()
+                    if (hm.getMessage(id) == null) return """{"ok":false,"error":"message_not_found"}"""
+                    val db = com.deskpet.eyes.core.data.DeskPetDb.get(context).writableDatabase
+                    db.execSQL("UPDATE household_messages SET status=?, updated_at=? WHERE id=?",
+                        arrayOf(st, System.currentTimeMillis(), id))
+                    """{"ok":true,"id":$id,"status":"$st"}"""
+                }
+                cmd.startsWith("household checkdue") -> {
+                    val sid = speakerFrom(tail.trim())
+                    if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                        """{"ok":false,"error":"bad_member","hint":"household checkdue male|female"}"""
+                    } else {
+                        hm.onSpeakerTurn(
+                            com.deskpet.eyes.core.household.SpeakerTurn(
+                                turnId = 0, speakerId = sid, similarity = 0.9f, runnerUpSimilarity = 0.1f,
+                                margin = 0.8f, speechMs = 3000, inferMs = 0,
+                                startedAtWall = System.currentTimeMillis() - 3000,
+                                stoppedAtWall = System.currentTimeMillis(), decision = "MATCH",
+                            )
+                        )
+                        """{"ok":true,"triggered":true,"speaker":"${sid.id}","state":${hm.statsJson()}}"""
+                    }
+                }
+                cmd.startsWith("household playbackdone") -> {
+                    val interrupted = tail.trim().equals("true", true)
+                    hm.onDeliveryPlaybackDone(interrupted)
+                    """{"ok":true,"interrupted":$interrupted,"state":${hm.statsJson()}}"""
+                }
+                cmd.startsWith("household ack") -> {
+                    hm.acknowledge(speakerFrom(tail.trim())).toString()
+                }
+                cmd.startsWith("household cancel") -> {
+                    hm.cancelMessage(tail.trim(), com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE).toString()
+                }
+                cmd.startsWith("household status") -> hm.getStatus(tail.trim()).toString()
+                else -> """{"ok":false,"error":"unknown_household_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}","msg":"${e.message ?: ""}"}"""
+        }
+    }
+
+    private fun speakerFrom(raw: String): com.deskpet.eyes.core.household.SpeakerId = when (raw.trim().lowercase()) {
+        "male", "owner_male" -> com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE
+        "female", "owner_female" -> com.deskpet.eyes.core.household.SpeakerId.OWNER_FEMALE
+        else -> com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+    }
+
+    /** 从设备/电脑推送的 WAV（16k 单声道 PCM16）提取声纹并识别。 */
+    private fun feedIdentify(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {
+        val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
+        if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""
+        val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes())
+            ?: return """{"ok":false,"error":"format_unsupported"}"""
+        val pcm = bytesToShorts(bytes)
+        val r = engine.testIdentify(pcm)
+        return r.toJson().put("ok", true).toString()
+    }
+
+    private fun enrollFile(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, sid: com.deskpet.eyes.core.household.SpeakerId, path: String): String {
+        val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
+        if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""
+        val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes())
+            ?: return """{"ok":false,"error":"format_unsupported"}"""
+        val segs = engine.enroll(sid, bytesToShorts(bytes))
+        return org.json.JSONObject().put("ok", segs >= 0).put("member", sid.id).put("segments", segs).toString()
+    }
+
+    private fun bytesToShorts(b: ByteArray): ShortArray {
+        val out = ShortArray(b.size / 2)
+        for (i in out.indices) {
+            out[i] = ((b[i * 2].toInt() and 0xFF) or (b[i * 2 + 1].toInt() shl 8)).toShort()
+        }
+        return out
     }
 
     companion object {

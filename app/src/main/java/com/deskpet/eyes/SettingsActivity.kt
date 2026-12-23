@@ -396,6 +396,10 @@ class SettingsActivity : Activity() {
         root.addView(button("任务管理（闹钟/提醒/周期任务）") {
             startActivity(android.content.Intent(this, TaskActivity::class.java))
         })
+        // P5.0 家庭成员：姓名/昵称/声纹注册与测试识别
+        root.addView(button("家庭成员（声纹注册与传话设置）") {
+            startActivity(android.content.Intent(this, HouseholdActivity::class.java))
+        })
         root.addView(button("立即同步记忆到服务器") {
             val sc = com.deskpet.eyes.server.ServerClient.get(this)
             if (!sc.configured()) {

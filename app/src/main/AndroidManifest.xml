@@ -62,6 +62,13 @@
             android:exported="false"
             android:label="DeskPet 任务管理"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- P5.0 家庭成员管理：姓名/昵称/声纹注册/测试识别 -->
+        <activity
+            android:name=".HouseholdActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:exported="true"
+            android:label="家庭成员"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <!-- P4.5 本地备用闹钟广播（仅应用内 PendingIntent 触发，不对外导出） -->
         <receiver
             android:name=".server.AlarmReceiver"

@@ -190,4 +190,74 @@ object ToolRegistry {
                 listOf("trigger", "message"),
             )
         )
+        // ---- P5.1 家庭留言（发送人=当前说话人，由声纹确定） ----
+        .put(
+            fn(
+                "leave_message",
+                "替当前说话人给另一位家庭成员留言，等对方开口时自动转告。to 用家庭成员 ID（owner_male/owner_female），按花名册解析姓名/昵称/称呼/代词；“我”=当前说话人，不能给自己留言。deliver_after/window 传 ISO 时间（如 2026-12-24T19:00:00），拿不准先调 calculate_date。",
+                JSONObject()
+                    .put("to", p("string", "接收人：owner_male/owner_female"))
+                    .put("content", p("string", "留言正文，原话转述，保留重点、数字、时间、否定词"))
+                    .put("privacy", enum("string", listOf("NORMAL", "PRIVATE"), "私密留言需对方确认后转达"))
+                    .put("priority", enum("string", listOf("NORMAL", "HIGH"), "优先级"))
+                    .put("deliver_after", p("string", "该时刻之后遇到接收人再转达，ISO8601；不填=随时"))
+                    .put("window_start", p("string", "只在时间段内转达：开始时刻 ISO8601"))
+                    .put("window_end", p("string", "只在时间段内转达：结束时刻 ISO8601"))
+                    .put("expires_at", p("string", "过期时间 ISO8601，过期不转达")),
+                listOf("to", "content"),
+            )
+        )
+        .put(
+            fn(
+                "reply_message",
+                "回复一条留言（自动建立反向留言并关联原留言，转告给原发送人）。",
+                JSONObject()
+                    .put("message_id", p("string", "要回复的留言 ID；未知可传 latest 表示最近收到的留言"))
+                    .put("content", p("string", "回复内容")),
+                listOf("content"),
+            )
+        )
+        .put(
+            fn(
+                "list_messages",
+                "查询家庭留言。scope=sent 发出的 / received 收到的 / all 全部；status 可按状态筛选。",
+                JSONObject()
+                    .put("scope", enum("string", listOf("all", "sent", "received"), "默认 all"))
+                    .put("status", p("string", "状态筛选，如 READY/DELIVERED/ACKNOWLEDGED"))
+                    .put("limit", p("integer", "数量上限，默认 10")),
+            )
+        )
+        .put(
+            fn(
+                "update_message",
+                "修改一条还未转达的留言内容。",
+                JSONObject()
+                    .put("message_id", p("string", "留言 ID；未知可传 latest 表示我最近发出的留言"))
+                    .put("content", p("string", "修改后的内容")),
+                listOf("content"),
+            )
+        )
+        .put(
+            fn(
+                "cancel_message",
+                "撤回/取消一条还没转达的留言（“刚才那条不用告诉她了”）。只能取消自己发出的留言。",
+                JSONObject().put("message_id", p("string", "留言 ID；未知可传 latest")),
+            )
+        )
+        .put(
+            fn(
+                "get_message_status",
+                "查询留言是否已转达/对方是否已确认（“我让她说的事情说了吗”）。",
+                JSONObject()
+                    .put("message_id", p("string", "留言 ID；未知可传 latest"))
+                    .put("scope", enum("string", listOf("sent", "received"), "latest 时按发出/收到解析，默认 sent")),
+            )
+        )
+        .put(
+            fn(
+                "acknowledge_message",
+                "当前说话人确认已收到刚才转达的留言（“知道了/收到了”）。",
+                JSONObject(),
+            )
+        )
 }

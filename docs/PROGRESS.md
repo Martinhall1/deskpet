@@ -1,6 +1,18 @@
 # 项目进度
 
-更新时间：2026-12-23（完成 Phase 4.12 手机本地 AI 能力 Benchmark；正式工程未改动）
+更新时间：2026-12-23（Phase 5.0 双人声纹识别 + 5.1 家庭留言定向投递：实现完成，WSA 功能测试 15/15 PASS，真机待真人验收）
+
+## 2026-12-23 Phase 5 启动：5.0 双人声纹识别 + 5.1 家庭留言（WSA 验证通过，真机 NOT TESTED）
+
+完整任务清单：[docs/PHASE5_TODO.md](PHASE5_TODO.md)。
+
+- **P5.0 双人声纹识别**：复用 P4.12 评测的 CAM++ 模型（27MB/192 维，入 app assets），新建 `core/household` 包：SpeakerEngine（sherpa SpeakerEmbeddingExtractor 封装、单线程异步提取、不阻塞 Realtime 上行）+ SpeakerProfileStore（AndroidKeyStore AES-GCM 加密声纹存 SQLite BLOB，不留录音、不上传）+ HouseholdModels（OWNER_MALE/OWNER_FEMALE/UNKNOWN，代词/称呼解析）。VoiceSession 每轮 speechStopped 触发异步识别（turnId 绑定轮次防串轮），转录归属异步回填 messages.speaker 列；短语音/分差不足/未注册一律 UNKNOWN。新增 HouseholdActivity（姓名/昵称/称呼/声纹注册/重录/删除/测试识别），设置页入口。
+- **P5.1 家庭留言**：HouseholdManager（状态机 PENDING→WAITING_TIME→READY→DELIVERING→DELIVERED→ACKNOWLEDGED/CANCELLED/EXPIRED + 回执表）+ 7 个 Function Calling 工具（leave_message/reply_message/list_messages/update_message/cancel_message/get_message_status/acknowledge_message）+ 家庭花名册与当前说话人注入系统提示词。投递：接收人声纹确认后主动检查（不打断进行中回答，会话内 injectNotice 或空闲 TTS），失败回退 READY 重试、打断即回退、重启恢复卡住消息、10 分钟去重、私密留言先征询确认。
+- **DB v4/v5 迁移**：messages.speaker 列 + household_voiceprints/household_messages/household_receipts 表；幂等加列不删旧数据。
+- **验证（WSA）**：tools/phase5_tests.py 声纹 5/5（加载/注册 3 段/同人=owner_male/未注册=UNKNOWN/参数可调）+ 留言 10/10（创建/去重/列表/触发/投递机制/DELIVERED/回执/确认/撤回/定时=WAITING_TIME）。冒烟回归：Mock 会话事件链、资源释放 PASS；「双击手势」FAIL 为历史已知 WSA 触摸注入限制；DB 经文件通道复核正常。DB_MSG/TURN_SPEAKER 日志链路完整。
+- **NOT TESTED（需真人）**：双真人声纹注册与交替识别准确率、电视/外放/重叠语音、真实留言场景、vivo 真机部署（arm64 APK 已构建 75.4MB 未安装）、会话内真实模型解析收件人。
+- 新增调试命令：speaker state/params/feed/enroll/reset、household state/members/roster/create/create2/list/set/checkdue/playbackdone/ack/cancel/status。
+
 
 ## 2026-12-23 Phase 4.12 手机本地 AI 能力 Benchmark（预研完成，未集成正式工程）
 

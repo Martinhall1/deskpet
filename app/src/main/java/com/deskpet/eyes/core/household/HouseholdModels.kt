@@ -1,0 +1,149 @@
+package com.deskpet.eyes.core.household
+
+import org.json.JSONObject
+
+/**
+ * P5.0 家庭成员身份模型。
+ *
+ * 当前家庭固定两位成员（OWNER_MALE / OWNER_FEMALE），架构允许后续扩展更多成员：
+ * SpeakerId 为稳定 ID（持久化/同步用），成员显示信息见 [MemberInfo]。
+ * UNKNOWN 表示无法确认身份，不强行二选一。
+ */
+enum class SpeakerId(val id: String) {
+    OWNER_MALE("owner_male"),
+    OWNER_FEMALE("owner_female"),
+    UNKNOWN("unknown");
+
+    companion object {
+        fun from(raw: String?): SpeakerId =
+            entries.firstOrNull { it.id == raw } ?: UNKNOWN
+
+        /** 解析模型/用户给出的收件人描述（ID、称呼、代词）。 */
+        fun resolve(raw: String?, roster: List<MemberInfo>, speaker: SpeakerId): SpeakerId {
+            val t = raw?.trim()?.lowercase() ?: return UNKNOWN
+            if (t.isEmpty()) return UNKNOWN
+            // 直接 ID
+            entries.firstOrNull { it.id == t }?.let { return it }
+            // 代词：「他/他(说话人以外)/对方/另一半」→ 另一个人；「我」→ 当前说话人
+            if (t == "me" || t == "self" || t == "我" || t == "自己") return speaker
+            if (t == "other" || t == "him" || t == "her" || t == "他" || t == "她" || t == "对方" ||
+                t == "另一位" || t == "另一半" || t == "家里人" || t == "那个人"
+            ) {
+                return roster.firstOrNull { it.speakerId != SpeakerId.UNKNOWN && it.speakerId != speaker }?.speakerId ?: UNKNOWN
+            }
+            // 按成员姓名/昵称/相互称呼匹配
+            for (m in roster) {
+                val names = listOf(m.name, m.nickname, m.callName, m.speakerId.id).filter { it.isNotBlank() }
+                if (names.any { it.lowercase() == t }) return m.speakerId
+            }
+            return UNKNOWN
+        }
+    }
+}
+
+/** 成员显示信息（非敏感，SharedPreferences 存储）。 */
+data class MemberInfo(
+    val speakerId: SpeakerId,
+    val name: String,
+    val nickname: String,
+    val callName: String,
+    val registered: Boolean,
+    val segments: Int,
+    val updatedAt: Long,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("speaker_id", speakerId.id)
+        .put("name", name)
+        .put("nickname", nickname)
+        .put("call_name", callName)
+        .put("registered", registered)
+        .put("segments", segments)
+        .put("updated_at", updatedAt)
+}
+
+/**
+ * 一轮说话人识别结果。只包含统计与判定信息，绝不含原始声纹向量。
+ * [turnId] 用于异步回调与语音轮次的绑定，防止识别结果串轮。
+ */
+data class SpeakerTurn(
+    val turnId: Int,
+    val speakerId: SpeakerId,
+    val similarity: Float,
+    val runnerUpSimilarity: Float,
+    val margin: Float,
+    val speechMs: Long,
+    val inferMs: Long,
+    val startedAtWall: Long,
+    val stoppedAtWall: Long,
+    val decision: String, // MATCH / UNKNOWN_SHORT / UNKNOWN_MARGIN / UNKNOWN_LOW / NO_REF / DISABLED / ERROR
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("turn_id", turnId)
+        .put("speaker", speakerId.id)
+        .put("similarity", similarity.toDouble())
+        .put("runner_up", runnerUpSimilarity.toDouble())
+        .put("margin", margin.toDouble())
+        .put("speech_ms", speechMs)
+        .put("infer_ms", inferMs)
+        .put("decision", decision)
+}
+
+/** 家庭留言（P5.1）。 */
+data class HouseholdMessage(
+    val id: String,
+    val senderId: SpeakerId,
+    val recipientId: SpeakerId,
+    var content: String,
+    val privacy: String,       // NORMAL / PRIVATE
+    val priority: Int,         // 0 普通 1 高
+    var status: String,        // PENDING/WAITING_TIME/READY/DELIVERING/DELIVERED/ACKNOWLEDGED/CANCELLED/EXPIRED
+    val deliverAfter: Long,    // 该时刻之后首次遇到接收人才投递（0=不限）
+    val windowStart: Long,     // 指定时间段内遇到才投递（0=不限）
+    val windowEnd: Long,
+    val expiresAt: Long,       // 过期时间（0=不限）
+    val relatedId: String,     // 回复关联的原留言
+    var attempts: Int,
+    var lastError: String,
+    var deliveredAt: Long,
+    var ackedAt: Long,
+    val deviceId: String,
+    val version: Int,
+    val createdAt: Long,
+    var updatedAt: Long,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("sender", senderId.id)
+        .put("recipient", recipientId.id)
+        .put("content", content)
+        .put("privacy", privacy)
+        .put("priority", priority)
+        .put("status", status)
+        .put("deliver_after", deliverAfter)
+        .put("window_start", windowStart)
+        .put("window_end", windowEnd)
+        .put("expires_at", expiresAt)
+        .put("related_id", relatedId)
+        .put("attempts", attempts)
+        .put("last_error", lastError)
+        .put("delivered_at", deliveredAt)
+        .put("acked_at", ackedAt)
+        .put("created_at", createdAt)
+        .put("updated_at", updatedAt)
+
+    companion object {
+        val STATUSES = listOf(
+            "PENDING", "WAITING_TIME", "READY", "DELIVERING",
+            "DELIVERED", "ACKNOWLEDGED", "CANCELLED", "EXPIRED",
+        )
+    }
+}
+
+/** 投递回执：生成内容 ≠ 播放完成 ≠ 本人确认，各阶段独立留痕。 */
+data class HouseholdReceipt(
+    val id: String,
+    val messageId: String,
+    val event: String, // DELIVERED / ACKNOWLEDGED / CANCELLED / FAILED / EXPIRED / CREATED
+    val detail: String,
+    val createdAt: Long,
+)

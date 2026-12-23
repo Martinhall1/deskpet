@@ -60,6 +60,14 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "update_memory" -> updateMemory(args)
                 "forget_memory", "memory.forget" -> forgetMemory(args)
                 "create_conditional_reminder" -> createConditionalReminder(args)
+                // P5.1 家庭留言
+                "leave_message" -> leaveMessage(args)
+                "reply_message" -> replyMessage(args)
+                "list_messages" -> listMessages(args)
+                "update_message" -> updateMessage(args)
+                "cancel_message" -> cancelMessage(args)
+                "get_message_status" -> getMessageStatus(args)
+                "acknowledge_message" -> acknowledgeMessage()
                 "device.list" -> deviceList()
                 else -> error("unknown_tool")
             }
@@ -189,6 +197,130 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
             ?: return JSONObject().put("ok", false).put("error", "proactive_unavailable")
                 .put("message", "条件提醒暂不可用")
         return p.addCondition(trigger, msg)
+    }
+
+    // ---------------- P5.1 家庭留言 ----------------
+
+    private val household get() = com.deskpet.eyes.core.household.HouseholdManager.get(appCtx)
+
+    /** 当前说话人（声纹识别结果）；UNKNOWN 时留言工具会明确报错，不猜测身份。 */
+    private fun currentSpeaker(): com.deskpet.eyes.core.household.SpeakerId {
+        val v = com.deskpet.eyes.EngineHolder.voice
+        val spk = v?.householdManager()?.currentSpeaker
+            ?: com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+        return spk
+    }
+
+    /** latest 解析：说话人最近发出（sent）/ 最近收到（received）的一条。 */
+    private fun resolveMessageId(rawId: String, direction: String): String {
+        if (rawId.isNotBlank() && !rawId.equals("latest", true)) return rawId
+        val spk = currentSpeaker()
+        val arr = household.listMessages(
+            scope = if (direction == "sent") "sent" else "received", limit = 1,
+        )
+        return arr.optJSONObject(0)?.optString("id").orEmpty()
+    }
+
+    private fun parseTimeFlexible(raw: String): Long {
+        val t = raw.trim()
+        if (t.isEmpty()) return 0L
+        t.toLongOrNull()?.let { return it }
+        val fmts = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm",
+            "MM-dd HH:mm", "HH:mm",
+        )
+        for (f in fmts) {
+            try {
+                val p = java.text.SimpleDateFormat(f, java.util.Locale.CHINA)
+                p.isLenient = false
+                val d = p.parse(t) ?: continue
+                val cal = java.util.Calendar.getInstance()
+                if (f == "HH:mm") {
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, d.hours)
+                    cal.set(java.util.Calendar.MINUTE, d.minutes)
+                    cal.set(java.util.Calendar.SECOND, 0)
+                    // HH:mm 已过去 → 算明天
+                    if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                    return cal.timeInMillis
+                }
+                cal.time = d
+                if (f == "MM-dd HH:mm") cal.set(java.util.Calendar.YEAR, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR))
+                return cal.timeInMillis
+            } catch (_: Exception) {
+            }
+        }
+        return -1L
+    }
+
+    private fun leaveMessage(a: JSONObject): JSONObject {
+        val to = com.deskpet.eyes.core.household.SpeakerId.resolve(
+            a.optString("to"), householdMembers(), currentSpeaker(),
+        )
+        if (to == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+            return error("unknown_recipient")
+                .put("message", "无法确定接收人，请先 list_messages 或告诉我收件人是哪位家人")
+        }
+        if (to == currentSpeaker() && currentSpeaker() != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+            return error("self_message").put("message", "接收人和留言人是同一个人")
+        }
+        val after = parseTimeFlexible(a.optString("deliver_after"))
+        if (after < 0) return error("invalid_deliver_after").put("message", "时间格式无法解析，请先用 calculate_date 换算")
+        val ws = parseTimeFlexible(a.optString("window_start"))
+        if (ws < 0) return error("invalid_window_start")
+        val we = parseTimeFlexible(a.optString("window_end"))
+        if (we < 0) return error("invalid_window_end")
+        val exp = parseTimeFlexible(a.optString("expires_at"))
+        if (exp < 0) return error("invalid_expires_at")
+        return household.createMessage(
+            sender = currentSpeaker(),
+            recipient = to,
+            content = a.optString("content"),
+            privacy = a.optString("privacy", "NORMAL"),
+            priority = if (a.optString("priority").equals("HIGH", true)) 1 else 0,
+            deliverAfter = after, windowStart = ws, windowEnd = we, expiresAt = exp,
+        )
+    }
+
+    private fun replyMessage(a: JSONObject): JSONObject {
+        val id = resolveMessageId(a.optString("message_id"), "received")
+        if (id.isEmpty()) return error("message_not_found")
+        return household.replyMessage(id, currentSpeaker(), a.optString("content"))
+    }
+
+    private fun listMessages(a: JSONObject): JSONObject =
+        JSONObject().put("ok", true)
+            .put("messages", household.listMessages(
+                a.optString("scope", "all"), a.optString("status"),
+                a.optInt("limit", 10),
+            ))
+
+    private fun updateMessage(a: JSONObject): JSONObject {
+        val id = resolveMessageId(a.optString("message_id"), "sent")
+        if (id.isEmpty()) return error("message_not_found")
+        return household.updateMessage(id, a.optString("content"))
+    }
+
+    private fun cancelMessage(a: JSONObject): JSONObject {
+        val id = resolveMessageId(a.optString("message_id"), "sent")
+        if (id.isEmpty()) return error("message_not_found")
+        return household.cancelMessage(id, currentSpeaker())
+    }
+
+    private fun getMessageStatus(a: JSONObject): JSONObject {
+        val id = resolveMessageId(a.optString("message_id"), a.optString("scope", "sent"))
+        if (id.isEmpty()) return error("message_not_found")
+        return household.getStatus(id)
+    }
+
+    private fun acknowledgeMessage(): JSONObject = household.acknowledge(currentSpeaker())
+
+    private fun householdMembers(): List<com.deskpet.eyes.core.household.MemberInfo> {
+        val v = com.deskpet.eyes.EngineHolder.voice ?: return emptyList()
+        return try {
+            com.deskpet.eyes.core.household.SpeakerProfileStore.get(appCtx).members()
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     // ---------------- 任务 / 闹钟 ----------------

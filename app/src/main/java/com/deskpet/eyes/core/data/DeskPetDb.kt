@@ -27,15 +27,83 @@ class DeskPetDb private constructor(ctx: Context) :
         createV1(db)
         migrateV1toV2(db, backup = false)
         migrateV2toV3(db)
+        migrateV3toV4(db)
+        migrateV4toV5(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Log.i(TAG, "DB_UPGRADE old=$oldVersion new=$newVersion")
         if (oldVersion < 2) migrateV1toV2(db, backup = true)
         if (oldVersion < 3) migrateV2toV3(db)
+        if (oldVersion < 4) migrateV3toV4(db)
+        if (oldVersion < 5) migrateV4toV5(db)
+    }
+
+    /** v5（P5.1）：household_messages 补 deleted_at（多设备同步/撤回预留），幂等加列。 */
+    private fun migrateV4toV5(db: SQLiteDatabase) {
+        addColumn(db, "household_messages", "deleted_at INTEGER")
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (5, $now, 'v5 p5.1 household sync fields')")
+        Log.i(TAG, "DB_MIGRATED v5")
     }
 
     /** v3（P4.6）：本地任务系统补充 task_type 字段（幂等加列，不删旧数据）。 */
+    /**
+     * v4（P5.0/5.1 家庭智能体）：说话人归属 + 加密声纹 + 家庭留言。
+     * 幂等加列/建表，不删旧数据；历史消息 speaker 为空表示归属未知，允许后续设置。
+     */
+    private fun migrateV3toV4(db: SQLiteDatabase) {
+        addColumn(db, "messages", "speaker TEXT")
+        // 声纹库：embedding 为 AndroidKeyStore AES-GCM 加密后的密文 BLOB，绝不存明文向量，也不存录音
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS household_voiceprints(
+                member_id TEXT PRIMARY KEY,
+                segments INTEGER NOT NULL DEFAULT 0,
+                data BLOB,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS household_messages(
+                id TEXT PRIMARY KEY,
+                sender_id TEXT NOT NULL,
+                recipient_id TEXT NOT NULL,
+                content TEXT NOT NULL,
+                privacy TEXT NOT NULL DEFAULT 'NORMAL',
+                priority INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                deliver_after INTEGER NOT NULL DEFAULT 0,
+                window_start INTEGER NOT NULL DEFAULT 0,
+                window_end INTEGER NOT NULL DEFAULT 0,
+                expires_at INTEGER,
+                related_id TEXT NOT NULL DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                delivered_at INTEGER,
+                acked_at INTEGER,
+                device_id TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_hmsg_recipient ON household_messages(recipient_id, status, updated_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_hmsg_sender ON household_messages(sender_id, status, updated_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS household_receipts(
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                event TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_hreceipt_msg ON household_receipts(message_id, created_at)")
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (4, $now, 'v4 p5.0 household speaker/messages')")
+        Log.i(TAG, "DB_MIGRATED v4")
+    }
+
     private fun migrateV2toV3(db: SQLiteDatabase) {
         addColumn(db, "tasks", "task_type TEXT NOT NULL DEFAULT 'REMINDER'")
         val now = System.currentTimeMillis()
@@ -363,7 +431,7 @@ class DeskPetDb private constructor(ctx: Context) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 5
 
         @Volatile private var instance: DeskPetDb? = null
 

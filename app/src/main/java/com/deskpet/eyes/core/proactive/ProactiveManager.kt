@@ -488,6 +488,11 @@ class ProactiveManager(
                 EngineHolder.voice?.onProactiveSpeechEnd()
             } catch (_: Exception) {
             }
+            // 被打断也要让留言投递等调用方知道本次播报结束（按中断处理）
+            try {
+                idleDone?.invoke()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -532,9 +537,17 @@ class ProactiveManager(
                 EngineHolder.voice?.onProactiveSpeechEnd()
             } catch (_: Exception) {
             }
+            // P5.1 家庭留言空闲投递完成回调（成功或失败都算本次结束）
+            try {
+                idleDone?.invoke()
+            } catch (_: Exception) {
+            }
             Log.i(TAG, "PROACTIVE_SPEAK_DONE")
         }
     }
+
+    /** P5.1 空闲播报结束回调（TTS onDone/onError 触发；主动 stopSpeech 不触发）。 */
+    @Volatile var idleDone: (() -> Unit)? = null
 
     // ---------------- 用户回应处理（条件提醒 / 提议确认） ----------------
 

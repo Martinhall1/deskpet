@@ -1,0 +1,152 @@
+# Phase 5 TODO：朵朵家庭智能体升级
+
+> 状态：TODO / IN_PROGRESS / IMPLEMENTED / PASS / PARTIAL / BLOCKED / NOT_TESTED
+> 原则：编译通过 ≠ 验收通过；Mock 通过 ≠ 真机通过；WSA 通过 ≠ vivo 通过。
+> 真人配合项单独标注【需真人】，不阻塞其他任务。
+
+## 总目标
+
+朵朵 = 独立运行 + 持续记忆 + 家庭成员识别 + 自主思考 + 主动交流 + 任务执行的家庭智能体。
+当前 vivo 手机承担全部业务逻辑；大模型 API 提供语义理解/推理/规划/决策。
+不接入 NAS/Xubuntu；不做人脸识别；不做小爱音箱与智能家居；保留现有实时语音/动态表情/免唤醒对话。
+语义理解与复杂决策优先用大模型，避免堆 if-else 与正则；确定性执行、身份隔离、权限、预算、数据库、实时音频、调度由程序负责。
+
+---
+
+## 5.0 双人声纹识别（最高优先级）
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.0.1 | 复用 CAM++ 模型（27MB/192维，P4.12 已评测 P50 57ms），复制入 app assets | PASS | APK 内含 speaker/campplus_zh_en.onnx（WSA APK 80MB） | |
+| 5.0.2 | DB v4/v5 迁移：messages.speaker 列 + household_voiceprints/household_messages/household_receipts 表 | PASS | WSA 升级迁移 + 全新安装路径，幂等加列 | |
+| 5.0.3 | SpeakerEngine：sherpa SpeakerEmbeddingExtractor 封装，异步提取，复用麦克风 PCM | PASS | WSA 注入测试；首次 assets 加载 25.9s（WSA 慢，真机待测） | 真机加载耗时 NOT TESTED |
+| 5.0.4 | 加密声纹存储：AndroidKeyStore AES-GCM，多段 embedding，不上传、不留录音 | IMPLEMENTED | 密钥 KeyStore 内生成；DB 仅存密文 BLOB；渗透自查通过 | |
+| 5.0.5 | 识别判定：相似度阈值 + 候选分差 + 有效语音时长 + 未知返回 UNKNOWN | PASS | WSA 注入：同人=owner_male、未注册=UNKNOWN、阈值/分差/时长可调 | 真人准确率 NOT TESTED |
+| 5.0.6 | VoiceSession 每轮识别：speechStopped 触发异步提取，结果按轮次绑定转录 | IMPLEMENTED | 代码审查通过；turnId 绑定 + 回填 DB；WSA 无麦克风路径未覆盖 | 真机实测 NOT TESTED |
+| 5.0.7 | 家庭成员管理界面 HouseholdActivity：姓名/昵称/称呼/注册/重录/删除/测试识别 | IMPLEMENTED | 已编译打包；WSA 无录音输入，界面操作截图未采集 | 截图/操作验证 NOT TESTED |
+| 5.0.8 | 调试统计与命令：speaker state/params/feed/enroll/reset | PASS | tools/phase5_tests.py speaker 套件 5/5 | |
+| 5.0.9 | WSA 编译 + Mock 回归 + 注入音频识别测试 | PARTIAL | 冒烟：Mock 会话链 PASS；声纹套件 5/5 PASS；「双击手势」FAIL 为历史已知 WSA 触摸注入问题；「SQLite 聊天记录」FAIL 待复核（DB_MSG 入库 PASS，疑为检查脚本时序） | |
+| 5.0.10 | 【需真人】双真人注册 3~5 段 + 交替说话识别准确率 + 电视/外放/重叠语音测试 | NOT_TESTED | 等待真人 | |
+| 5.0.11 | vivo 真机部署验收（在 5.0.10 之后） | NOT_TESTED | 等待真人 | |
+
+已确认架构决策：
+- 声纹提取线程池单线程串行，不阻塞 Realtime 上行；每轮重新判断，支持同会话两人交替。
+- 短语音（<1.2s 有效语音）、分差不足、未注册一律 UNKNOWN，不强行二选一。
+- 阈值初值 0.60 / 分差 0.04（基于 P4.12 TTS 数据同人 min .686 / 异人 max .628），真人口径待校准【需真人】。
+
+## 5.1 家庭留言与定向提醒（P0）
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.1.1 | HouseholdMessageStore（SQLite v4/v5 表 household_messages + household_receipts） | PASS | CRUD/去重/撤回/状态钩子（tools/phase5_tests.py household） | |
+| 5.1.2 | 状态机 PENDING/WAITING_TIME/READY/DELIVERING/DELIVERED/ACKNOWLEDGED/CANCELLED/EXPIRED | PASS | 状态流转套件（定时=WAITING_TIME、撤回=CANCELLED、回执链） | |
+| 5.1.3 | HouseholdManager：留言/回复/查询/修改/取消/撤回/状态/确认 + 去重 + 过期 + 优先级 | PASS | debug 命令全路径 10 项 | reply_message 单项待补测 |
+| 5.1.4 | MessageDeliveryManager：接收人开口识别后主动投递（会话内 injectNotice / 空闲 proactive TTS） | PASS | checkdue 合成说话人触发 → DEFERRED 回退 READY（WSA 无 TTS）→ playbackdone → DELIVERED 全链 | |
+| 5.1.5 | 投递可靠性：回执、防重投、失败重试、打断回退 READY、重启恢复、隐私留言额外确认 | PASS | 回执链 CREATED/DELIVERED/ACKNOWLEDGED；recoverStuck 卡住回 READY；积压 DEFERRED 不丢失 | 打断场景与重启实测 NOT TESTED（WSA） |
+| 5.1.6 | Function Calling 工具：leave_message/reply_message/list_messages/update_message/cancel_message/get_message_status/acknowledge_message | PASS | create2 走 ToolExecutor 时间解析 = WAITING_TIME；其余工具 mock 会话联调 | reply_message 单项待补测 |
+| 5.1.7 | 家庭花名册+当前说话人注入系统提示词；发送人由声纹确定，收件人由模型按关系/称呼/代词解析 | IMPLEMENTED | promptSuffix 注入 roster/currentSpeaker/待转达；SpeakerId.resolve 支持代词 | 真实模型解析 NOT TESTED |
+| 5.1.8 | 免打扰/隐私模式/音频互斥：不打断当前回答，等 FOLLOW_UP 或空闲窗口 | IMPLEMENTED | deliverInSession 要求 LISTENING/FOLLOW_UP 且 !userSpeaking；空闲走 canSpeakNow | 真机音频互斥 NOT TESTED |
+| 5.1.9 | 留言管理界面（列表/状态/取消/回执） | TODO | | |
+| 5.1.10 | 多设备同步预留：统一消息 ID（uuid）、version、device_id、receipt 表 | IMPLEMENTED | 表结构审查 | |
+| 5.1.11 | WSA 编译 + Mock 端到端（留言→换人→投递→确认→回执） | PASS | tools/phase5_tests.py：speaker 5/5 + household 10/10 | |
+| 5.1.12 | 【需真人】双人真实留言场景集中验收（含反向留言自动关联） | NOT_TESTED | 等待真人 | |
+| 5.1.13 | vivo 真机部署验收 | NOT_TESTED | 等待真人 | |
+
+已发现问题与修复记录：
+- household_messages 初版缺 deleted_at 列导致查询失败 → v5 迁移补列（幂等）。
+- debug 命令 `household create2` 被 `household create` 前缀抢先匹配 → 改为带空格精确前缀。
+- 声纹模型 assets 首次加载与 enroll 竞态 → ensureLoaded 加载互斥 + 等待（≤30s）。
+- playbackdone 回执兜底：delivering 队列为空时处理所有 DELIVERING 状态（覆盖恢复/测试）。
+- WSA 冒烟「双击手势」FAIL 为历史已知 WSA 触摸注入限制；「SQLite 聊天记录」经文件通道复核实际正常（logcat 通道抖动）。
+
+留言属于用户明确委托（A/B 类），不占用自主关怀额度、不消耗 C 类冷却。
+
+## 5.2 家庭身份、记忆隔离及可靠性修复
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.2.1 | 个人记忆/家庭共享记忆/独立画像/独立称呼/个人任务/共同经历 数据模型 | TODO | | | |
+| 5.2.2 | 会话级身份上下文隔离：换人不泄露上一人私人上下文；未确认身份不注入私人信息 | TODO | | | |
+| 5.2.3 | 历史数据无损迁移，原有记录保留并允许设置归属 | TODO | | | |
+| 5.2.4 | 修复1 PersonaEngine 多实例状态覆盖 → 统一状态管理 | TODO | | | |
+| 5.2.5 | 修复2 MemoryConsolidator 40/60条/3000字符截断遗漏 → 可靠分批 | TODO | | | |
+| 5.2.6 | 修复3 MemoryRules 智能检索仅查前300条 | TODO | | | |
+| 5.2.7 | 修复4 禁止记忆模式下历史/记忆注入与关闭期消息整理 | TODO | | | |
+| 5.2.8 | 修复5 ToolExecutor/QwenOmniProvider/MemoryConsolidator 日志脱敏 | TODO | | | |
+| 5.2.9 | 修复6 VoiceSession 停播与结束会话关键词重叠 | TODO | | | |
+| 5.2.10 | 修复7 AudioEngine 打断阈值与真人口径核对 + PCM 削波按字节判断 16bit 的 bug | TODO | | | |
+| 5.2.11 | 修复8 LocalTaskManager 改闹钟失败补偿 + 周期任务下一调度 + 系统/DB一致性 | TODO | | | |
+
+注：修复7/8 部分内容在 P4.11.1 真机校准（commit df3eefb）已处理（raw 阈值/AGC 冻结），5.2 先复核现状再补缺。
+
+## 5.3 统一大模型管理平台
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.3.1 | 百炼模型目录调查（maas.aliyuncs.com models 接口，真实地域分页） | TODO | 调研记录 | | |
+| 5.3.2 | bl benefit free-tier 免费额度只读查询；拿不到则保留估算+导入接口 | TODO | | | |
+| 5.3.3 | SiliconFlow 协议预留（无 Key，先模拟测试） | TODO | | | |
+| 5.3.4 | AIProvider/ModelRegistry/ModelCapability/ModelRouter/ModelEvaluator/UsageTracker/BudgetManager | TODO | | | |
+| 5.3.5 | 中文固定测试集自动评测（质量/速度/正确率/稳定性/费用） | TODO | | | |
+| 5.3.6 | 免费额度优先+低价兜底；修复排序后仍轮换的问题 | TODO | | | |
+| 5.3.7 | 小规模验证/择优替换/故障回退/手动锁定/禁用/预算控制/历史记录 | TODO | | | |
+| 5.3.8 | 语音会话中模型与音色稳定（会话内不切换） | TODO | | | |
+
+红线：目录存在 ≠ 账号已授权；价格未知 ≠ 免费；不打印/提交/导出密钥；不改计费配置。
+
+## 5.4 记忆系统 2.0
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.4.1 | BGE 本地向量检索集成（P4.12 已评测 int8 22.9MB P50 2ms） | TODO | | | |
+| 5.4.2 | 混合检索：关键词+向量+时间+人物+来源+模型重排 | TODO | | | |
+| 5.4.3 | 防线：旧事实失效/遗忘不复活/无答案不编造/成员隔离 | TODO | | | |
+| 5.4.4 | 事件时间线/进展状态/人物关系/共同经历/计划变化/未完成话题/来源可信度 | TODO | | | |
+| 5.4.5 | 低成本模型结构化整理替代正则（PCIe 类跨天事件关联用例） | TODO | | | |
+
+## 5.5 自主智能体核心
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.5.1 | AgentRuntime/Heartbeat/WorldState/WorkingMemory/GoalManager/ReflectionEngine | TODO | | | |
+| 5.5.2 | 触发源：时间/环境变化/任务事件/记忆事件/用户对话/自主思考 | TODO | | | |
+| 5.5.3 | 本地变化检测 + 低成本模型决策；查询/整理/跟进/备话题/保持安静 | TODO | | | |
+| 5.5.4 | 自主思考与主动说话频率完全分离 | TODO | | | |
+| 5.5.5 | 防失控：预算/Token/步数/超时/失败回退/防递归/防自触发 | TODO | | | |
+| 5.5.6 | 用例：旅游计划跟踪（整理→查天气→跟踪→择机告知） | TODO | | | |
+
+## 5.6 人格成长与自主反思
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.6.1 | 五层人格模型：核心/长期习惯/动态情绪/分成员关系/共同经历 | TODO | | | |
+| 5.6.2 | 低成本模型分析反馈/习惯/情绪/效果，替代机械加减分 | TODO | | | |
+| 5.6.3 | 每日反思/周期深度总结/主动行为反馈/未完成事项更新；空会话不加熟悉度 | TODO | | | |
+| 5.6.4 | 情绪实时驱动表情/语气；跨模型身份称呼连续性 | TODO | | | |
+| 5.6.5 | 朵朵的日记（真实完成事项/关注/偏好/共同经历/计划，不虚构） | TODO | | | |
+
+## 5.7 验收与长期运行
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.7.1 | WSA 自动化回归全绿 | TODO | run_tests.py | | |
+| 5.7.2 | vivo 关键验收：双人切换/留言双向/时间条件/重启恢复/打断拾音/记忆/模型/自主运行 | TODO | 真机记录 | | |
+| 5.7.3 | 24h 稳定性：内存/线程/温升 | TODO | 长测脚本 | | |
+| 5.7.4 | APK 体积/模型加载资源核对 | TODO | 包体对比 | | |
+| 5.7.5 | 真实付费小样本验证（用户授权范围内） | NOT_TESTED | 账单核对 | | |
+
+---
+
+## Git 提交记录
+
+| 日期 | Commit | 内容 |
+|------|--------|------|
+| 2026-12-23 | df3eefb | 前置：P4.11.1 真机打断校准 + P4.12 Benchmark 预研（已推送） |
+| 2026-12-23 | （本次） | P5.0 双人声纹识别 + P5.1 家庭留言与定向投递，DB v4/v5，speaker 5/5 + household 10/10 PASS |
+
+## 证据位置
+
+- 功能测试：tools/phase5_tests.py（speaker / household 套件），结果见会话输出与 tools/output/raw/
+- 截图/日志：artifacts/phase5/（待真人测试补充）
+- WSA APK：app/build/outputs/apk/debug/app-x86_64-debug.apk（80.6MB，含 27MB 声纹模型）
+- vivo APK：app/build/outputs/apk/debug/app-arm64-v8a-debug.apk（75.4MB，NOT TESTED，等真人测试后部署）

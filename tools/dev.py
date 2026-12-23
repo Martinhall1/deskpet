@@ -224,6 +224,17 @@ def cmd_deploy(args):
     }
     save_state(st)
     print(f"PASS：安装完成 {dur:.1f}s → {serial}")
+    # 安装会杀死进程：立即拉起主界面，避免后续调试广播无人接收
+    try:
+        run([adb, "-s", serial, "shell", "am", "start", "-n", f"{PKG}/.MainActivity"], timeout=30)
+        for _ in range(16):
+            time.sleep(0.5)
+            _, out, _ = run([adb, "-s", serial, "shell", "pidof", PKG], timeout=10)
+            if (out or "").strip():
+                print(f"PASS：应用已启动 pid={(out or '').strip().split()[0]}")
+                break
+    except Exception as e:  # noqa: BLE001
+        print(f"提示：自动启动应用失败 {e}")
     return 0
 
 

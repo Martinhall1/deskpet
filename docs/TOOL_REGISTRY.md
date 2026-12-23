@@ -59,6 +59,8 @@
 | dev.py config | `python tools/dev.py config list\|get\|set\|reset\|export\|import` | 运行时调参（DevConfig 白名单 16 项，Debug 专用） | PASS（vivo 热更新声纹阈值实测） |
 | dev.py perf | `python tools/dev.py perf` | ADB/日志/构建/安装耗时采样（avg/P50/P95） | PASS（样本见 tools/output/perf_last.json） |
 | phase5_tests.py | `python tools/phase5_tests.py speaker\|household\|all --target vivo\|wsa [--allow-destructive]` | P5.0/P5.1 功能验证；vivo 只读，WSA 破坏性需显式授权 | PASS（vivo 只读；WSA 待复跑） |
+| 家庭调试命令 | `household sink on\|off` / `checkdue male\|female\|unknown` / `status <id> [male\|female]` / `cancel <id> [male\|female]` | sink=状态机自动投递（不出声）；unknown=模拟未知声音；status/cancel 可指定身份 | PASS（vivo 只读命令）；sink 破坏性套件 NOT TESTED（WSA 不在线） |
+| 声纹调试面板 | Debug 版 → 设置 → 家庭成员 | 当前说话人/相似度/次高/分差/语音长度/推理耗时/判定/最近10轮（1.5s 刷新） | PASS（Debug 构建可见，正式版隐藏） |
 
 ## Phase 4 新增（xiaoqi-core，独立于 tools/）
 

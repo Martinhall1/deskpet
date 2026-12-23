@@ -147,26 +147,73 @@ class VoiceSession(
     @Volatile private var turnBytes = 0
     private var turnStartWall = 0L
     private var turnSeq = 0
+    /** P5.2.1 修复2：当前语音轮次 id（转录/声纹/工具/记忆都绑定该轮，不跨轮复用）。 */
+    @Volatile private var currentTurnId = 0
     /** 已完成的说话人轮次（最近 6 条，用于转录归属）。 */
     private val turnLog = ArrayDeque<com.deskpet.eyes.core.household.SpeakerTurn>()
-    /** 异步识别未完成时的转录归属：turnId → 消息 uuid。 */
-    private val pendingAttribution = HashMap<Int, String>()
+    /** 异步识别未完成时的转录归属：turnId → (消息 uuid, 挂起时间)。 */
+    private val pendingAttribution = HashMap<Int, Pair<String, Long>>()
     /** 等待播放完成的留言投递（打断/完成时回执）。 */
     private val deliveringIds = LinkedHashSet<String>()
+    /**
+     * 会话层留言投递的播放回执跟踪：
+     * 只有「投递注入之后新开始的回答」真实播放完成，才标记 DELIVERED。
+     */
+    private var responseSeq = 0
+    private var deliveryInjectSeq = -1
+    private var deliveryPlaybackAwaiting = false
+    /** 当前身份 / 本次会话最近确认过的身份（会话结束时用于归属记忆）。 */
+    @Volatile private var identitySpeaker: com.deskpet.eyes.core.household.SpeakerId =
+        com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+    @Volatile private var sessionLastKnownSpeaker: com.deskpet.eyes.core.household.SpeakerId =
+        com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+    private val deliveryPlaybackTimeout = Runnable {
+        if (!deliveryPlaybackAwaiting) return@Runnable
+        deliveryPlaybackAwaiting = false
+        val ids = synchronized(deliveringIds) { ArrayList(deliveringIds) }
+        if (ids.isNotEmpty()) {
+            try {
+                household.onDeliveryPlaybackDone(true, ids)
+            } catch (_: Exception) {
+            }
+            synchronized(deliveringIds) { deliveringIds.removeAll(ids.toSet()) }
+            Log.w(TAG, "DELIVERY_PLAYBACK_TIMEOUT count=${ids.size}")
+        }
+    }
 
     // ---- P5.1 家庭留言投递委托 ----
     private val deliveryDelegate = object : com.deskpet.eyes.core.household.HouseholdManager.DeliveryDelegate {
         override fun deliverInSession(text: String, messageIds: List<String>): Boolean {
             val p = provider
             val ok = isActive && p is QwenOmniProvider && !userSpeaking && p.injectNotice(text)
-            if (ok) deliveringIds.addAll(messageIds)
+            if (ok) {
+                synchronized(deliveringIds) { deliveringIds.addAll(messageIds) }
+                // 记录注入时的回答序号：只有之后新开始的回答播放完成才算这条留言播放完成
+                deliveryInjectSeq = responseSeq
+            }
             return ok
         }
 
         override fun deliverIdle(text: String, messageIds: List<String>): Boolean {
             val pr = EngineHolder.proactive ?: return false
-            val ok = pr.canSpeakNow() && pr.speak(text, recordAsAssistant = true)
-            if (ok) deliveringIds.addAll(messageIds)
+            if (!pr.canSpeakNow()) return false
+            val ids = ArrayList(messageIds)
+            // P5.2.1 修复4：空闲 TTS 也要真实播放完成回执（idleDone / stopSpeech 中断）
+            pr.idleDone = {
+                pr.idleDone = null
+                if (ids.isNotEmpty()) {
+                    try {
+                        household.onDeliveryPlaybackDone(pr.idleInterrupted, ids)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            val ok = pr.speak(text, recordAsAssistant = true)
+            if (ok) {
+                synchronized(deliveringIds) { deliveringIds.addAll(ids) }
+            } else {
+                pr.idleDone = null
+            }
             return ok
         }
     }
@@ -317,18 +364,22 @@ class VoiceSession(
         }
         if (turnBytes < 16000 / 5) return // <200ms 不识别
         val id = ++turnSeq
+        currentTurnId = id
         val speechMs = turnBytes / 32L
         val startedAt = turnStartWall
         val stoppedAt = System.currentTimeMillis()
         speakerEngine.identifyAsync(id, merged, speechMs, startedAt, stoppedAt) { turn ->
             main.post {
                 turnLog.add(turn)
-                while (turnLog.size > 6) turnLog.removeFirst()
-                pendingAttribution.remove(id)?.let { uuid ->
+                while (turnLog.size > 10) turnLog.removeFirst()
+                // 只回填与该轮 turnId 精确匹配的转录，绝不按“最近一条”猜测
+                pendingAttribution.remove(id)?.let { (uuid, _) ->
                     if (turn.speakerId != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
                         store.setMessageSpeaker(uuid, turn.speakerId.id)
                     }
                 }
+                pendingAttribution.entries.removeAll { System.currentTimeMillis() - it.value.second > 60_000L }
+                applyIdentity(turn.speakerId)
                 try {
                     household.onSpeakerTurn(turn)
                 } catch (_: Exception) {
@@ -338,30 +389,124 @@ class VoiceSession(
         }
     }
 
-    /**
-     * 转录归属：取最近一条已完成的轮次结果；
-     * 若该轮识别还在后台进行（turnLog 中没有），挂起 uuid，回调到达后回填 DB；
-     * 识别结果为 UNKNOWN 时保持空归属，不强行二选一。
-     */
-    private fun attributeSpeaker(msgUuid: String): String {
-        val now = System.currentTimeMillis()
-        val turn = turnLog.lastOrNull { now - it.stoppedAtWall in 0..30_000L }
-        return if (turn != null) {
-            turn.speakerId.id.takeIf { it != "unknown" } ?: ""
-        } else if (turnSeq > 0) {
-            pendingAttribution[turnSeq] = msgUuid
-            ""
-        } else ""
+    /** P5.2.1 修复2/9：把本轮身份写入记忆作用域，并在身份变化时刷新上下文（防止串人）。 */
+    private fun applyIdentity(spk: com.deskpet.eyes.core.household.SpeakerId) {
+        val prev = identitySpeaker
+        if (spk != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) sessionLastKnownSpeaker = spk
+        identitySpeaker = spk
+        com.deskpet.eyes.core.household.MemoryScopeContext.owner = spk.id.takeIf {
+            spk != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+        } ?: ""
+        if (prev != spk) refreshIdentityContext()
     }
 
-    /** 留言投递的播放回执（打断=true）。 */
-    private fun finishDeliveries(interrupted: Boolean) {
-        if (deliveringIds.isEmpty()) return
+    /**
+     * 身份切换后重建人格/记忆/家庭提示词并更新云端指令。
+     * 避免切换说话人后仍沿用上一位的家庭称呼、私人记忆与留言上下文。
+     */
+    private fun refreshIdentityContext() {
+        if (!isActive) return
         try {
-            household.onDeliveryPlaybackDone(interrupted)
+            val personaSuffix = try {
+                persona.promptSuffix()
+            } catch (_: Exception) {
+                ""
+            }
+            val offerSuffix = try {
+                EngineHolder.proactive?.offerPromptSuffix() ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            val householdSuffix = try {
+                household.promptSuffix()
+            } catch (_: Exception) {
+                ""
+            }
+            sessionPersonaSuffix = personaSuffix + offerSuffix + householdSuffix
+            sessionCtxSuffix = if (identitySpeaker == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                ""
+            } else {
+                try {
+                    contextBuilder.buildForSession(conversationId, sessionId, 1500)
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+            val p = provider
+            if (p is QwenOmniProvider) {
+                p.updateInstructions(
+                    settings.systemPrompt + com.deskpet.eyes.core.assistant.TimeProvider.promptContext() +
+                        sessionPersonaSuffix + sessionCtxSuffix + sessionToolSuffix,
+                )
+            }
+            Log.i(TAG, "IDENTITY_CONTEXT_REFRESH speaker=${identitySpeaker.id} ctx=${sessionCtxSuffix.length}")
+        } catch (e: Exception) {
+            Log.w(TAG, "IDENTITY_CONTEXT_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * 转录归属（P5.2.1 修复2）：
+     * 只按 turnId 精确匹配当前语音轮次，绝不使用「最近 30 秒最后一个结果」——
+     * 上一轮异步识别迟到时会张冠李戴。识别未完成时挂起 uuid，
+     * 回调到达后按同一 turnId 回填；超过 60 秒未回填自动丢弃。
+     * 识别为 UNKNOWN 时保持空归属（不继承上一人）。
+     */
+    private fun attributeSpeaker(msgUuid: String): String {
+        val tid = if (turnCollecting) turnSeq + 1 else turnSeq
+        if (tid <= 0) return ""
+        val done = turnLog.firstOrNull { it.turnId == tid }
+        if (done != null) {
+            return done.speakerId.id.takeIf { it != "unknown" } ?: ""
+        }
+        pendingAttribution[tid] = msgUuid to System.currentTimeMillis()
+        return ""
+    }
+
+    /** 当前语音轮次的身份（按 turnId 精确匹配；识别未返回或 UNKNOWN 时返回 UNKNOWN）。 */
+    private fun turnSpeaker(): com.deskpet.eyes.core.household.SpeakerId {
+        val done = turnLog.firstOrNull { it.turnId == currentTurnId } ?: return com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+        return done.speakerId
+    }
+
+    /** 留言投递的播放回执（打断=true）。只回执本会话跟踪到的具体 messageId。 */
+    private fun finishDeliveries(interrupted: Boolean) {
+        val ids = synchronized(deliveringIds) { ArrayList(deliveringIds).also { deliveringIds.clear() } }
+        deliveryPlaybackAwaiting = false
+        deliveryInjectSeq = -1
+        main.removeCallbacks(deliveryPlaybackTimeout)
+        if (ids.isEmpty()) return
+        try {
+            household.onDeliveryPlaybackDone(interrupted, ids)
         } catch (_: Exception) {
         }
-        deliveringIds.clear()
+    }
+
+    /**
+     * P5.2.1 修复4：等 AudioTrack 真正播完再回执。
+     * 云端 response.done 只代表生成完成；此前直接标记 DELIVERED 会把
+     * 被打断/未播出的留言误判为已传达。这里轮询播放状态，超时按失败回退。
+     */
+    private fun awaitDeliveryPlayback() {
+        if (synchronized(deliveringIds) { deliveringIds.isEmpty() }) return
+        deliveryPlaybackAwaiting = true
+        main.removeCallbacks(deliveryPlaybackTimeout)
+        main.postDelayed(deliveryPlaybackTimeout, 20_000L)
+        pollDeliveryPlayback()
+    }
+
+    private fun pollDeliveryPlayback() {
+        main.postDelayed({
+            if (!deliveryPlaybackAwaiting) return@postDelayed
+            if (audio.isPlaying) {
+                pollDeliveryPlayback()
+            } else {
+                deliveryPlaybackAwaiting = false
+                main.removeCallbacks(deliveryPlaybackTimeout)
+                Log.i(TAG, "DELIVERY_PLAYBACK_CONFIRMED")
+                finishDeliveries(interrupted = false)
+            }
+        }, 120)
     }
 
     /** 打断统一处理：立即停播清队列（丢弃迟到帧）、取消云端回答、进入聆听态。 */
@@ -1057,6 +1202,8 @@ class VoiceSession(
     fun speakerStatsJson(): String = try {
         org.json.JSONObject()
             .put("engine", org.json.JSONObject(speakerEngine.statsJson()))
+            .put("current_speaker", household.identityFresh().id)
+            .put("current_turn_id", currentTurnId)
             .put("turns", org.json.JSONArray(turnLog.map { it.toJson() }))
             .toString()
     } catch (e: Exception) {
@@ -1346,6 +1493,14 @@ class VoiceSession(
             turnCollecting = false
         }
         pendingAttribution.clear()
+        deliveryPlaybackAwaiting = false
+        deliveryInjectSeq = -1
+        main.removeCallbacks(deliveryPlaybackTimeout)
+        // P5.2.1 修复9：会话结束的记忆整理按本次会话最后确认的身份归属；身份未知则记为未归属
+        val endedSpeaker = sessionLastKnownSpeaker
+        com.deskpet.eyes.core.household.MemoryScopeContext.owner = endedSpeaker.id.takeIf { it != "unknown" } ?: ""
+        identitySpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+        sessionLastKnownSpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         try {
             provider?.close()
         } catch (_: Exception) {
@@ -1401,6 +1556,9 @@ class VoiceSession(
                         sc.syncMemoriesSync()
                     }
                 } catch (_: Exception) {
+                } finally {
+                    // 收尾后恢复“身份未知”，避免后续后台操作误用本次会话身份
+                    com.deskpet.eyes.core.household.MemoryScopeContext.reset()
                 }
             }, "deskpet-memory").apply { isDaemon = true; start() }
         }
@@ -1481,6 +1639,10 @@ class VoiceSession(
     private fun connect() {
         val p = providerFactory?.invoke() ?: return
         provider = p
+        // P5.2.1 修复9：新会话从“身份未知”开始，避免沿用上一会话身份注入私人上下文
+        com.deskpet.eyes.core.household.MemoryScopeContext.reset()
+        identitySpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+        sessionLastKnownSpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         // P4.6.3 本地工具：全部在手机本地执行，不依赖服务器配对/连接状态
         if (p is QwenOmniProvider) {
             val executor = com.deskpet.eyes.core.tools.ToolExecutor(appCtx, engine)
@@ -1662,9 +1824,9 @@ class VoiceSession(
                             if (spk.isNotBlank()) store.setMessageSpeaker(msgUuid, spk)
                         } catch (_: Exception) {
                         }
-                        // P5.1 私密留言确认（接收人应答）
+                        // P5.1 私密留言确认（接收人应答）：用本轮 turnId 对应的身份，避免串到上一人
                         try {
-                            val speakerId = com.deskpet.eyes.core.household.SpeakerId.from(household.currentSpeaker.id)
+                            val speakerId = turnSpeaker()
                             val note = household.noteUtterance(speakerId, text)
                             if (note.isNotBlank() && p is QwenOmniProvider) p.injectNotice(note)
                         } catch (_: Exception) {
@@ -1754,6 +1916,7 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    responseSeq++
                     lastActivity = SystemClock.elapsedRealtime()
                     // 被「停一下」指令打断后，紧随其后的这一次回答直接取消，不再出声
                     if (muteNextResponseOnce) {
@@ -1830,7 +1993,24 @@ class VoiceSession(
                         return@post
                     }
                     turns++
-                    finishDeliveries(interrupted = false)
+                    // P5.2.1 修复4：只有当「投递注入之后新开始的回答」完成时，才等待其真实播放完成回执；
+                    // 投递之前就已开始的回答（responseSeq 未前进）不能算作留言已播出。
+                    if (synchronized(deliveringIds) { deliveringIds.isNotEmpty() } && deliveryInjectSeq >= 0) {
+                        if (responseSeq > deliveryInjectSeq) {
+                            awaitDeliveryPlayback()
+                        } else {
+                            // 投递注入的回答还没开始：给一个上限，避免一直停在 DELIVERING
+                            main.removeCallbacks(deliveryPlaybackTimeout)
+                            deliveryPlaybackAwaiting = false
+                            main.postDelayed({
+                                val ids = synchronized(deliveringIds) { ArrayList(deliveringIds) }
+                                if (ids.isNotEmpty() && deliveryInjectSeq >= 0 && responseSeq <= deliveryInjectSeq) {
+                                    finishDeliveries(interrupted = true)
+                                    Log.w(TAG, "DELIVERY_NO_RESPONSE count=${ids.size}")
+                                }
+                            }, 10_000L)
+                        }
+                    }
                     if (tSpeechStopped > 0) {
                         latTurn.add(lastActivity - tSpeechStopped)
                         Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
@@ -1840,6 +2020,13 @@ class VoiceSession(
                     followUpStart = SystemClock.elapsedRealtime()
                     main.removeCallbacks(followUpCheck)
                     main.postDelayed(followUpCheck, 1000)
+                    // P5.2.1 修复3：回答真实播完、交流窗口已打开 → 重试此前被暂缓的家庭留言
+                    main.postDelayed({
+                        try {
+                            household.onConversationWindow()
+                        } catch (_: Exception) {
+                        }
+                    }, 1200L)
                     val cap = settings.maxTurnsPerSession
                     if (cap > 0 && turns >= cap) {
                         // 达到单次会话轮数上限：等本轮语音播完自动结束，回到本地称呼词监听

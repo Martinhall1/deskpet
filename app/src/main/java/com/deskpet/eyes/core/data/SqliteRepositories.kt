@@ -98,7 +98,7 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
 
     private val cols = "id,user_id,assistant_id,source_device_id,type,content,keywords,importance,confidence,confirmed,created_at,updated_at,last_used_at,expires_at,status,visibility,version,deleted_at,schema_version"
 
-    private fun values(m: Memory) = ContentValues().apply {
+    private fun values(m: Memory, includeOwner: Boolean = true) = ContentValues().apply {
         put("id", m.id); put("user_id", m.userId); put("assistant_id", m.assistantId)
         put("source_device_id", m.sourceDeviceId); put("type", m.type.name); put("content", m.content)
         put("keywords", m.keywords); put("importance", m.importance); put("confidence", m.confidence)
@@ -108,6 +108,20 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
         put("status", m.status.name); put("visibility", m.visibility.name)
         put("version", m.version); if (m.deletedAt == null) putNull("deleted_at") else put("deleted_at", m.deletedAt)
         put("schema_version", m.schemaVersion)
+        // P5.2 记忆归属：更新时有则保留原 owner，仅新增时按当前身份写入
+        if (includeOwner) put(
+            "owner",
+            com.deskpet.eyes.core.household.MemoryScopeContext.writeOwner(
+                m.visibility == MemoryScope.HOUSEHOLD_SHARED,
+            ),
+        )
+    }
+
+    /** 个人记忆 + 家庭共享/未归属；身份未知时只读共享。 */
+    private fun ownerClause(): Pair<String, List<String>> {
+        val list = com.deskpet.eyes.core.household.MemoryScopeContext.allowedOwners()
+        val placeholders = list.joinToString(",") { "?" }
+        return "(owner IN ($placeholders))" to list
     }
 
     override fun insert(m: Memory): Boolean = try {
@@ -126,7 +140,7 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
     override fun update(m: Memory): Boolean = try {
         var ok = false
         repos.inTx { d ->
-            val n = d.update("memories", values(m), "id=?", arrayOf(m.id))
+            val n = d.update("memories", values(m, includeOwner = false), "id=?", arrayOf(m.id))
             ok = n > 0
             if (ok) repos.outbox(d, "memory", m.id, "update", m.version)
         }
@@ -137,21 +151,25 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
     }
 
     override fun get(id: String): Memory? = try {
-        db.rawQuery("SELECT $cols FROM memories WHERE id=?", arrayOf(id)).use { c ->
-            if (c.moveToFirst()) map(c) else null
-        }
+        val (clause, owners) = ownerClause()
+        db.rawQuery("SELECT $cols FROM memories WHERE id=? AND $clause", arrayOf(id) + owners)
+            .use { c -> if (c.moveToFirst()) map(c) else null }
     } catch (e: Exception) {
         null
     }
 
-    override fun listActive(userId: String, limit: Int): List<Memory> {
-        val now = System.currentTimeMillis()
+    private fun ownerArgs(): Array<String> =
+        com.deskpet.eyes.core.household.MemoryScopeContext.allowedOwners().toTypedArray()
+
+    override fun listActive(userId: String, limit: Int): List<Memory> {        val now = System.currentTimeMillis()
         val out = ArrayList<Memory>()
         try {
+            val (clause, owners) = ownerClause()
             db.rawQuery(
                 "SELECT $cols FROM memories WHERE user_id=? AND status='ACTIVE' AND deleted_at IS NULL AND confirmed=1 " +
-                    "AND (expires_at IS NULL OR expires_at > ?) ORDER BY importance DESC, updated_at DESC LIMIT ?",
-                arrayOf(userId, now.toString(), limit.toString()),
+                    "AND (expires_at IS NULL OR expires_at > ?) AND $clause " +
+                    "ORDER BY importance DESC, updated_at DESC LIMIT ?",
+                (arrayOf(userId, now.toString()) + owners + limit.toString()),
             ).use { c -> while (c.moveToNext()) out.add(map(c)) }
         } catch (e: Exception) {
             Log.w(TAG, "MEM_LIST_FAIL ${e.javaClass.simpleName}")
@@ -184,9 +202,10 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
     }
 
     override fun findByContent(content: String, userId: String): Memory? = try {
+        val (clause, owners) = ownerClause()
         db.rawQuery(
-            "SELECT $cols FROM memories WHERE user_id=? AND content=? ORDER BY created_at DESC LIMIT 1",
-            arrayOf(userId, content.trim()),
+            "SELECT $cols FROM memories WHERE user_id=? AND content=? AND $clause ORDER BY created_at DESC LIMIT 1",
+            (arrayOf(userId, content.trim()) + owners),
         ).use { c -> if (c.moveToFirst()) map(c) else null }
     } catch (e: Exception) {
         null
@@ -273,10 +292,12 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
     override fun all(userId: String): List<ProfileFact> {
         val out = ArrayList<ProfileFact>()
         try {
+            val owners = com.deskpet.eyes.core.household.MemoryScopeContext.allowedOwners()
+            val ph = owners.joinToString(",") { "?" }
             db.rawQuery(
                 "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
-                    "FROM user_profiles WHERE user_id=? AND deleted_at IS NULL ORDER BY updated_at DESC",
-                arrayOf(userId),
+                    "FROM user_profiles WHERE user_id=? AND deleted_at IS NULL AND owner IN ($ph) ORDER BY updated_at DESC",
+                (arrayOf(userId) + owners),
             ).use { c -> while (c.moveToNext()) out.add(map(c)) }
         } catch (_: Exception) {
         }
@@ -287,11 +308,12 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
 
     override fun put(key: String, value: String, confidence: Float, sourceMemoryId: String?, userId: String): ProfileFact {
         val now = System.currentTimeMillis()
+        val owner = com.deskpet.eyes.core.household.MemoryScopeContext.writeOwner(false)
         val existing = try {
             db.rawQuery(
                 "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
-                    "FROM user_profiles WHERE user_id=? AND key=? ORDER BY updated_at DESC LIMIT 1",
-                arrayOf(userId, key),
+                    "FROM user_profiles WHERE user_id=? AND key=? AND owner=? ORDER BY updated_at DESC LIMIT 1",
+                arrayOf(userId, key, owner),
             ).use { c -> if (c.moveToFirst()) map(c) else null }
         } catch (_: Exception) {
             null
@@ -314,16 +336,17 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
                 put("id", fact.id); put("user_id", userId); put("key", key); put("value", value)
                 put("confidence", confidence); put("confirmed", 1)
                 if (sourceMemoryId == null) putNull("source_memory_id") else put("source_memory_id", sourceMemoryId)
-                put("updated_at", now); put("version", 1); put("schema_version", 2)
+                put("updated_at", now); put("version", 1); put("schema_version", 2); put("owner", owner)
             })
             fact
         }
     }
 
     override fun remove(key: String, userId: String): Boolean = try {
+        val owner = com.deskpet.eyes.core.household.MemoryScopeContext.writeOwner(false)
         db.execSQL(
-            "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 WHERE user_id=? AND key=? AND deleted_at IS NULL",
-            arrayOf(System.currentTimeMillis(), System.currentTimeMillis(), userId, key),
+            "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 WHERE user_id=? AND key=? AND owner=? AND deleted_at IS NULL",
+            arrayOf(System.currentTimeMillis(), System.currentTimeMillis(), userId, key, owner),
         )
         true
     } catch (_: Exception) {

@@ -29,6 +29,7 @@ class DeskPetDb private constructor(ctx: Context) :
         migrateV2toV3(db)
         migrateV3toV4(db)
         migrateV4toV5(db)
+        migrateV5toV6(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -37,6 +38,23 @@ class DeskPetDb private constructor(ctx: Context) :
         if (oldVersion < 3) migrateV2toV3(db)
         if (oldVersion < 4) migrateV3toV4(db)
         if (oldVersion < 5) migrateV4toV5(db)
+        if (oldVersion < 6) migrateV5toV6(db)
+    }
+
+    /**
+     * v6（P5.2）：家庭身份隔离与周期留言。
+     * - memories/user_profiles 增加 owner（""=家庭共享/未归属，owner_male/owner_female=个人）；
+     * - household_messages 增加 repeat_ms（周期投递间隔）。
+     * 全部幂等加列，不删旧数据；历史记忆 owner="" 保留，按共享/未归属处理。
+     */
+    private fun migrateV5toV6(db: SQLiteDatabase) {
+        addColumn(db, "memories", "owner TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "user_profiles", "owner TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "household_messages", "repeat_ms INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_owner ON memories(owner, status, updated_at)")
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (6, $now, 'v6 p5.2 identity isolation + repeat')")
+        Log.i(TAG, "DB_MIGRATED v6")
     }
 
     /** v5（P5.1）：household_messages 补 deleted_at（多设备同步/撤回预留），幂等加列。 */
@@ -431,7 +449,7 @@ class DeskPetDb private constructor(ctx: Context) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 5
+        const val DB_VERSION = 6
 
         @Volatile private var instance: DeskPetDb? = null
 

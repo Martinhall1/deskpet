@@ -42,6 +42,42 @@ class HouseholdManager private constructor(ctx: Context) {
 
     @Volatile var delegate: DeliveryDelegate? = null
 
+    /**
+     * 仅调试构建使用的“投递接收器”：让 READY→DELIVERING→DELIVERED 走完整生产状态机，
+     * 但不出声（自动产生播放完成回执）。用于 WSA/真机自动化测试，不代表真实音频验收。
+     */
+    @Volatile private var debugSink: DeliveryDelegate? = null
+
+    fun installDebugSink(autoDoneMs: Long = 400L) {
+        debugSink = object : DeliveryDelegate {
+            override fun deliverInSession(text: String, messageIds: List<String>): Boolean {
+                scheduleSinkDone(messageIds, autoDoneMs)
+                return true
+            }
+
+            override fun deliverIdle(text: String, messageIds: List<String>): Boolean {
+                scheduleSinkDone(messageIds, autoDoneMs)
+                return true
+            }
+        }
+        Log.i(TAG, "HMSG_DEBUG_SINK on autoDoneMs=$autoDoneMs")
+    }
+
+    fun removeDebugSink() {
+        debugSink = null
+        Log.i(TAG, "HMSG_DEBUG_SINK off")
+    }
+
+    private fun scheduleSinkDone(ids: List<String>, delayMs: Long) {
+        worker.execute {
+            try {
+                Thread.sleep(delayMs)
+            } catch (_: InterruptedException) {
+            }
+            onDeliveryPlaybackDone(false, ids)
+        }
+    }
+
     /** 当前说话人（最近一轮识别结果）。 */
     @Volatile var currentSpeaker: SpeakerId = SpeakerId.UNKNOWN
         private set
@@ -66,17 +102,35 @@ class HouseholdManager private constructor(ctx: Context) {
 
     // ---------------- 说话人事件入口 ----------------
 
-    /** 每轮识别完成后调用（main 线程）：更新当前说话人并触发到期检查。 */
+    /**
+     * 每轮识别完成后调用（main 线程）：更新当前说话人并触发到期检查。
+     *
+     * P5.2.1 修复1：UNKNOWN 也必须覆盖当前身份。此前只在识别成功时更新，
+     * 未知声音（电视/访客/短语音）会沿用上一位说话人的身份，
+     * 从而继承留言权限和私人记忆。现在 UNKNOWN 立即让身份失效，工具层直接拒绝。
+     */
     fun onSpeakerTurn(turn: SpeakerTurn) {
-        val changed = turn.speakerId != currentSpeaker && turn.speakerId != SpeakerId.UNKNOWN
-        if (turn.speakerId != SpeakerId.UNKNOWN) {
-            currentSpeaker = turn.speakerId
-            currentSpeakerAt = turn.stoppedAtWall
-            if (changed) speakerChangedAt = turn.stoppedAtWall
-        }
+        val changed = turn.speakerId != currentSpeaker
+        currentSpeaker = turn.speakerId
+        currentSpeakerAt = turn.stoppedAtWall
+        if (changed) speakerChangedAt = turn.stoppedAtWall
         if (turn.speakerId != SpeakerId.UNKNOWN) {
             worker.execute { checkDueFor(turn.speakerId) }
+        } else {
+            // 身份失效：放弃尚未确认的私密留言征询，避免被下一段未知语音错误确认
+            pendingPrivate.clear()
         }
+    }
+
+    /**
+     * 当前身份的“新鲜度”校验：超过 [maxAgeMs] 未更新则视为未知。
+     * 防止长时间静默后仍用旧身份执行留言/记忆等敏感操作。
+     */
+    fun identityFresh(maxAgeMs: Long = DEFAULT_IDENTITY_TTL_MS): SpeakerId {
+        val now = System.currentTimeMillis()
+        if (currentSpeaker == SpeakerId.UNKNOWN) return SpeakerId.UNKNOWN
+        if (currentSpeakerAt <= 0 || now - currentSpeakerAt > maxAgeMs) return SpeakerId.UNKNOWN
+        return currentSpeaker
     }
 
     /**
@@ -129,6 +183,7 @@ class HouseholdManager private constructor(ctx: Context) {
         windowEnd: Long = 0L,
         expiresAt: Long = 0L,
         relatedId: String = "",
+        repeatMs: Long = 0L,
     ): JSONObject {
         if (sender == SpeakerId.UNKNOWN) return JSONObject().put("ok", false).put("error", "unknown_sender")
             .put("message", "无法确认留言人身份，请先完成声纹注册")
@@ -155,6 +210,7 @@ class HouseholdManager private constructor(ctx: Context) {
             expiresAt = expiresAt, relatedId = relatedId,
             attempts = 0, lastError = "", deliveredAt = 0, ackedAt = 0,
             deviceId = DeviceIdentity.deviceId(appCtx), version = 1, createdAt = now, updatedAt = now,
+            repeatMs = repeatMs.coerceIn(0L, 30L * 24 * 3600_000L),
         )
         insert(msg)
         receipt(msg.id, "CREATED", "status=$status")
@@ -174,44 +230,76 @@ class HouseholdManager private constructor(ctx: Context) {
         }
     }
 
-    /** 回复留言：自动建立反向留言并关联原留言。 */
+    /** 回复留言：自动建立反向留言并关联原留言。只允许原留言的接收人回复。 */
     fun replyMessage(originalId: String, sender: SpeakerId, content: String): JSONObject {
         val origin = getMessage(originalId) ?: return JSONObject().put("ok", false).put("error", "message_not_found")
+        if (sender == SpeakerId.UNKNOWN) {
+            return JSONObject().put("ok", false).put("error", "unknown_sender")
+                .put("message", "无法确认你的身份，请先完成声纹注册")
+        }
+        if (origin.recipientId != sender) {
+            return JSONObject().put("ok", false).put("error", "not_recipient")
+                .put("message", "这条留言不是发给你的，不能回复")
+        }
+        if (origin.status in listOf("CANCELLED", "EXPIRED")) {
+            return JSONObject().put("ok", false).put("error", "message_inactive").put("status", origin.status)
+        }
         return createMessage(
             sender = sender, recipient = origin.senderId, content = content, relatedId = originalId,
         )
     }
 
-    fun listMessages(scope: String = "all", status: String = "", limit: Int = 10): JSONArray {
+    /**
+     * 留言列表：默认只返回与当前身份相关的条目（发出/收到）。
+     * P5.2.1 修复7：身份未知时返回空列表，避免通过 all 读取他人私人留言。
+     */
+    fun listMessages(scope: String = "all", status: String = "", limit: Int = 10, byUser: SpeakerId = currentSpeaker): JSONArray {
         val arr = JSONArray()
-        val now = System.currentTimeMillis()
+        if (byUser == SpeakerId.UNKNOWN) return arr
         val items = ArrayList(getActiveMessages(limit = 60))
-        if (scope == "sent" && currentSpeaker != SpeakerId.UNKNOWN) {
-            items.removeAll { it.senderId != currentSpeaker }
-        } else if (scope == "received" && currentSpeaker != SpeakerId.UNKNOWN) {
-            items.removeAll { it.recipientId != currentSpeaker }
+        when (scope) {
+            "sent" -> items.removeAll { it.senderId != byUser }
+            "received" -> items.removeAll { it.recipientId != byUser }
+            else -> items.removeAll { it.senderId != byUser && it.recipientId != byUser }
         }
         if (status.isNotBlank()) items.removeAll { it.status != status }
         for (m in items.sortedByDescending { it.updatedAt }.take(limit.coerceIn(1, 30))) arr.put(m.toJson())
         return arr
     }
 
-    fun updateMessage(id: String, content: String?): JSONObject {
+    /** 本机家庭留言管理界面：返回最近留言（设备所有者可见，不受当前说话人限制）。 */
+    fun allMessagesForUi(limit: Int = 30): JSONArray {
+        val arr = JSONArray()
+        for (m in getActiveMessages(limit = limit.coerceIn(1, 60)).sortedByDescending { it.updatedAt }) {
+            arr.put(m.toJson())
+        }
+        return arr
+    }
+
+    /** 修改留言：仅发送人、且尚未投递时可改。 */
+    fun updateMessage(id: String, content: String?, byUser: SpeakerId = currentSpeaker): JSONObject {
         val m = getMessage(id) ?: return JSONObject().put("ok", false).put("error", "message_not_found")
-        if (m.status in listOf("DELIVERED", "ACKNOWLEDGED", "CANCELLED")) {
+        if (byUser == SpeakerId.UNKNOWN) return JSONObject().put("ok", false).put("error", "unknown_sender")
+        if (m.senderId != byUser) {
+            return JSONObject().put("ok", false).put("error", "not_owner").put("message", "只有留言人本人可以修改")
+        }
+        if (m.status in listOf("DELIVERED", "ACKNOWLEDGED", "CANCELLED", "EXPIRED")) {
             return JSONObject().put("ok", false).put("error", "not_editable").put("status", m.status)
         }
         if (!content.isNullOrBlank()) {
             m.content = content.trim().take(300)
         }
         touchMessage(m)
+        receipt(m.id, "UPDATED", "by=${byUser.id}")
         return JSONObject().put("ok", true).put("message", m.toJson())
     }
 
+    /** 撤回留言：仅发送人本人。 */
     fun cancelMessage(id: String, bySender: SpeakerId): JSONObject {
         val m = getMessage(id) ?: return JSONObject().put("ok", false).put("error", "message_not_found")
-        if (m.senderId != bySender && bySender == SpeakerId.UNKNOWN) {
-            return JSONObject().put("ok", false).put("error", "unknown_sender")
+        if (bySender == SpeakerId.UNKNOWN) return JSONObject().put("ok", false).put("error", "unknown_sender")
+        if (m.senderId != bySender) {
+            return JSONObject().put("ok", false).put("error", "not_owner").put("message", "只有留言人本人可以撤回")
         }
         if (m.status in listOf("DELIVERED", "ACKNOWLEDGED")) {
             return JSONObject().put("ok", false).put("error", "already_delivered")
@@ -223,9 +311,12 @@ class HouseholdManager private constructor(ctx: Context) {
         return JSONObject().put("ok", true).put("message", m.toJson())
     }
 
-    /** 查询投递状态（"我让她说的事情说了吗"）。 */
-    fun getStatus(id: String): JSONObject {
+    /** 查询投递状态：仅发送人/接收人本人可查。 */
+    fun getStatus(id: String, byUser: SpeakerId = currentSpeaker): JSONObject {
         val m = getMessage(id) ?: return JSONObject().put("ok", false).put("error", "message_not_found")
+        if (byUser == SpeakerId.UNKNOWN || (m.senderId != byUser && m.recipientId != byUser)) {
+            return JSONObject().put("ok", false).put("error", "not_authorized")
+        }
         val receipts = JSONArray()
         db.rawQuery("SELECT event,detail,created_at FROM household_receipts WHERE message_id=? ORDER BY created_at", arrayOf(id)).use { c ->
             while (c.moveToNext()) {
@@ -235,11 +326,11 @@ class HouseholdManager private constructor(ctx: Context) {
         return JSONObject().put("ok", true).put("message", m.toJson()).put("receipts", receipts)
     }
 
-    /** 接收人确认收到（"知道了/收到"）。 */
+    /** 接收人确认收到（"知道了/收到"）。仅已真实播放完成（DELIVERED）的留言可确认。 */
     fun acknowledge(speaker: SpeakerId): JSONObject {
         if (speaker == SpeakerId.UNKNOWN) return JSONObject().put("ok", false).put("error", "unknown_speaker")
         val m = getActiveMessages(limit = 30).firstOrNull {
-            it.recipientId == speaker && (it.status == "DELIVERED" || it.status == "DELIVERING")
+            it.recipientId == speaker && it.status == "DELIVERED"
         } ?: return JSONObject().put("ok", false).put("error", "nothing_to_ack")
         m.status = "ACKNOWLEDGED"
         m.ackedAt = System.currentTimeMillis()
@@ -279,41 +370,52 @@ class HouseholdManager private constructor(ctx: Context) {
     }
 
     private fun deliverBatch(speaker: SpeakerId, due: List<HouseholdMessage>) {
-        val d = delegate ?: run {
+        // 调试接收器优先：自动化测试不触发真实 TTS/云端注入，但仍走完整状态机
+        val d = debugSink ?: delegate ?: run {
             Log.i(TAG, "HMSG_NO_DELEGATE due=${due.size}")
             return
         }
-        // 投递文本：多条合并一次说
-        val sb = StringBuilder()
-        val ids = ArrayList<String>()
-        for (m in due.take(3)) {
-            val sender = store.members().firstOrNull { it.speakerId == m.senderId }
-            val senderName = sender?.nickname?.ifBlank { sender?.name }?.ifBlank { "家人" } ?: "家人"
-            sb.append("${senderName}让我转告你：${m.content}。")
-            ids.add(m.id)
+        if (speaker == SpeakerId.UNKNOWN) return
+        // P5.2.1 修复3/9：投递前逐条复核身份、状态、时间窗与过期，防止排队期间条件已变化
+        val now = System.currentTimeMillis()
+        val valid = due.filter { m ->
+            m.recipientId == speaker && m.status == "READY" &&
+                timeWindowOk(m, now) && !(m.expiresAt in 1..now)
         }
-        val text = sb.toString()
-        if (mContainsPrivate(due.take(3))) {
-            // 私密留言：先征询，不直接转述
-            val first = due.first { it.privacy == "PRIVATE" }
+        if (valid.isEmpty()) return
+        val batch = valid.take(3)
+
+        // 私密留言：先征询，不直接转述
+        if (mContainsPrivate(batch)) {
+            val first = batch.first { it.privacy == "PRIVATE" }
             pendingPrivate[speaker.id] = first.id
-            val sender = store.members().firstOrNull { it.speakerId == first.senderId }
-            val senderName = sender?.nickname?.ifBlank { sender?.name }?.ifBlank { "家人" } ?: "家人"
+            val senderName = memberName(first.senderId)
             val ask = "$senderName 有一条私密留言给你，要现在听吗？"
             val ok = if (canInjectNow()) d.deliverInSession(ask, listOf()) else d.deliverIdle(ask, listOf())
             Log.i(TAG, "HMSG_PRIVATE_ASK id=${first.id} ok=$ok")
             return
         }
+
+        // 投递文本：多条合并一次说
+        val sb = StringBuilder()
+        val ids = ArrayList<String>()
+        for (m in batch) {
+            sb.append("${memberName(m.senderId)}让我转告你：${m.content}。")
+            ids.add(m.id)
+        }
+        val text = sb.toString()
+
         for (id in ids) {
             val m = getMessage(id) ?: continue
             m.status = "DELIVERING"
             touchMessage(m)
         }
-        deliveringIds.addAll(ids)
+        synchronized(deliveringIds) { deliveringIds.addAll(ids) }
+        receipt(ids.first(), "DELIVERING_STARTED", "mode=${if (canInjectNow()) "session" else "idle"}")
         val inject = canInjectNow()
         val started = if (inject) d.deliverInSession(text, ids) else d.deliverIdle(text, ids)
         if (!started) {
-            // 投递未开始：回退 READY 等待下次机会，attempts 计数防无限重试
+            // 投递未开始：回退 READY，等下一个交流窗口由 onConversationWindow 重试
             for (id in ids) {
                 val m = getMessage(id) ?: continue
                 m.status = "READY"
@@ -321,12 +423,40 @@ class HouseholdManager private constructor(ctx: Context) {
                 m.lastError = "delivery_not_started"
                 touchMessage(m)
             }
-            deliveringIds.removeAll(ids.toSet())
-            Log.w(TAG, "HMSG_DELIVERY_DEFERRED ids=$ids inject=$inject")
+            synchronized(deliveringIds) { deliveringIds.removeAll(ids.toSet()) }
+            Log.w(TAG, "HMSG_DELIVERY_DEFERRED ids=$ids inject=$inject attempts_limit=$DELIVERY_MAX_ATTEMPTS")
         } else {
-            Log.i(TAG, "HMSG_DELIVERY_STARTED ids=$ids mode=${if (inject) "session" else "idle"} text=${text.take(40)}")
+            // 修复7：日志不输出留言正文，只记录条数与长度
+            Log.i(TAG, "HMSG_DELIVERY_STARTED count=${ids.size} chars=${text.length} mode=${if (inject) "session" else "idle"}")
         }
     }
+
+    private fun memberName(id: SpeakerId): String {
+        val m = store.members().firstOrNull { it.speakerId == id }
+        return m?.nickname?.ifBlank { m.name }?.ifBlank { "家人" } ?: "家人"
+    }
+
+    /**
+     * 交流窗口打开（一句话回答真实播放完成/进入连续交流）时调用：
+     * 重试此前因时机不合适而暂缓的留言。投递前重新校验当前身份与时间条件。
+     */
+    fun onConversationWindow() {
+        worker.execute {
+            val spk = identityFresh()
+            if (spk == SpeakerId.UNKNOWN) return@execute
+            try {
+                checkDueFor(spk)
+            } catch (e: Exception) {
+                Log.w(TAG, "HMSG_WINDOW_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** 是否有等待中的可投递留言（供空闲播报/会话窗口判断，不含 DELIVERING）。 */
+    fun hasReadyFor(speaker: SpeakerId): Boolean =
+        speaker != SpeakerId.UNKNOWN && getActiveMessages(limit = 60).any {
+            it.recipientId == speaker && it.status == "READY" && it.attempts < DELIVERY_MAX_ATTEMPTS
+        }
 
     private fun mContainsPrivate(ms: List<HouseholdMessage>) = ms.any { it.privacy == "PRIVATE" }
 
@@ -342,30 +472,58 @@ class HouseholdManager private constructor(ctx: Context) {
             v.state == com.deskpet.eyes.voice.VoiceSession.State.LISTENING)
     }
 
-    /** 播放完成回执（由 delegate 在回答完成/播报结束时调用；打断则传 interrupted=true）。
-     *  [explicitIds] 非空时只处理这些留言（测试/定向回执），绝不无差别批量标记成功。 */
+    /** 播放完成回执（由 delegate 在「音频真实播放完成」时调用；打断/失败传 interrupted=true）。
+     *  [explicitIds] 非空时只处理这些留言；为空时不处理任何条目，绝不无差别批量标记成功。 */
     fun onDeliveryPlaybackDone(interrupted: Boolean, explicitIds: List<String>? = null) {
-        val ids = if (explicitIds != null) {
-            synchronized(deliveringIds) { deliveringIds.removeAll(explicitIds.toSet()) }
-            ArrayList(explicitIds)
-        } else {
-            synchronized(deliveringIds) { ArrayList<String>(deliveringIds).also { deliveringIds.clear() } }
+        if (explicitIds.isNullOrEmpty()) {
+            Log.w(TAG, "HMSG_DELIVERY_DONE_IGNORED reason=no_explicit_ids")
+            return
         }
-        if (ids.isEmpty()) return
-        for (id in ids) {
+        synchronized(deliveringIds) { deliveringIds.removeAll(explicitIds.toSet()) }
+        var delivered = 0
+        var failed = 0
+        for (id in explicitIds) {
             val m = getMessage(id) ?: continue
+            if (m.status != "DELIVERING") continue
             if (interrupted) {
                 m.status = "READY"
                 m.attempts += 1
                 m.lastError = "interrupted"
+                failed++
+                receipt(m.id, "FAILED", "interrupted")
             } else {
                 m.status = "DELIVERED"
                 m.deliveredAt = System.currentTimeMillis()
-                receipt(m.id, "DELIVERED", "")
+                delivered++
+                receipt(m.id, "DELIVERED", "playback_completed")
+                scheduleNextRepeat(m)
             }
             touchMessage(m)
         }
-        Log.i(TAG, "HMSG_DELIVERY_DONE interrupted=$interrupted count=${ids.size}")
+        Log.i(TAG, "HMSG_DELIVERY_DONE interrupted=$interrupted delivered=$delivered failed=$failed")
+    }
+
+    /** 周期留言：真实播放完成后生成下一次待投递条目（只保留一条，避免堆积）。 */
+    private fun scheduleNextRepeat(m: HouseholdMessage) {
+        if (m.repeatMs <= 0) return
+        val now = System.currentTimeMillis()
+        val base = if (m.deliverAfter > 0) maxOf(m.deliverAfter, m.deliveredAt) else m.deliveredAt
+        var next = base + m.repeatMs
+        while (next <= now) next += m.repeatMs
+        val clone = HouseholdMessage(
+            id = Ids.newId(), senderId = m.senderId, recipientId = m.recipientId, content = m.content,
+            privacy = m.privacy, priority = m.priority,
+            status = if (next > now) "WAITING_TIME" else "READY",
+            deliverAfter = next,
+            windowStart = if (m.windowStart > 0) m.windowStart + m.repeatMs else 0L,
+            windowEnd = if (m.windowEnd > 0) m.windowEnd + m.repeatMs else 0L,
+            expiresAt = if (m.expiresAt > 0) m.expiresAt + m.repeatMs else 0L,
+            relatedId = m.id, attempts = 0, lastError = "", deliveredAt = 0, ackedAt = 0,
+            deviceId = m.deviceId, version = 1, createdAt = now, updatedAt = now, repeatMs = m.repeatMs,
+        )
+        insert(clone)
+        receipt(clone.id, "CREATED", "repeat_of=${m.id} next_at=$next")
+        Log.i(TAG, "HMSG_REPEAT_NEXT id=${clone.id} next_at=$next")
     }
 
     /** 测试/调试入口：按生产状态机开始投递（READY→DELIVERING），不做直接改库的旁路。 */
@@ -403,18 +561,24 @@ class HouseholdManager private constructor(ctx: Context) {
         }
     }
 
-    /** 有待投递留言时的系统提示词后缀（会话建立时注入，让模型知道家庭名单与留言状态）。 */
+    /** 有待投递留言时的系统提示词后缀（会话建立时注入，让模型知道家庭名单与留言状态）。
+     *  注意：只注入数量，不注入留言正文，避免把他人私人留言带进当前说话人的上下文。 */
     fun promptSuffix(): String {
-        val roster = store.rosterText(currentSpeaker)
-        val pending = getActiveMessages(limit = 5).filter { it.status == "READY" }
+        val roster = store.rosterText(identityFresh())
+        val unknown = identityFresh() == SpeakerId.UNKNOWN
+        val pending = if (unknown) emptyList() else getActiveMessages(limit = 10).filter {
+            it.status == "READY" && (it.senderId == currentSpeaker || it.recipientId == currentSpeaker)
+        }
         val sb = StringBuilder("\n\n【家庭成员】\n$roster\n")
+        if (unknown) {
+            sb.append("当前说话人身份未确认：不要调用家庭留言、私人记忆等需要身份的工具，也不要假设是谁在说话。\n")
+            return sb.toString()
+        }
         sb.append("当前说话人：${currentSpeaker.id}（由本地声纹识别，发言时保持一致）。\n")
         sb.append("涉及传话、留言、转告用 leave_message/reply_message/list_messages/cancel_message 等家庭留言工具；")
         sb.append("发送人用当前说话人，不要凭内容猜测；接收人按花名册解析姓名/昵称/称呼/代词（“他/她/对方”指另一位成员）。\n")
         if (pending.isNotEmpty()) {
-            sb.append("已有 ${pending.size} 条待转达留言（系统会在合适时机自动转告，不要重复追问）：")
-            for (m in pending.take(3)) sb.append("\n- 给${m.recipientId.id}：${m.content.take(24)}")
-            sb.append('\n')
+            sb.append("已有 ${pending.size} 条待转达留言（系统会在合适时机自动转告，不要重复追问，也不要猜测内容）。\n")
         }
         return sb.toString()
     }
@@ -441,6 +605,7 @@ class HouseholdManager private constructor(ctx: Context) {
             put("version", m.version)
             put("created_at", m.createdAt)
             put("updated_at", m.updatedAt)
+            put("repeat_ms", m.repeatMs)
         })
     }
 
@@ -474,9 +639,7 @@ class HouseholdManager private constructor(ctx: Context) {
 
     fun getMessage(id: String): HouseholdMessage? = try {
         db.rawQuery(
-            "SELECT id,sender_id,recipient_id,content,privacy,priority,status,deliver_after,window_start,window_end," +
-                "expires_at,related_id,attempts,last_error,delivered_at,acked_at,device_id,version,created_at,updated_at " +
-                "FROM household_messages WHERE id=? AND deleted_at IS NULL",
+            "SELECT $MSG_COLS FROM household_messages WHERE id=? AND deleted_at IS NULL",
             arrayOf(id),
         ).use { c -> if (c.moveToFirst()) rowTo(c) else null }
     } catch (e: Exception) {
@@ -487,9 +650,7 @@ class HouseholdManager private constructor(ctx: Context) {
     private fun getActiveMessages(limit: Int): List<HouseholdMessage> = try {
         val out = ArrayList<HouseholdMessage>()
         db.rawQuery(
-            "SELECT id,sender_id,recipient_id,content,privacy,priority,status,deliver_after,window_start,window_end," +
-                "expires_at,related_id,attempts,last_error,delivered_at,acked_at,device_id,version,created_at,updated_at " +
-                "FROM household_messages WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?",
+            "SELECT $MSG_COLS FROM household_messages WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?",
             arrayOf(limit.toString()),
         ).use { c ->
             while (c.moveToNext()) rowTo(c)?.let { out.add(it) }
@@ -522,6 +683,7 @@ class HouseholdManager private constructor(ctx: Context) {
             version = c.getInt(17),
             createdAt = c.getLong(18),
             updatedAt = c.getLong(19),
+            repeatMs = if (c.columnCount > 20) c.getLong(20) else 0L,
         )
     } catch (e: Exception) {
         null
@@ -544,6 +706,13 @@ class HouseholdManager private constructor(ctx: Context) {
 
     companion object {
         private const val TAG = "DeskPetVoice"
+        /** 身份有效期：超过 10 分钟未更新则视为 UNKNOWN（防止旧身份长期有效）。 */
+        const val DEFAULT_IDENTITY_TTL_MS = 10 * 60_000L
+        /** 单条留言最多尝试投递次数（超过后等接收人下次主动说话再试，不无限重试）。 */
+        const val DELIVERY_MAX_ATTEMPTS = 8
+        private const val MSG_COLS =
+            "id,sender_id,recipient_id,content,privacy,priority,status,deliver_after,window_start,window_end," +
+                "expires_at,related_id,attempts,last_error,delivered_at,acked_at,device_id,version,created_at,updated_at,repeat_ms"
 
         @Volatile private var instance: HouseholdManager? = null
         fun get(ctx: Context): HouseholdManager =

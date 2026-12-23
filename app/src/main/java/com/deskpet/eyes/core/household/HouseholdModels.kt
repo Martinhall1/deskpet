@@ -110,6 +110,8 @@ data class HouseholdMessage(
     val version: Int,
     val createdAt: Long,
     var updatedAt: Long,
+    /** 周期投递间隔（毫秒，0=一次性）。投递完成后自动生成下一条。 */
+    val repeatMs: Long = 0L,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -130,6 +132,7 @@ data class HouseholdMessage(
         .put("acked_at", ackedAt)
         .put("created_at", createdAt)
         .put("updated_at", updatedAt)
+        .put("repeat_ms", repeatMs)
 
     companion object {
         val STATUSES = listOf(
@@ -147,3 +150,25 @@ data class HouseholdReceipt(
     val detail: String,
     val createdAt: Long,
 )
+
+/**
+ * P5.2 记忆归属作用域。
+ *
+ * owner 取值："" = 家庭共享/历史未归属；owner_male / owner_female = 个人记忆与画像。
+ * 读取：个人条目 + 共享条目；写入：当前身份（未确认身份时只能写共享）。
+ * 该对象只保存当前身份字符串，不保存任何记忆内容。
+ */
+object MemoryScopeContext {
+    @Volatile var owner: String = ""
+
+    /** 当前身份是否已确认（未知身份不注入私人信息）。 */
+    val identityKnown: Boolean get() = owner.isNotBlank()
+
+    fun reset() {
+        owner = ""
+    }
+
+    fun allowedOwners(): List<String> = if (owner.isBlank()) listOf("") else listOf("", owner)
+
+    fun writeOwner(shared: Boolean): String = if (shared || owner.isBlank()) "" else owner
+}

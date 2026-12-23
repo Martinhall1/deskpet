@@ -204,10 +204,10 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
 
     private val household get() = com.deskpet.eyes.core.household.HouseholdManager.get(appCtx)
 
-    /** 当前说话人（声纹识别结果）；UNKNOWN 时留言工具会明确报错，不猜测身份。 */
+    /** 当前说话人（声纹识别结果，带时效校验）；UNKNOWN 时留言工具会明确报错，不猜测身份。 */
     private fun currentSpeaker(): com.deskpet.eyes.core.household.SpeakerId {
         val v = com.deskpet.eyes.EngineHolder.voice
-        val spk = v?.householdManager()?.currentSpeaker
+        val spk = v?.householdManager()?.identityFresh()
             ?: com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         return spk
     }
@@ -279,6 +279,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
             privacy = a.optString("privacy", "NORMAL"),
             priority = if (a.optString("priority").equals("HIGH", true)) 1 else 0,
             deliverAfter = after, windowStart = ws, windowEnd = we, expiresAt = exp,
+            repeatMs = a.optInt("repeat_minutes", 0).coerceIn(0, 60 * 24 * 30) * 60_000L,
         )
     }
 
@@ -288,17 +289,22 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         return household.replyMessage(id, currentSpeaker(), a.optString("content"))
     }
 
-    private fun listMessages(a: JSONObject): JSONObject =
-        JSONObject().put("ok", true)
+    private fun listMessages(a: JSONObject): JSONObject {
+        val spk = currentSpeaker()
+        if (spk == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+            return error("unknown_speaker").put("message", "无法确认你的身份，暂时不能查询家庭留言")
+        }
+        return JSONObject().put("ok", true)
             .put("messages", household.listMessages(
                 a.optString("scope", "all"), a.optString("status"),
-                a.optInt("limit", 10),
+                a.optInt("limit", 10), spk,
             ))
+    }
 
     private fun updateMessage(a: JSONObject): JSONObject {
         val id = resolveMessageId(a.optString("message_id"), "sent")
         if (id.isEmpty()) return error("message_not_found")
-        return household.updateMessage(id, a.optString("content"))
+        return household.updateMessage(id, a.optString("content"), currentSpeaker())
     }
 
     private fun cancelMessage(a: JSONObject): JSONObject {
@@ -310,7 +316,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
     private fun getMessageStatus(a: JSONObject): JSONObject {
         val id = resolveMessageId(a.optString("message_id"), a.optString("scope", "sent"))
         if (id.isEmpty()) return error("message_not_found")
-        return household.getStatus(id)
+        return household.getStatus(id, currentSpeaker())
     }
 
     private fun acknowledgeMessage(): JSONObject = household.acknowledge(currentSpeaker())
@@ -360,7 +366,9 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
     private fun saveMemory(a: JSONObject): JSONObject {
         val content = a.optString("content").trim()
         if (content.length !in 1..200) return error("invalid_content")
-        val r = memory.saveExplicit(content, a.optString("type", "EXPLICIT_MEMORY"))
+        val r = memory.saveExplicit(
+            content, a.optString("type", "EXPLICIT_MEMORY"), shared = a.optBoolean("shared", false),
+        )
         return if (r.optBoolean("ok")) r else error(r.optString("error", "save_failed"))
     }
 

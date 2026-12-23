@@ -1391,8 +1391,13 @@ class DebugReceiver : BroadcastReceiver() {
                 }
                 cmd.startsWith("household list") -> {
                     val status = tail.trim()
-                    org.json.JSONObject().put("ok", true)
-                        .put("messages", hm.listMessages("all", status, 20)).toString()
+                    val arr = hm.allMessagesForUi(50)
+                    val filtered = org.json.JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val m = arr.getJSONObject(i)
+                        if (status.isBlank() || m.optString("status") == status) filtered.put(m)
+                    }
+                    org.json.JSONObject().put("ok", true).put("messages", filtered).toString()
                 }
                 cmd.startsWith("household set") -> {
                     // household set <id> <status>（测试用：直接改状态行）
@@ -1405,9 +1410,22 @@ class DebugReceiver : BroadcastReceiver() {
                     """{"ok":true,"id":$id,"status":"$st"}"""
                 }
                 cmd.startsWith("household checkdue") -> {
-                    val sid = speakerFrom(tail.trim())
-                    if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
-                        """{"ok":false,"error":"bad_member","hint":"household checkdue male|female"}"""
+                    val raw = tail.trim()
+                    val sid = speakerFrom(raw)
+                    if (raw.equals("unknown", true)) {
+                        // 模拟“未知声音”轮次：验证 UNKNOWN 不继承上一人身份
+                        hm.onSpeakerTurn(
+                            com.deskpet.eyes.core.household.SpeakerTurn(
+                                turnId = 0, speakerId = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN,
+                                similarity = 0f, runnerUpSimilarity = 0f, margin = 0f,
+                                speechMs = 1500, inferMs = 0,
+                                startedAtWall = System.currentTimeMillis() - 1500,
+                                stoppedAtWall = System.currentTimeMillis(), decision = "UNKNOWN_LOW",
+                            )
+                        )
+                        """{"ok":true,"triggered":false,"speaker":"unknown","state":${hm.statsJson()}}"""
+                    } else if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                        """{"ok":false,"error":"bad_member","hint":"household checkdue male|female|unknown"}"""
                     } else {
                         hm.onSpeakerTurn(
                             com.deskpet.eyes.core.household.SpeakerTurn(
@@ -1433,13 +1451,39 @@ class DebugReceiver : BroadcastReceiver() {
                     val id = tail.trim()
                     hm.debugBeginDelivery(id).toString()
                 }
+                cmd.startsWith("household sink") -> {
+                    val on = tail.trim().equals("on", true)
+                    if (on) hm.installDebugSink() else hm.removeDebugSink()
+                    """{"ok":true,"sink":$on,"state":${hm.statsJson()}}"""
+                }
                 cmd.startsWith("household ack") -> {
                     hm.acknowledge(speakerFrom(tail.trim())).toString()
                 }
                 cmd.startsWith("household cancel") -> {
-                    hm.cancelMessage(tail.trim(), com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE).toString()
+                    // household cancel <id> [male|female]：按指定身份撤回（默认 male）
+                    val parts = tail.trim().split(Regex("\\s+"))
+                    val id = parts.firstOrNull().orEmpty()
+                    val actor = speakerFrom(parts.getOrNull(1) ?: "male").let {
+                        if (it == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                            com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE
+                        } else it
+                    }
+                    hm.cancelMessage(id, actor).toString()
                 }
-                cmd.startsWith("household status") -> hm.getStatus(tail.trim()).toString()
+                cmd.startsWith("household status") -> {
+                    // household status <id> [male|female]：默认取当前身份，未知时按 male（仅调试）
+                    val parts = tail.trim().split(Regex("\\s+"))
+                    val id = parts.firstOrNull().orEmpty()
+                    val explicit = speakerFrom(parts.getOrNull(1) ?: "")
+                    val actor = if (explicit != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) explicit else {
+                        hm.identityFresh().let {
+                            if (it == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                                com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE
+                            } else it
+                        }
+                    }
+                    hm.getStatus(id, actor).toString()
+                }
                 else -> """{"ok":false,"error":"unknown_household_cmd"}"""
             }
         } catch (e: Exception) {

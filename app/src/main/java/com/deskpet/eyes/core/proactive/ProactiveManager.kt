@@ -444,6 +444,7 @@ class ProactiveManager(
             return false
         }
         ttsSpeaking = true
+        idleInterrupted = false
         engine.setEmotion(Emotion.HAPPY, 0.45f, 3500L)
         if (recordAsAssistant) {
             try {
@@ -484,6 +485,7 @@ class ProactiveManager(
         }
         if (ttsSpeaking) {
             ttsSpeaking = false
+            idleInterrupted = true
             try {
                 EngineHolder.voice?.onProactiveSpeechEnd()
             } catch (_: Exception) {
@@ -533,6 +535,7 @@ class ProactiveManager(
     private fun finishSpeech() {
         main.post {
             ttsSpeaking = false
+            idleInterrupted = false
             try {
                 EngineHolder.voice?.onProactiveSpeechEnd()
             } catch (_: Exception) {
@@ -546,8 +549,12 @@ class ProactiveManager(
         }
     }
 
-    /** P5.1 空闲播报结束回调（TTS onDone/onError 触发；主动 stopSpeech 不触发）。 */
+    /** P5.1 空闲播报结束回调（TTS onDone/onError 触发；主动 stopSpeech 也会触发并按中断处理）。 */
     @Volatile var idleDone: (() -> Unit)? = null
+
+    /** 最近一次空闲播报是否被主动中断（true=打断/取消，不得标记为已传达）。 */
+    @Volatile var idleInterrupted: Boolean = false
+        private set
 
     // ---------------- 用户回应处理（条件提醒 / 提议确认） ----------------
 

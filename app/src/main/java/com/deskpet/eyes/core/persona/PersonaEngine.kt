@@ -117,6 +117,36 @@ class PersonaEngine private constructor(private val ctx: Context) {
 
     fun enabled(): Boolean = prefs.getBoolean("enabled", true)
 
+    // ---------------- P5.2 分身份熟悉度 ----------------
+
+    /** 当前说话人键（owner_male/owner_female）；身份未知时返回空串（只更新全局熟悉度）。 */
+    private fun speakerKey(): String = com.deskpet.eyes.core.household.MemoryScopeContext.owner
+
+    private fun famMap(): JSONObject = try {
+        JSONObject(prefs.getString("fam_by_speaker", "{}") ?: "{}")
+    } catch (_: Exception) {
+        JSONObject()
+    }
+
+    /** 当前对话对象的熟悉度（身份未知时退回全局熟悉度）。 */
+    fun familiarityForCurrent(): Float {
+        val key = speakerKey()
+        if (key.isBlank()) return state.familiarity
+        return famMap().optDouble(key, 0.0).toFloat().coerceIn(0f, 1f)
+    }
+
+    private fun growSpeakerFamiliarity(delta: Float) {
+        val key = speakerKey()
+        if (key.isBlank() || delta <= 0f) return
+        try {
+            val map = famMap()
+            val cur = map.optDouble(key, 0.0).toFloat().coerceIn(0f, 1f)
+            map.put(key, (cur + delta).coerceAtMost(1f).toDouble())
+            prefs.edit().putString("fam_by_speaker", map.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
     fun setEnabled(on: Boolean) {
         prefs.edit().putBoolean("enabled", on).apply()
         Log.i(TAG, "PERSONA_ENABLED $on")
@@ -171,9 +201,10 @@ class PersonaEngine private constructor(private val ctx: Context) {
                 state.interactions += 1
                 state.arousal = bump(state.arousal, 0.06f)
                 state.curiosity = bump(state.curiosity, 0.04f)
-                // 熟悉度缓慢成长：前 50 轮增长快，之后趋缓
-                val grow = 0.004f * (1f - state.familiarity * 0.6f)
+                // 熟悉度缓慢成长：前 50 轮增长快，之后趋缓（个人熟悉度按身份独立累积）
+                val grow = 0.004f * (1f - familiarityForCurrent() * 0.6f)
                 state.familiarity = (state.familiarity + grow).coerceAtMost(1f)
+                growSpeakerFamiliarity(grow)
                 learnFromText(text)
             }
             PersonaEvent.QUESTION -> {
@@ -222,6 +253,7 @@ class PersonaEngine private constructor(private val ctx: Context) {
             PersonaEvent.SESSION_END -> {
                 state.interactions += turns.coerceAtLeast(0).toLong()
                 state.familiarity = (state.familiarity + 0.01f + turns * 0.002f).coerceAtMost(1f)
+                growSpeakerFamiliarity(0.01f + turns * 0.002f)
                 state.arousal = bump(state.arousal, -0.02f)
             }
             PersonaEvent.ALARM_RING -> {
@@ -364,7 +396,7 @@ class PersonaEngine private constructor(private val ctx: Context) {
                 s.humor < 0.2f -> append("这次别开玩笑。")
             }
             if (s.followUp < 0.2f) append("少反问少追问。") else if (s.followUp > 0.6f) append("可以自然地关心一句。")
-            if (s.familiarity > 0.6f) append("你们已经很熟了，说话可以更随意亲近。")
+            if (familiarityForCurrent() > 0.6f) append("你们已经很熟了，说话可以更随意亲近。")
         }
         return "\n\n【当前人格状态】\n$mood$style\n（这些只影响语气和长度，不改变你的身份和规则）"
     }

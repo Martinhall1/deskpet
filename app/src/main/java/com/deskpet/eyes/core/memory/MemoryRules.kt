@@ -405,6 +405,11 @@ class MemoryManager(private val ctx: Context) {
     fun processUserMessage(text: String, sourceRef: String = ""): JSONObject {
         val result = JSONObject()
         if (!isMemoryAllowed()) return result.put("skipped", "memory_disabled")
+        // P5.2.1 修复9：身份未确认时不写入个人记忆（避免把未知来客的话记到某位家人名下）
+        if (!com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown) {
+            Log.i(TAG, "MEMORY_SKIP reason=unknown_identity")
+            return result.put("skipped", "unknown_identity")
+        }
         val ex = extractor.extract(text)
         val actions = JSONArray()
         if (ex.rejectedSensitive) {
@@ -435,9 +440,13 @@ class MemoryManager(private val ctx: Context) {
         return result
     }
 
-    /** 模型 save_memory 工具入口：直接保存明确要求记住的事实。 */
-    fun saveExplicit(contentRaw: String, typeRaw: String = "EXPLICIT_MEMORY"): JSONObject {
+    /** 模型 save_memory 工具入口：直接保存明确要求记住的事实。[shared]=家庭共享记忆（所有人可见）。 */
+    fun saveExplicit(contentRaw: String, typeRaw: String = "EXPLICIT_MEMORY", shared: Boolean = false): JSONObject {
         if (!isMemoryAllowed()) return JSONObject().put("ok", false).put("error", "memory_disabled")
+        if (!shared && !com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown) {
+            return JSONObject().put("ok", false).put("error", "unknown_speaker")
+                .put("message", "无法确认你的身份，请先完成声纹注册，或者说这是家庭共享记忆")
+        }
         val content = contentRaw.trim().take(200)
         if (content.isEmpty()) return JSONObject().put("ok", false).put("error", "invalid_content")
         if (Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE).containsMatchIn(content)) {
@@ -452,7 +461,7 @@ class MemoryManager(private val ctx: Context) {
             keywords = MemoryRules.keywordsOf(content),
             importance = 0.85f,
         )
-        val r = saveFact(fact, "", allowRevive = true)
+        val r = saveFact(fact, "", allowRevive = true, shared = shared)
         val op = r.optString("op")
         val msg = when (op) {
             "duplicate" -> "这条记忆已经存在"
@@ -749,7 +758,7 @@ class MemoryManager(private val ctx: Context) {
         emptyList()
     }
 
-    private fun saveFact(f: ExtractedFact, sourceRef: String, allowRevive: Boolean = false): JSONObject {
+    private fun saveFact(f: ExtractedFact, sourceRef: String, allowRevive: Boolean = false, shared: Boolean = false): JSONObject {
         // 偏好纠正：同一领域的新偏好替换旧偏好（软删除 + 墓碑，避免历史/摘要把旧偏好带回来）
         if (f.type == MemoryType.PREFERENCE) {
             val domain = MemoryRules.domainOf(f.content)
@@ -860,7 +869,7 @@ class MemoryManager(private val ctx: Context) {
             createdAt = now,
             updatedAt = now,
             expiresAt = if (f.ttlMs > 0) now + f.ttlMs else null,
-            visibility = MemoryScope.LOCAL_ONLY,
+            visibility = if (shared) MemoryScope.HOUSEHOLD_SHARED else MemoryScope.LOCAL_ONLY,
         )
         val ok = repos.memories.insert(m)
         if (!ok) return JSONObject().put("op", "insert_failed").put("content", f.content)

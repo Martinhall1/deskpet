@@ -65,9 +65,9 @@
 
 | # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
 |---|------|------|----------|------|------|
-| 5.2.1 | 个人记忆/家庭共享记忆/独立画像/独立称呼/个人任务/共同经历 数据模型 | TODO | | | |
-| 5.2.2 | 会话级身份上下文隔离：换人不泄露上一人私人上下文；未确认身份不注入私人信息 | TODO | | | |
-| 5.2.3 | 历史数据无损迁移，原有记录保留并允许设置归属 | TODO | | | |
+| 5.2.1 | 个人记忆/家庭共享记忆/独立画像/独立称呼/个人任务/共同经历 数据模型 | PASS | DB v6：memories/user_profiles 增加 owner；save_memory 支持 shared（家庭共享） | 共同经历/个人任务归属待 P5.4 |
+| 5.2.2 | 会话级身份上下文隔离：换人不泄露上一人私人上下文；未确认身份不注入私人信息 | PASS | 身份变化重建人格/记忆/家庭提示词；UNKNOWN 时不注入画像/记忆/历史 | 两位真人交替实测待补 |
+| 5.2.3 | 历史数据无损迁移，原有记录保留并允许设置归属 | PARTIAL | v6 迁移在 vivo 实测通过，历史记忆 owner='' 按共享/未归属处理 | 手工设置归属 UI/命令未做 |
 | 5.2.4 | 修复1 PersonaEngine 多实例状态覆盖 → 统一单例 get() | PASS | 5 处调用点改单例；构建通过 | 多线程并发写入回归待补 |
 | 5.2.5 | 修复2 MemoryConsolidator 40/60条/3000字符截断遗漏 → 每批 12 条、用户消息不裁剪 | PASS | buildTranscript 用户消息全保留、溢出只丢最早朵朵回复 | 真实模型整理效果待抽样 |
 | 5.2.6 | 修复3 MemoryRules 智能检索仅查前300条 → 1000 条（检索/偏好替换/相似合并同步） | PASS | 三处 listActive 上限提升 | 大数据量耗时待长测 |
@@ -76,6 +76,16 @@
 | 5.2.9 | 修复6 VoiceSession 停播与结束会话关键词重叠 | PASS | 增加 stopHandled 互斥，停播后不再触发会话结束 | 真机语音回归待做 |
 | 5.2.10 | 修复7 AudioEngine PCM 削波按字节当采样的 bug | PASS | captureSamples += n/2；打断阈值 P4.11.1 已改 raw 口径 | 真机削波率重测待做 |
 | 5.2.11 | 修复8 LocalTaskManager 改闹钟失败补偿 + 调度重试 | PASS | 先存旧提醒→失败补偿恢复；调度失败重试一次并保留 pending 由 rescheduleAll 兜底 | 异常注入未测 |
+| 5.2.12 | 评审1 UNKNOWN 沿用上一人身份 | PASS | onSpeakerTurn 始终覆盖身份；identityFresh 10 分钟时效；UNKNOWN 清空私密征询 | 真人交替实测待补 |
+| 5.2.13 | 评审2 转录/声纹按 turnId 精确绑定 | PASS | attributeSpeaker 只用当前 turnId；未返回挂起 60s 超时丢弃 | 乱序注入回归待补 |
+| 5.2.14 | 评审3 投递时机冲突与待投递队列 | PASS | 播放完成/FOLLOW_UP 后 onConversationWindow 重试；投递前复核身份/状态/时间窗 | 真实打断场景待真人 |
+| 5.2.15 | 评审4 真实播放回执（会话内 + 空闲 TTS） | PASS | 会话内按 responseSeq+AudioTrack 播放完成轮询；空闲 TTS 走 idleDone/idleInterrupted | 真机音频回执待实测 |
+| 5.2.16 | 评审5 真实状态机驱动测试（不手动设 DELIVERING） | IMPLEMENTED | phase5_tests 改为 sink on + checkdue 自动 READY→DELIVERING→DELIVERED，并断言回执 | WSA 不在线，破坏性套件未执行 |
+| 5.2.17 | 评审6 vivo 真实数据隔离（禁止清空/覆盖声纹） | PASS | 破坏性操作仅 --target wsa --allow-destructive；vivo 套件只读 PASS | |
+| 5.2.18 | 评审7 日志去正文 + 留言工具归属校验 | PASS | 投递日志只记条数/长度；list/update/cancel/status/reply 全部校验身份与归属 | |
+| 5.2.19 | 评审8 留言管理界面/reply 链路/双向/时间段/周期/异常恢复 | PARTIAL | 新增留言列表与撤回 UI、reply 需原接收人、周期 repeat_minutes、重启 DELIVERING→READY | 周期性真机验收未做 |
+| 5.2.20 | 评审9 记忆隔离与跨身份上下文 | PASS | owner 作用域读写、共享记忆、分身份熟悉度、历史只取本人发言及其回答 | 共享摘要暂不注入，待 P5.4 |
+| 5.2.21 | 评审10 声纹实时调试面板 | PASS | Debug 构建家庭成员页展示当前说话人/相似度/分差/耗时/判定/最近10轮 | 正式版隐藏（BuildConfig.DEBUG 判断） |
 
 测试基建修复（本轮一并完成）：
 - debug 结果新增内部存储副本，脚本支持 `run-as` 读取（外部写入在部分 WSA 上静默失败）。

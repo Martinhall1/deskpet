@@ -1,6 +1,26 @@
 # 项目进度
 
-更新时间：2026-12-23（Phase 5.DEV P0 完成：真机优先 + 统一开发入口 + 增量构建/部署 + 运行时调参 + 测试隔离）
+更新时间：2026-12-23（Phase 5.2.1：身份隔离/投递回执/归属校验/声纹调试面板，vivo 实测）
+
+## 2026-12-23 Phase 5.2.1：Code Review 十项修复（vivo 构建+部署+只读回归 PASS）
+
+1. **UNKNOWN 不再继承上一人身份**：`HouseholdManager.onSpeakerTurn` 每轮都覆盖 currentSpeaker（含 UNKNOWN），并清空私密留言征询；新增 `identityFresh()` 10 分钟时效，工具层取身份统一走它。
+2. **转录/声纹按 turnId 精确绑定**：`attributeSpeaker` 只用当前 turnId 匹配，异步未返回时挂起 uuid（60s 超时丢弃），不再用「最近 30 秒最后一个结果」。
+3. **投递时机与待投递队列**：回答真实播完进入 FOLLOW_UP 后 `onConversationWindow()` 自动重试暂缓留言；投递前逐条复核接收人/状态/时间窗/过期。
+4. **真实播放回执**：会话内按 `responseSeq > 注入时序号` 绑定本次回答，轮询 AudioTrack 播放结束才算 DELIVERED（20s 超时失败回退）；空闲 TTS 走 `idleDone`，`stopSpeech` 标记 interrupted 不得判成功；`onDeliveryPlaybackDone` 只接受显式 messageId。
+5. **测试改为状态机驱动**：`household sink on` 让 READY→DELIVERING→DELIVERED 走生产状态机（不出声），测试不再手动设 DELIVERING；新增「未知声音不继承身份」「非本人不能撤回」断言。
+6. **真实数据保护**：破坏性套件仍仅 WSA + `--allow-destructive`；vivo 只读套件 PASS。
+7. **归属校验与日志脱敏**：list/update/cancel/status/reply 全部校验当前身份与数据归属（仅本人可改/撤回，仅收发双方可查，仅原接收人可回复）；投递日志只记条数与长度。
+8. **留言管理界面与周期提醒**：家庭成员页新增留言列表/状态/撤回（仅本人可点）；`leave_message.repeat_minutes` 支持周期投递并在播放完成后生成下一次；DB v6 加 `repeat_ms`。
+9. **记忆与画像隔离**：DB v6 为 memories/user_profiles 加 owner；读取=个人+共享，写入=当前身份（未知身份拒绝个人写入）；身份变化时重建人格/记忆/家庭提示词；历史只取本人发言及其回答，共享摘要暂不注入；新增分身份熟悉度。
+10. **声纹实时调试面板**：Debug 构建家庭成员页每 1.5s 刷新当前说话人、相似度/次高/分差、语音长度、推理耗时、判定依据与最近 10 轮记录；正式版隐藏。
+
+验证：
+- `dev.py build` PASS（105.4s）；`dev.py deploy` PASS（12.7s，安装后自动拉起应用，避免广播无人接收）。
+- vivo 只读：speaker PASS（引擎加载/成员名单）、household PASS（状态机/列表/成员）、memory PASS、persona PASS。
+- DB v6 在 vivo 实测升级成功：memories/user_profiles 新增 owner，household_messages 新增 repeat_ms，schema_migrations 1–6，历史数据保留。
+- 冒烟 8/9 PASS；「双击手势」FAIL 为历史已知 WSA/触摸注入限制（本轮未改手势代码）。
+- NOT_TESTED：WSA 不在线，破坏性状态机套件（sink 自动投递/撤回授权）未执行；真人双人交替、真实音频播放回执、周期提醒真机场景待真人。
 
 ## 2026-12-23 Phase 5.DEV：开发效率与真机自动化（P0，vivo 实测）
 

@@ -33,10 +33,20 @@ class HouseholdActivity : Activity() {
     private lateinit var engine: SpeakerEngine
     private lateinit var store: SpeakerProfileStore
     private lateinit var statusText: TextView
+    private lateinit var messageBox: LinearLayout
+    private var debugText: TextView? = null
     private val nameInputs = HashMap<SpeakerId, EditText>()
     private val nickInputs = HashMap<SpeakerId, EditText>()
     private val callInputs = HashMap<SpeakerId, EditText>()
     @Volatile private var capturing = false
+
+    /** P5.2.1 修复10：声纹实时调试面板（仅 Debug 构建，正常使用隐藏）。 */
+    private val debugTick = object : Runnable {
+        override fun run() {
+            refreshSpeakerPanel()
+            main.postDelayed(this, 1500)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +58,17 @@ class HouseholdActivity : Activity() {
         store = SpeakerProfileStore.get(this)
         setContentView(buildUi())
         refreshStatus()
+        refreshMessages()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.DEBUG) main.post(debugTick)
+    }
+
+    override fun onPause() {
+        main.removeCallbacks(debugTick)
+        super.onPause()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -80,6 +101,38 @@ class HouseholdActivity : Activity() {
             setPadding(0, dp(12), 0, 0)
         }
         box.addView(statusText)
+
+        // ---- 家庭留言管理（P5.2.1 修复8）----
+        val msgTitle = TextView(this).apply {
+            text = "家庭留言"
+            textSize = 18f
+            setPadding(0, dp(20), 0, dp(6))
+        }
+        box.addView(msgTitle)
+        val msgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val refreshMsgs = button("刷新留言")
+        refreshMsgs.setOnClickListener { refreshMessages() }
+        msgRow.addView(refreshMsgs)
+        box.addView(msgRow)
+        messageBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(messageBox)
+
+        // ---- 声纹实时调试面板（仅 Debug 构建）----
+        if (BuildConfig.DEBUG) {
+            val dbgTitle = TextView(this).apply {
+                text = "声纹实时调试（仅调试版可见）"
+                textSize = 18f
+                setPadding(0, dp(20), 0, dp(6))
+            }
+            box.addView(dbgTitle)
+            debugText = TextView(this).apply {
+                textSize = 11f
+                setTextColor(Color.rgb(30, 60, 90))
+                setTextIsSelectable(true)
+                text = "等待识别数据…"
+            }
+            box.addView(debugText)
+        }
 
         val note = TextView(this).apply {
             text = "说明：注册请用 3 段以上不同语速的自然说话（每段约 5 秒）。声纹仅保存在本机并加密，不上传、不留录音。"
@@ -241,6 +294,115 @@ class HouseholdActivity : Activity() {
                     refreshStatus()
                 }
             }, "household-test").apply { isDaemon = true; start() }
+        }
+    }
+
+    // ---------------- P5.2.1 留言管理 / 声纹调试面板 ----------------
+
+    private fun memberLabel(id: String): String = when (id) {
+        "owner_male" -> store.members().firstOrNull { it.speakerId == SpeakerId.OWNER_MALE }
+            ?.let { it.nickname.ifBlank { it.name }.ifBlank { "男主" } } ?: "男主"
+        "owner_female" -> store.members().firstOrNull { it.speakerId == SpeakerId.OWNER_FEMALE }
+            ?.let { it.nickname.ifBlank { it.name }.ifBlank { "女主" } } ?: "女主"
+        else -> "未确认"
+    }
+
+    private fun refreshMessages() {
+        try {
+            val hm = HouseholdManager.get(this)
+            val actor = hm.identityFresh()
+            messageBox.removeAllViews()
+            val arr = hm.allMessagesForUi(30)
+            if (arr.length() == 0) {
+                messageBox.addView(TextView(this).apply {
+                    text = "暂无留言"
+                    textSize = 12f
+                    setTextColor(Color.GRAY)
+                })
+                return
+            }
+            for (i in 0 until arr.length()) {
+                val m = arr.getJSONObject(i)
+                val id = m.optString("id")
+                val status = m.optString("status")
+                val sender = m.optString("sender")
+                val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val info = TextView(this).apply {
+                    textSize = 12f
+                    text = "${memberLabel(sender)} → ${memberLabel(m.optString("recipient"))}  [$status]" +
+                        if (m.optInt("repeat_ms", 0) > 0) " 周期${m.optInt("repeat_ms") / 60000}分钟" else ""
+                    setPadding(0, dp(6), 0, 0)
+                }
+                row.addView(info)
+                val content = TextView(this).apply {
+                    textSize = 12f
+                    text = m.optString("content")
+                    setTextColor(Color.DKGRAY)
+                }
+                row.addView(content)
+                if (status !in listOf("DELIVERED", "ACKNOWLEDGED", "CANCELLED", "EXPIRED")) {
+                    val cancel = button("撤回")
+                    cancel.isEnabled = actor != SpeakerId.UNKNOWN && sender == actor.id
+                    cancel.setOnClickListener {
+                        val r = hm.cancelMessage(id, actor)
+                        toast(if (r.optBoolean("ok")) "已撤回" else "撤回失败：${r.optString("error")}")
+                        refreshMessages()
+                    }
+                    row.addView(cancel)
+                }
+                messageBox.addView(row)
+            }
+            if (actor == SpeakerId.UNKNOWN) {
+                messageBox.addView(TextView(this).apply {
+                    text = "提示：撤回/回复需要先确认身份（对着手机说一句话）"
+                    textSize = 11f
+                    setTextColor(Color.GRAY)
+                })
+            }
+        } catch (e: Exception) {
+            Log.w("Household", "MSG_LIST_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun refreshSpeakerPanel() {
+        val t = debugText ?: return
+        try {
+            val v = EngineHolder.voice
+            if (v == null) {
+                t.text = "VoiceSession 未启动（先回到主界面）"
+                return
+            }
+            val o = org.json.JSONObject(v.speakerStatsJson())
+            val cur = o.optString("current_speaker", "unknown")
+            val sb = StringBuilder()
+            sb.append("当前说话人：").append(memberLabel(cur))
+            sb.append("（turn=").append(o.optInt("current_turn_id")).append("）\n")
+            val eng = o.optJSONObject("engine")
+            if (eng != null) {
+                sb.append("引擎：").append(if (eng.optBoolean("loaded")) "已加载" else "未加载")
+                sb.append("  阈值 ").append(eng.optDouble("threshold", 0.0))
+                sb.append("  分差 ").append(eng.optDouble("margin", 0.0)).append('\n')
+            }
+            val turns = o.optJSONArray("turns")
+            sb.append("最近识别轮次（新→旧）：\n")
+            if (turns == null || turns.length() == 0) {
+                sb.append("  （暂无，先对手机说一句话）")
+            } else {
+                for (i in turns.length() - 1 downTo 0) {
+                    val x = turns.getJSONObject(i)
+                    sb.append("  #").append(x.optInt("turn_id"))
+                        .append(' ').append(memberLabel(x.optString("speaker")))
+                        .append("  sim=").append("%.3f".format(x.optDouble("similarity", 0.0)))
+                        .append(" 次=").append("%.3f".format(x.optDouble("runner_up", 0.0)))
+                        .append(" 分差=").append("%.3f".format(x.optDouble("margin", 0.0)))
+                        .append(" 语音=").append(x.optLong("speech_ms")).append("ms")
+                        .append(" 推理=").append(x.optLong("infer_ms")).append("ms")
+                        .append(" 判定=").append(x.optString("decision")).append('\n')
+                }
+            }
+            t.text = sb.toString().trimEnd()
+        } catch (e: Exception) {
+            t.text = "读取失败：${e.javaClass.simpleName}"
         }
     }
 

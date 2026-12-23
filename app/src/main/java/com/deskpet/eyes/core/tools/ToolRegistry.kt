@@ -144,10 +144,11 @@ object ToolRegistry {
         .put(
             fn(
                 "save_memory",
-                "保存用户明确要求记住的个人信息（喜好、习惯、计划等）。不要保存密码、验证码、证件、密钥。",
+                "保存用户明确要求记住的个人信息（喜好、习惯、计划等）。不要保存密码、验证码、证件、密钥。shared=true 表示家庭共享记忆（两位成员都能用），否则只属于当前说话人。",
                 JSONObject()
                     .put("content", p("string", "要记住的事实，如 用户喜欢喝拿铁"))
-                    .put("type", p("string", "BASIC_INFO/PREFERENCE/PROJECT/EXPLICIT_MEMORY")),
+                    .put("type", p("string", "BASIC_INFO/PREFERENCE/PROJECT/EXPLICIT_MEMORY"))
+                    .put("shared", p("boolean", "是否家庭共享记忆（默认 false=仅当前说话人）")),
                 listOf("content"),
             )
         )
@@ -203,7 +204,8 @@ object ToolRegistry {
                     .put("deliver_after", p("string", "该时刻之后遇到接收人再转达，ISO8601；不填=随时"))
                     .put("window_start", p("string", "只在时间段内转达：开始时刻 ISO8601"))
                     .put("window_end", p("string", "只在时间段内转达：结束时刻 ISO8601"))
-                    .put("expires_at", p("string", "过期时间 ISO8601，过期不转达")),
+                    .put("expires_at", p("string", "过期时间 ISO8601，过期不转达"))
+                    .put("repeat_minutes", p("integer", "周期提醒间隔（分钟），0=一次性；如每天早上提醒填 1440")),
                 listOf("to", "content"),
             )
         )

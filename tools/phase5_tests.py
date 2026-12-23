@@ -74,16 +74,18 @@ def push_wav(adb, serial, local: str) -> str:
 
 
 def ensure_app(adb, serial):
-    """应用已在前台时直接返回，避免每次测试固定等待 6 秒。"""
-    _, out, _ = run([adb, "-s", serial, "shell", "dumpsys", "activity", "activities"], timeout=20)
-    if f"{PKG}/.MainActivity" in (out or ""):
-        return
-    run([adb, "-s", serial, "shell", "am", "start", "-n", f"{PKG}/.MainActivity"], timeout=60)
-    # 冷启动等待首帧，最多 8s（每 0.5s 探测一次前台 Activity）
-    for _ in range(16):
-        time.sleep(0.5)
+    """应用进程存在且主界面在前台才直接返回；否则启动并等待（安装后进程会被杀死）。"""
+    _, pid, _ = run([adb, "-s", serial, "shell", "pidof", PKG], timeout=15)
+    if (pid or "").strip():
         _, out, _ = run([adb, "-s", serial, "shell", "dumpsys", "activity", "activities"], timeout=20)
-        if f"{PKG}/.MainActivity" in (out or ""):
+        if f"{PKG}/.MainActivity" in (out or "") and ("mResumedActivity" in (out or "") or "ResumedActivity" in (out or "")):
+            return
+    run([adb, "-s", serial, "shell", "am", "start", "-n", f"{PKG}/.MainActivity"], timeout=60)
+    # 冷启动等待首帧，最多 12s（每 0.5s 探测一次进程）
+    for _ in range(24):
+        time.sleep(0.5)
+        _, pid, _ = run([adb, "-s", serial, "shell", "pidof", PKG], timeout=10)
+        if (pid or "").strip():
             return
 
 
@@ -161,8 +163,10 @@ def test_household(args):
 
     stamp = str(int(time.time()))  # 唯一内容，避免历史数据干扰去重判断
 
-    # 0) 重置当前说话人（避免上一次运行的 checkdue 残留）
-    debug_cmd(adb, serial, "household checkdue owner_male")
+    # 0) 安装调试投递接收器：让 READY→DELIVERING→DELIVERED 走完整生产状态机（不出声）
+    #    真实音频播放仍由人工/真机验收，这里是状态机自动测试（MOCK 投递通道）
+    r = debug_cmd(adb, serial, "household sink on")
+    results.append(("调试投递接收器", r.get("sink") is True, r.get("sink")))
 
     # 1) 创建留言（male → female）
     content1 = f"今晚我加班不回来吃饭{stamp}"
@@ -179,59 +183,51 @@ def test_household(args):
     lst = r.get("messages", [])
     results.append(("列表含新留言", any(m.get("id") == mid for m in lst), {"count": len(lst)}))
 
-    # 4) 模拟女主人出现 → 触发真实投递检查（READY→DELIVERING / 暂缓待重试）
+    # 4) 未知声音轮次：UNKNOWN 不得继承上一人身份（修复1）
+    debug_cmd(adb, serial, "household checkdue owner_male")
+    r = debug_cmd(adb, serial, "household checkdue unknown")
+    cur = r.get("state", {}).get("current_speaker")
+    results.append(("UNKNOWN不继承上一人", cur == "unknown", {"current_speaker": cur}))
+
+    # 5) 接收人出现 → 完整状态机自动投递（不手动设置 DELIVERING）
     r = debug_cmd(adb, serial, "household checkdue owner_female")
     results.append(("接收人触发检查", r.get("triggered") is True, r.get("state", {}).get("counts")))
-    # 用状态轮询替代 logcat 轮询与固定 sleep（vivo 单次 logcat -d 实测约 9s）
     m = {}
-    mechanism_ok = False
-    for _ in range(10):
-        r = debug_cmd(adb, serial, f"household status {mid}")
+    for _ in range(20):
+        r = debug_cmd(adb, serial, f"household status {mid} owner_female", wait=6)
         m = r.get("message", {})
-        st = m.get("status")
-        if st in ("DELIVERING", "DELIVERED"):
-            mechanism_ok = True
+        if m.get("status") in ("DELIVERED", "ACKNOWLEDGED"):
             break
-        if st == "READY" and (m.get("attempts") or 0) > 0:
-            mechanism_ok = True  # 暂缓后保留 READY 等待下一次窗口，属于正确行为
-            break
-        time.sleep(0.6)
-    results.append(("投递机制已触发(尝试或暂缓后可重试)", mechanism_ok,
+        time.sleep(0.4)
+    results.append(("状态机自动投递=DELIVERED", m.get("status") in ("DELIVERED", "ACKNOWLEDGED"),
                      {"status": m.get("status"), "attempts": m.get("attempts")}))
 
-    # 5) 播放完成回执链：真实状态机 READY→DELIVERING→DELIVERED
-    #    优先使用已由 checkdue 启动的投递；若仍在 READY（无空闲 TTS），用生产入口 deliver 启动
-    if m.get("status") == "READY":
-        debug_cmd(adb, serial, f"household deliver {mid}")
-    if m.get("status") != "DELIVERED":
-        r = debug_cmd(adb, serial, f"household playbackdone false {mid}")
-        done_ok = (r.get("state", {}).get("counts", {}).get("DELIVERED", 0) >= 1)
-        results.append(("播放完成=DELIVERED", done_ok, r.get("state")))
-    else:
-        r = debug_cmd(adb, serial, f"household status {mid}")
-        results.append(("播放完成=DELIVERED", True, r.get("message", {}).get("status")))
-
-    # 6) 状态+回执
-    r = debug_cmd(adb, serial, f"household status {mid}")
+    # 6) 状态+回执（含 DELIVERING_STARTED 与 DELIVERED）
     evs = [e.get("event") for e in r.get("receipts", [])]
     results.append(("回执CREATED+DELIVERED", "CREATED" in evs and "DELIVERED" in evs, evs))
 
-    # 7) 接收人确认
+    # 7) 接收人确认（仅 DELIVERED 可确认）
     r = debug_cmd(adb, serial, "household ack owner_female")
     results.append(("确认=ACKNOWLEDGED", r.get("ok") is True, r))
 
-    # 8) 第二条：撤回
+    # 8) 第二条：接收人不能撤回他人留言（归属校验，修复7）
     r = debug_cmd(adb, serial, f"household create owner_female owner_male 明天早上记得带电脑{stamp}")
     mid2 = r.get("message", {}).get("id", "")
-    r = debug_cmd(adb, serial, f"household cancel {mid2}")
-    results.append(("撤回=CANCELLED", r.get("ok") is True, r))
+    r = debug_cmd(adb, serial, f"household cancel {mid2} male")
+    deny_ok = r.get("ok") is False and r.get("error") == "not_owner"
+    results.append(("非本人不能撤回", deny_ok, r))
+    r = debug_cmd(adb, serial, f"household cancel {mid2} female")
+    results.append(("本人撤回=CANCELLED", r.get("ok") is True, r))
 
-    # 9) 定时留言 → WAITING_TIME（走 ToolExecutor 时间解析；先重置说话人为 male）
+    # 9) 定时留言 → WAITING_TIME（走 ToolExecutor 时间解析）
     debug_cmd(adb, serial, "household checkdue owner_male")
-    time.sleep(1)
+    time.sleep(0.5)
     r = debug_cmd(adb, serial, f"household create2 owner_male owner_female 2099-01-01T08:00 测试定时投递{stamp}")
     st = r.get("message", {}).get("status", "") if r.get("ok") else ""
     results.append(("定时留言=WAITING_TIME", st == "WAITING_TIME", r))
+
+    # 10) 关闭调试接收器，恢复真实投递通道
+    debug_cmd(adb, serial, "household sink off")
 
     return results
 

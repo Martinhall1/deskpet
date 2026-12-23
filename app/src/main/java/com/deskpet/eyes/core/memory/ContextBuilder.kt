@@ -25,6 +25,11 @@ class ContextBuilder(ctx: Context) {
             Log.i(TAG, "CTX_BUILD skipped reason=memory_disabled conv=$conversationId")
             return ""
         }
+        // P5.2.1 修复9：身份未确认时不得注入任何私人画像/记忆/历史
+        if (!com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown) {
+            Log.i(TAG, "CTX_BUILD skipped reason=unknown_identity conv=$conversationId")
+            return ""
+        }
         val sb = StringBuilder()
         val tombstones = try {
             MemoryManager(appCtx).tombstoneTerms()
@@ -52,13 +57,13 @@ class ContextBuilder(ctx: Context) {
             sb.append('\n')
         }
 
-        // 相关长期记忆：优先按当前对话最近用户话语检索，没有则取高重要度记忆
-        val recent = repos.messages.recent(12, conversationId)
-            .filter { it.sessionId != currentSessionId && it.role == "user" && !isDebugText(it.text) }
+        // 相关长期记忆：优先按当前说话人最近话语检索，没有则取高重要度记忆
+        val recent = recentHistoryScoped(conversationId, currentSessionId, 12)
+            .filter { it.first == "user" && !isDebugText(it.second) }
         val picked = LinkedHashMap<String, Memory>()
         val relatedEngine = MemoryManager(appCtx)
         for (m in recent.takeLast(4)) {
-            for (hit in relatedEngine.relatedMemories(m.text, limit = 4)) picked.putIfAbsent(hit.id, hit)
+            for (hit in relatedEngine.relatedMemories(m.second, limit = 4)) picked.putIfAbsent(hit.id, hit)
         }
         if (picked.size < 4) {
             for (m in repos.memories.listActive(limit = 5)) picked.putIfAbsent(m.id, m)
@@ -81,29 +86,16 @@ class ContextBuilder(ctx: Context) {
             sb.append('\n')
         }
 
-        val summary = repos.conversations.latestSummary(conversationId)
-        if (summary != null && summary.summary.isNotBlank()) {
-            val filtered = summary.summary.lines()
-                .filter { line -> !containsTombstone(line, tombstones) }
-                .joinToString(" ")
-                .trim()
-            if (filtered.isNotEmpty()) {
-                sb.append("上次对话摘要：").append(filtered.take(220)).append('\n')
-            }
-        }
-
-        // 最近跨会话消息（排除当前连接自己的消息、已遗忘内容，避免重复注入/复活旧偏好）
-        val history = repos.messages.recent(30, conversationId)
-            .filter {
-                it.sessionId != currentSessionId && it.role in listOf("user", "assistant") &&
-                    !isDebugText(it.text) && !containsTombstone(it.text, tombstones)
-            }
+        // P5.2.1 修复9：对话摘要是两人共享的，身份隔离完成前不注入，避免把另一人的内容带进来
+        // 最近跨会话消息：只取当前说话人本人的发言 + 其对应回答，防止跨身份上下文泄露
+        val history = recentHistoryScoped(conversationId, currentSessionId, 40)
+            .filter { !isDebugText(it.second) && !containsTombstone(it.second, tombstones) }
             .takeLast(8)
         if (history.isNotEmpty()) {
             sb.append("最近对话记录：\n")
-            for (m in history) {
-                sb.append(if (m.role == "user") "用户：" else "朵朵：")
-                sb.append(m.text.replace('\n', ' ').take(100)).append('\n')
+            for ((role, text) in history) {
+                sb.append(if (role == "user") "用户：" else "朵朵：")
+                sb.append(text.replace('\n', ' ').take(100)).append('\n')
             }
         }
 
@@ -119,6 +111,32 @@ class ContextBuilder(ctx: Context) {
         }
         Log.i(TAG, "CTX_BUILD conv=$conversationId session=$currentSessionId profile=${profile.size} memories=${mems.size} history=${history.size} chars=${wrapped.length}")
         return wrapped
+    }
+
+    /**
+     * P5.2.1 修复9：按当前说话人过滤跨会话历史。
+     * 只包含本人的发言，以及紧随其本人发言之后的朵朵回答；
+     * 身份未知时返回空（不注入任何私人上下文）。
+     */
+    private fun recentHistoryScoped(conversationId: String, currentSessionId: Long, limit: Int): List<Pair<String, String>> {
+        val owner = com.deskpet.eyes.core.household.MemoryScopeContext.owner
+        if (owner.isBlank()) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        try {
+            val db = com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase
+            db.rawQuery(
+                "SELECT role,text FROM messages m WHERE deleted_at IS NULL AND conversation_id=? " +
+                    "AND (session_id IS NULL OR session_id != ?) AND (" +
+                    "(role='user' AND speaker=?) OR (role='assistant' AND (" +
+                    "SELECT p.speaker FROM messages p WHERE p.id<m.id AND p.role='user' " +
+                    "AND p.deleted_at IS NULL ORDER BY p.id DESC LIMIT 1)=?)) " +
+                    "ORDER BY id DESC LIMIT ?",
+                arrayOf(conversationId, currentSessionId.toString(), owner, owner, limit.toString()),
+            ).use { c -> while (c.moveToNext()) out.add(c.getString(0) to (c.getString(1) ?: "")) }
+        } catch (e: Exception) {
+            Log.w(TAG, "CTX_HISTORY_FAIL ${e.javaClass.simpleName}")
+        }
+        return out.reversed()
     }
 
     private fun isDebugText(text: String): Boolean =

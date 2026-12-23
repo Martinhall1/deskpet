@@ -116,6 +116,12 @@ class MainActivity : Activity() {
         proactive = pr
         EngineHolder.proactive = pr
 
+        // P5.5 自主智能体：独立于语音会话后台运行（本地检查 45s，无变化不调用模型）
+        try {
+            com.deskpet.eyes.core.agent.AgentRuntime.get(this).start()
+        } catch (_: Exception) {
+        }
+
         // P4.1/P4.5 服务器连接与闹钟控制
         val ac = com.deskpet.eyes.server.AlarmController(this, eyeView.engine, session)
         alarmController = ac
@@ -422,6 +428,11 @@ class MainActivity : Activity() {
         presence?.release()
         power?.stop()
         voice?.release()
+        // P5.5 智能体随界面销毁停止调度（目标与状态已持久化，下次启动继续）
+        try {
+            com.deskpet.eyes.core.agent.AgentRuntime.get(this).stop()
+        } catch (_: Exception) {
+        }
         proactive?.release()
         proactive = null
         persona = null

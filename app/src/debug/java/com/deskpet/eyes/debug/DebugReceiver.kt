@@ -32,7 +32,10 @@ class DebugReceiver : BroadcastReceiver() {
             // P5.0 声纹提取/识别（模型加载+推理，最重约几百 ms）
             cmd.startsWith("speaker feed") || cmd.startsWith("speaker enroll") ||
             cmd.startsWith("household feed") || cmd.startsWith("household enroll") ||
-            cmd.startsWith("household checkdue")
+            cmd.startsWith("household checkdue") ||
+            // P5.3~5.6 会调用真实模型/本地模型的命令
+            cmd == "agent tick" || cmd == "agent think" || cmd == "agent reflect" ||
+            cmd.startsWith("diary gen") || cmd.startsWith("mem2 index") || cmd.startsWith("llm chat")
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -168,6 +171,14 @@ class DebugReceiver : BroadcastReceiver() {
             // P5.0/5.1 家庭声纹与留言（慢命令在 slow list 中单列）
             cmd.startsWith("speaker ") || cmd.startsWith("household ") ->
                 householdResult(context, cmd, voice)
+
+            // P5.3 ~ P5.6 统一模型网关 / 记忆2.0 / 自主智能体 / 人格与日记 / 可注入时钟
+            cmd == "llm" || cmd.startsWith("llm ") -> llmResult(context, cmd)
+            cmd == "agent" || cmd.startsWith("agent ") -> agentResult(context, cmd)
+            cmd == "mem2" || cmd.startsWith("mem2 ") -> mem2Result(context, cmd)
+            cmd == "event" || cmd.startsWith("event ") -> eventResult(context, cmd)
+            cmd == "diary" || cmd.startsWith("diary ") -> diaryResult(context, cmd)
+            cmd == "clock" || cmd.startsWith("clock ") -> clockResult(context, cmd)
 
             cmd.startsWith("voice ") || cmd == "voice" ||
                 cmd.startsWith("tool ") || cmd.startsWith("audio ") -> voiceResult(context, cmd, voice)
@@ -1523,6 +1534,250 @@ class DebugReceiver : BroadcastReceiver() {
             out[i] = ((b[i * 2].toInt() and 0xFF) or (b[i * 2 + 1].toInt() shl 8)).toShort()
         }
         return out
+    }
+
+    // ---------------- P5.3 ~ P5.6 新模块调试 ----------------
+
+    private fun llmResult(context: Context, cmd: String): String {
+        val gw = com.deskpet.eyes.core.ai.LlmGateway.get(context)
+        val rest = cmd.removePrefix("llm").trim()
+        return try {
+            when {
+                rest.isBlank() || rest == "state" -> gw.stateJson().toString()
+                rest == "budget" -> gw.budgetJson().toString()
+                rest == "usage" -> gw.usageToday().toString()
+                rest.startsWith("budget set ") -> {
+                    val v = rest.removePrefix("budget set ").trim().toDoubleOrNull()
+                    if (v == null) """{"ok":false,"error":"bad_value"}"""
+                    else {
+                        gw.setDailyBudget(v)
+                        org.json.JSONObject().put("ok", true).put("budget", gw.budgetJson()).toString()
+                    }
+                }
+                rest == "budget on" || rest == "budget off" -> {
+                    gw.setBudgetEnabled(rest.endsWith("on"))
+                    org.json.JSONObject().put("ok", true).put("budget", gw.budgetJson()).toString()
+                }
+                rest.startsWith("model ") -> {
+                    val parts = rest.removePrefix("model ").trim().split(Regex("\\s+"), limit = 2)
+                    if (parts.size < 2) """{"ok":false,"error":"usage: llm model <task> <model>"}"""
+                    else {
+                        gw.setTaskModel(parts[0], parts[1])
+                        org.json.JSONObject().put("ok", true).put("tasks", gw.taskCatalog()).toString()
+                    }
+                }
+                rest.startsWith("chat ") -> {
+                    // 真实一次最小调用（用于链路验证，费用极低；不用于批量评测）
+                    val prompt = rest.removePrefix("chat ").trim().take(200)
+                    val r = gw.chat(
+                        task = com.deskpet.eyes.core.ai.LlmGateway.Tasks.AGENT,
+                        messages = listOf(com.deskpet.eyes.core.ai.ChatMsg("user", prompt)),
+                        jsonMode = false, maxTokens = 80, temperature = 0.2, timeoutSec = 20,
+                        budgeted = false, estimatedTokens = 400,
+                    )
+                    r.toJson().put("text", r.text.take(120)).toString()
+                }
+                else -> """{"ok":false,"error":"unknown_llm_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun agentResult(context: Context, cmd: String): String {
+        val rt = com.deskpet.eyes.core.agent.AgentRuntime.get(context)
+        val rest = cmd.removePrefix("agent").trim()
+        return try {
+            when {
+                rest.isBlank() || rest == "state" -> rt.stateJson()
+                rest == "tick" || rest == "think" -> rt.tick(force = true).toString()
+                rest == "check" -> rt.tick(force = false).toString()
+                rest == "on" -> {
+                    rt.setEnabled(true)
+                    org.json.JSONObject().put("ok", true).put("enabled", true).toString()
+                }
+                rest == "off" -> {
+                    rt.setEnabled(false)
+                    org.json.JSONObject().put("ok", true).put("enabled", false).toString()
+                }
+                rest == "config" -> rt.configJson().toString()
+                rest.startsWith("config ") -> {
+                    val m = Regex("(\\w+)=(-?\\d+)").findAll(rest.removePrefix("config ").trim())
+                        .associate { it.groupValues[1] to it.groupValues[2].toInt() }
+                    rt.setConfig(
+                        thinkIntervalMin = m["think_interval_min"],
+                        minGapMin = m["min_gap_min"],
+                        maxPerHour = m["max_per_hour"],
+                    ).toString()
+                }
+                rest == "goals" -> {
+                    val store = com.deskpet.eyes.core.agent.AgentStore(context)
+                    val arr = org.json.JSONArray()
+                    for (g in store.activeGoals(20)) arr.put(g.toJson())
+                    org.json.JSONObject().put("ok", true).put("goals", arr).toString()
+                }
+                rest.startsWith("goal add ") -> {
+                    val title = rest.removePrefix("goal add ").trim().take(60)
+                    val g = com.deskpet.eyes.core.agent.AgentStore(context).addGoal(
+                        title = title,
+                        kind = com.deskpet.eyes.core.agent.GoalKind.SELF,
+                        nextCheckAt = com.deskpet.eyes.core.dev.DevClock.now() + 3_600_000L,
+                    )
+                    org.json.JSONObject().put("ok", g != null).put("goal", g?.toJson() ?: org.json.JSONObject()).toString()
+                }
+                rest.startsWith("goal done ") || rest.startsWith("goal cancel ") -> {
+                    val done = rest.startsWith("goal done ")
+                    val id = rest.substringAfter(' ').substringAfter(' ').trim()
+                    val ok = com.deskpet.eyes.core.agent.AgentStore(context).finishGoal(
+                        id,
+                        if (done) com.deskpet.eyes.core.agent.GoalStatus.DONE
+                        else com.deskpet.eyes.core.agent.GoalStatus.CANCELLED,
+                    )
+                    org.json.JSONObject().put("ok", ok).toString()
+                }
+                rest == "actions" -> {
+                    val arr = org.json.JSONArray()
+                    for (a in com.deskpet.eyes.core.agent.AgentStore(context).recentActions(10)) arr.put(a)
+                    org.json.JSONObject().put("ok", true).put("actions", arr).toString()
+                }
+                rest == "world" -> com.deskpet.eyes.core.agent.WorldState(context).build().json.toString()
+                rest == "reflect" -> com.deskpet.eyes.core.agent.ReflectionEngine(context).run(force = true).toString()
+                else -> """{"ok":false,"error":"unknown_agent_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun mem2Result(context: Context, cmd: String): String {
+        val store = com.deskpet.eyes.core.memory.MemoryVectorStore(context)
+        val rest = cmd.removePrefix("mem2").trim()
+        return try {
+            when {
+                rest.isBlank() || rest == "status" -> org.json.JSONObject()
+                    .put("ok", true)
+                    .put("vectors", store.statsJson())
+                    .put("index", com.deskpet.eyes.core.memory.MemoryIndexer.statusJson())
+                    .toString()
+                rest == "index" || rest.startsWith("index ") -> {
+                    val batch = rest.removePrefix("index").trim().toIntOrNull() ?: 20
+                    store.backfill(context, batch).toString()
+                }
+                rest.startsWith("search ") -> {
+                    val q = rest.removePrefix("search ").trim()
+                    com.deskpet.eyes.core.memory.MemorySearch2(context).json(q).put("ok", true).toString()
+                }
+                rest.startsWith("ctx ") -> {
+                    val q = rest.removePrefix("ctx ").trim()
+                    val block = com.deskpet.eyes.core.memory.MemorySearch2(context).contextBlock(q)
+                    org.json.JSONObject().put("ok", true).put("chars", block.length)
+                        .put("preview", block.take(300)).toString()
+                }
+                rest == "resetmodel" -> org.json.JSONObject()
+                    .put("ok", true).put("deleted", store.migrateIfModelChanged()).toString()
+                else -> """{"ok":false,"error":"unknown_mem2_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun eventResult(context: Context, cmd: String): String {
+        val store = com.deskpet.eyes.core.memory.MemoryEventStore(context)
+        val rest = cmd.removePrefix("event").trim()
+        return try {
+            when {
+                rest.isBlank() || rest == "list" -> store.json().put("ok", true).toString()
+                rest == "open" -> {
+                    val arr = org.json.JSONArray()
+                    for (e in store.openEvents(10)) arr.put(e.toJson())
+                    org.json.JSONObject().put("ok", true).put("events", arr).toString()
+                }
+                rest.startsWith("add ") -> {
+                    // event add 标题|状态|摘要   （状态可为中文或 PLANNED/ACTIVE/DONE…）
+                    val parts = rest.removePrefix("add ").split("|")
+                    val title = parts.getOrNull(0)?.trim() ?: ""
+                    val status = com.deskpet.eyes.core.memory.EventStatus.from(parts.getOrNull(1) ?: "")
+                    val summary = parts.getOrNull(2)?.trim() ?: ""
+                    if (title.length < 2) """{"ok":false,"error":"empty_title"}"""
+                    else {
+                        val id = store.append(title, status, summary)
+                        org.json.JSONObject().put("ok", id != null).put("id", id ?: "").toString()
+                    }
+                }
+                else -> """{"ok":false,"error":"unknown_event_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun diaryResult(context: Context, cmd: String): String {
+        val diary = com.deskpet.eyes.core.persona.DiaryStore(context)
+        val rest = cmd.removePrefix("diary").trim()
+        return try {
+            when {
+                rest.isBlank() || rest == "list" -> diary.json().put("ok", true).toString()
+                rest == "today" -> {
+                    val e = diary.today()
+                    org.json.JSONObject().put("ok", true).put(
+                        "entry",
+                        if (e == null) org.json.JSONObject()
+                        else org.json.JSONObject().put("day", e.day).put("content", e.content),
+                    ).toString()
+                }
+                rest == "gen" -> {
+                    val r = com.deskpet.eyes.core.agent.ReflectionEngine(context).run(force = true)
+                    r.put("diary_count", diary.recent(5).size).toString()
+                }
+                else -> """{"ok":false,"error":"unknown_diary_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun clockResult(context: Context, cmd: String): String {
+        val rest = cmd.removePrefix("clock").trim()
+        return try {
+            when {
+                rest.isBlank() || rest == "state" -> com.deskpet.eyes.core.dev.DevClock.json()
+                rest.startsWith("set ") -> {
+                    val ms = rest.removePrefix("set ").trim().toLongOrNull()
+                    if (ms == null) """{"ok":false,"error":"bad_value"}"""
+                    else {
+                        com.deskpet.eyes.core.dev.DevClock.setOffset(context, ms)
+                        com.deskpet.eyes.core.dev.DevClock.json()
+                    }
+                }
+                rest.startsWith("add ") -> {
+                    val min = rest.removePrefix("add ").trim().toLongOrNull()
+                    if (min == null) """{"ok":false,"error":"bad_value"}"""
+                    else {
+                        com.deskpet.eyes.core.dev.DevClock.setOffset(
+                            context,
+                            com.deskpet.eyes.core.dev.DevClock.offset() + min * 60_000L,
+                        )
+                        com.deskpet.eyes.core.dev.DevClock.json()
+                    }
+                }
+                rest.startsWith("day ") -> {
+                    val days = rest.removePrefix("day ").trim().toIntOrNull() ?: 1
+                    com.deskpet.eyes.core.dev.DevClock.setOffset(
+                        context,
+                        com.deskpet.eyes.core.dev.DevClock.offset() + days * 86_400_000L,
+                    )
+                    com.deskpet.eyes.core.dev.DevClock.json()
+                }
+                rest == "reset" -> {
+                    com.deskpet.eyes.core.dev.DevClock.reset(context)
+                    com.deskpet.eyes.core.dev.DevClock.json()
+                }
+                else -> """{"ok":false,"error":"unknown_clock_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
     }
 
     companion object {

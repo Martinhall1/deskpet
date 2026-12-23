@@ -47,6 +47,8 @@ object CoreBootstrap {
                 arrayOf(DEFAULT_ASSISTANT_ID, "朵朵", "", "{}", now, now),
             )
             val device = DeviceIdentity.ensureRegistered(appCtx)
+            // P5.4/P5.5 可注入时钟（只影响智能体/反思/日记等后台逻辑）
+            com.deskpet.eyes.core.dev.DevClock.init(appCtx)
             ConversationManager(appCtx).currentId()
             // P4.9 异步任务中心（后台慢任务 + 结果投递队列）
             com.deskpet.eyes.core.tasks.AsyncTaskCenter.init(appCtx)

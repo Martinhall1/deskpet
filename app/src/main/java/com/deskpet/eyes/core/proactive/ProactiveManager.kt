@@ -233,6 +233,21 @@ class ProactiveManager(
         } catch (_: Exception) {
         }
 
+        // 4.5) P5.5 智能体准备好的话题（自主思考的产物，不额外调用模型）
+        try {
+            val topic = com.deskpet.eyes.core.agent.AgentStore(appCtx).kv("next_topic", "").trim()
+            if (topic.length >= 2) {
+                candidates.add(
+                    Candidate(
+                        id = "agent_topic:" + topic.hashCode(), kind = "AGENT_TOPIC",
+                        text = topic.take(40),
+                        importance = 0.55f, relevance = 0.7f, novelty = 0.85f,
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+
         // 5) 时间问候
         val slot = greetingSlot(hour)
         if (slot != null) {
@@ -367,6 +382,13 @@ class ProactiveManager(
             markSeen(id)
             // 异步查询结果已口头送达：从待投递队列移除，避免下次再播
             if (kind == "ASYNC_RESULT") AsyncTaskCenter.markDelivered(id.removePrefix("async:"))
+            // 智能体准备的话题已说出口：清掉，避免重复
+            if (kind == "AGENT_TOPIC") {
+                try {
+                    com.deskpet.eyes.core.agent.AgentStore(appCtx).putKv("next_topic", "")
+                } catch (_: Exception) {
+                }
+            }
             Log.i(
                 TAG,
                 "PROACTIVE_VOICE kind=$kind class=${if (cType) "C" else "A/B"} score=${decision.optDouble("score")} text=${speakText.take(40)}",

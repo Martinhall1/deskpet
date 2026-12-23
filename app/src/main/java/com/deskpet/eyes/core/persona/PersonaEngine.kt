@@ -398,7 +398,13 @@ class PersonaEngine private constructor(private val ctx: Context) {
             if (s.followUp < 0.2f) append("少反问少追问。") else if (s.followUp > 0.6f) append("可以自然地关心一句。")
             if (familiarityForCurrent() > 0.6f) append("你们已经很熟了，说话可以更随意亲近。")
         }
-        return "\n\n【当前人格状态】\n$mood$style\n（这些只影响语气和长度，不改变你的身份和规则）"
+        // P5.6 长期性格偏好（来自模型对真实反馈的理解，缓慢成长，分成员）
+        val growth = try {
+            PersonaGrowth.get(appCtx).promptSuffix()
+        } catch (_: Exception) {
+            ""
+        }
+        return "\n\n【当前人格状态】\n$mood$style\n（这些只影响语气和长度，不改变你的身份和规则）$growth"
     }
 
     @Synchronized

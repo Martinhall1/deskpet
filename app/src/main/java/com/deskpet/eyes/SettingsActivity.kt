@@ -400,6 +400,10 @@ class SettingsActivity : Activity() {
         root.addView(button("家庭成员（声纹注册与传话设置）") {
             startActivity(android.content.Intent(this, HouseholdActivity::class.java))
         })
+        // P5.6 朵朵的日记（真实事件/共同经历/后续计划）
+        root.addView(button("朵朵的日记") {
+            startActivity(android.content.Intent(this, DiaryActivity::class.java))
+        })
         root.addView(button("立即同步记忆到服务器") {
             val sc = com.deskpet.eyes.server.ServerClient.get(this)
             if (!sc.configured()) {

@@ -740,6 +740,16 @@ class MemoryManager(private val ctx: Context) {
             prefs.edit().putString("recent_changes", out.toString()).apply()
         } catch (_: Exception) {
         }
+        // P5.4 向量索引增量维护（后台单线程，不阻塞调用方）
+        if (id.isNotEmpty()) {
+            try {
+                when (op) {
+                    "created", "updated", "revived" -> MemoryIndexer.onMemoryChanged(appCtx, id)
+                    "forgotten", "superseded" -> MemoryIndexer.onMemoryDeleted(appCtx, id)
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun recentChanges(limit: Int = 20): List<JSONObject> = try {

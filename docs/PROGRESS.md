@@ -1,6 +1,28 @@
 # 项目进度
 
-更新时间：2026-12-23（Phase 5.2.1：身份隔离/投递回执/归属校验/声纹调试面板，vivo 实测）
+更新时间：2026-12-23（Phase 5.3 最小网关 + 5.4 记忆2.0 + 5.5 自主智能体 + 5.6 人格成长，vivo 实测）
+
+## 2026-12-23 Phase 5.4/5.5/5.6：持续记忆、自主运行、人格成长（vivo 实测）
+
+**新增模块**
+1. **统一文本模型网关**（`core/ai/LlmGateway.kt`）：任务→模型目录（运行时覆盖）、统一超时/降级、用量入 `usage_records`、日预算（默认 0.5 元）与超限拒绝。实时语音链路未改动。
+2. **DB v7**：`memory_vectors / memory_events / memory_event_links / agent_goals / agent_actions / agent_state / persona_diary / persona_traits`，全部 IF NOT EXISTS。
+3. **记忆 2.0**：本地向量（`LocalEmbedder`，512 维字符 n-gram 哈希）+ 混合召回（关键词/向量/时间/人物/重要度/事件关联，低置信才云端重排）+ 增量索引与后台回填；事件时间线（同系列保留历史、取最新为当前状态、已解决不再追问）；记忆整理一次调用同时产出 facts/events/traits/focus/profile。
+4. **自主智能体**（`core/agent/`）：AgentRuntime 45s 本地检查 + 20min 周期思考（世界指纹不变不调用模型）、WorldState、GoalManager（用户委托/自主目标）、ActionExecutor（安静/查询/整理/备话题/跟进/说话/计划增删改/延后/反思）、ReflectionEngine。
+5. **人格成长**：`persona_traits` 防抖学习（≥2 次证据才进提示词，冲突先降置信度）；每日反思真实调用 `qwen-plus` 生成日记；新增 `DiaryActivity`（设置页入口）。
+6. **调试与自动化**：`llm / agent / mem2 / event / diary / clock` 命令；`phase5_tests.py` 新增 `memory2`、`agent` 只读套件与 `--allow-model`。
+
+**实测证据（vivo 10AD141NKB0011G）**
+- build PASS（arm64 96.5MB）；deploy PASS（13.1s，覆盖安装保留数据）；DB v7 升级成功（历史记忆 8 条可见）。
+- `memory2` 5/5 PASS：向量 8/8 建立、单条 <1ms；混合召回 retrieval=hybrid；事件/日记/时钟可读。
+- `agent` 6/6 PASS：运行时 running=true、世界状态可构建、目标可增删（测试目标已取消）、网关有 Key、反思状态可读、`agent tick` 真实模型调用 PASS。
+- 自主运行真实数据：今日 10 次真实调用，估算 ¥0.0043（qwen-flash/plus），经历 THINK→KEEP_QUIET 决策；达到每小时 6 次上限后 `hour_cap` 正确阻塞（验收 I 的费用/频率防线生效）。
+- `diary gen`：qwen-plus 1675 tokens，生成 297 字当日日记。
+- `speaker` 2/2 PASS（ORT 库恢复后声纹引擎正常）。
+
+**问题与结论**
+- **BGE(ONNX) BLOCKED**：主工程 `jniLibs/libonnxruntime.so`（sherpa 配套）与 `onnxruntime-android` Java JNI 无法共存——用 AAR 库时 `libsherpa-onnx-jni.so` 报 `cannot locate symbol OrtGetApiBase` 并崩溃；用 jniLibs 库时 ORT Java 报同一符号缺失。已尝试 1.28.0 / 1.15.1 + 显式 `System.loadLibrary("onnxruntime")`，均失败（4 次实测）。当前改用零依赖本地向量，BGE 模型资源保留在 assets，等 5.DEV.8（模型独立管理/独立进程）方案再启用。
+- WSA 不在线，破坏性套件与完整回归 BLOCKED。
 
 ## 2026-12-23 Phase 5.2.1：Code Review 十项修复（vivo 构建+部署+只读回归 PASS）
 

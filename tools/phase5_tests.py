@@ -232,14 +232,90 @@ def test_household(args):
     return results
 
 
+def test_memory2(args):
+    """P5.4 记忆 2.0 只读验证：向量索引状态、混合召回、事件时间线、日记。"""
+    adb, serial = require_target(args.target, args.serial)
+    ensure_app(adb, serial)
+    results = []
+
+    st = debug_cmd(adb, serial, "mem2 status", wait=12)
+    vec = (st or {}).get("vectors") or {}
+    results.append(("向量索引状态", bool(st and st.get("ok")) and vec.get("dim", 0) > 0,
+                    {"vectors": vec.get("vectors_current"), "missing": vec.get("missing"),
+                     "dim": vec.get("dim"), "loaded": (vec.get("embedder") or {}).get("loaded")}))
+
+    ev = debug_cmd(adb, serial, "event list")
+    results.append(("事件时间线读取", bool(ev and ev.get("ok")),
+                    {"count": (ev or {}).get("count"), "open": (ev or {}).get("open")}))
+
+    sr = debug_cmd(adb, serial, "mem2 search 咖啡", wait=15)
+    results.append(("混合召回", bool(sr and sr.get("ok")),
+                    {"retrieval": (sr or {}).get("retrieval"), "hits": len((sr or {}).get("hits") or []),
+                     "vector_hits": (sr or {}).get("vector_hits"), "ms": (sr or {}).get("ms")}))
+
+    dy = debug_cmd(adb, serial, "diary list")
+    results.append(("日记读取", bool(dy and dy.get("ok")), {"count": (dy or {}).get("count")}))
+
+    ck = debug_cmd(adb, serial, "clock state")
+    results.append(("可注入时钟", bool(ck and "day" in (ck or {})),
+                    {"offset_ms": (ck or {}).get("offset_ms"), "day": (ck or {}).get("day")}))
+    return results
+
+
+def test_agent(args):
+    """P5.5/P5.6 自主智能体只读验证：运行时状态、世界状态、目标、反思、模型网关。"""
+    adb, serial = require_target(args.target, args.serial)
+    ensure_app(adb, serial)
+    results = []
+    allow_model = bool(getattr(args, "allow_model", False))
+
+    st = debug_cmd(adb, serial, "agent state", wait=15)
+    cfg = (st or {}).get("config") or {}
+    results.append(("智能体运行状态", bool(st and st.get("running") is not None),
+                    {"running": (st or {}).get("running"), "enabled": (st or {}).get("enabled"),
+                     "think_interval_min": cfg.get("think_interval_min"),
+                     "last_skipped": (st or {}).get("last_skipped")}))
+
+    wd = debug_cmd(adb, serial, "agent world", wait=15)
+    results.append(("世界状态构建", bool(wd and "day" in wd),
+                    {"hour": (wd or {}).get("hour"), "open_events": len((wd or {}).get("open_events") or []),
+                     "goals": len((wd or {}).get("goals") or [])}))
+
+    gl = debug_cmd(adb, serial, "agent goals")
+    results.append(("目标列表", bool(gl and gl.get("ok")), {"count": len((gl or {}).get("goals") or [])}))
+
+    llm = debug_cmd(adb, serial, "llm state", wait=12)
+    results.append(("模型网关状态", bool(llm and (llm or {}).get("tasks")),
+                    {"has_key": (llm or {}).get("has_key"),
+                     "budget": ((llm or {}).get("budget") or {}).get("spent_today_yuan")}))
+
+    rf = debug_cmd(adb, serial, "agent state", wait=10)
+    results.append(("每日反思状态", bool(rf and (rf or {}).get("reflection")),
+                    {"reflected_today": ((rf or {}).get("reflection") or {}).get("reflected_today"),
+                     "should_run": ((rf or {}).get("reflection") or {}).get("should_run")}))
+
+    if allow_model:
+        tk = debug_cmd(adb, serial, "agent tick", wait=75)
+        results.append(("自主思考一次（真实模型）", bool(tk and tk.get("ok")),
+                        {"skipped": (tk or {}).get("skipped"),
+                         "action": ((tk or {}).get("result") or {}).get("decision_action"),
+                         "ms": (tk or {}).get("ms")}))
+    else:
+        results.append(("自主思考一次（真实模型）", None, {"note": "需 --allow-model 才调用真实模型"}))
+    return results
+
+
 def main():
     import argparse
     p = argparse.ArgumentParser(description="Phase 5 功能验证")
-    p.add_argument("suite", nargs="?", default="all", choices=["speaker", "household", "all"])
+    p.add_argument("suite", nargs="?", default="all",
+                   choices=["speaker", "household", "memory2", "agent", "all"])
     p.add_argument("--target", choices=["wsa", "vivo"], default="wsa")
     p.add_argument("-s", "--serial")
     p.add_argument("--allow-destructive", action="store_true",
                    help="允许清空/覆盖声纹、写入测试留言（仅 --target wsa 生效；vivo 永远只读）")
+    p.add_argument("--allow-model", action="store_true",
+                   help="允许消耗少量真实模型调用（自主思考/复盘默认跳过）")
     args = p.parse_args()
 
     suites = []
@@ -247,6 +323,10 @@ def main():
         suites.append(("speaker", test_speaker))
     if args.suite in ("household", "all"):
         suites.append(("household", test_household))
+    if args.suite in ("memory2", "all"):
+        suites.append(("memory2", test_memory2))
+    if args.suite in ("agent", "all"):
+        suites.append(("agent", test_agent))
 
     t0 = time.time()
     all_ok = True

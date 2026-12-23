@@ -86,6 +86,13 @@ class ContextBuilder(ctx: Context) {
             sb.append('\n')
         }
 
+        // P5.4 事件时间线：进行中 / 最近已解决（已解决的不再当作未解决追问）
+        try {
+            val timeline = com.deskpet.eyes.core.memory.MemoryEventStore(appCtx).promptSuffix()
+            if (timeline.isNotBlank()) sb.append(timeline.trim()).append('\n')
+        } catch (_: Exception) {
+        }
+
         // P5.2.1 修复9：对话摘要是两人共享的，身份隔离完成前不注入，避免把另一人的内容带进来
         // 最近跨会话消息：只取当前说话人本人的发言 + 其对应回答，防止跨身份上下文泄露
         val history = recentHistoryScoped(conversationId, currentSessionId, 40)

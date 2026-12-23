@@ -169,6 +169,76 @@ class MemoryConsolidator(private val ctx: Context) {
                 rejected++
             }
         }
+        // ---------------- P5.4 同一次调用里的结构化输出 ----------------
+        // 事件时间线：同一系列追加一行进展，保留历史；已解决的状态不会被当成"还没解决"
+        val eventStore = MemoryEventStore(appCtx)
+        val evArr = parsed.optJSONArray("events") ?: JSONArray()
+        var eventsSaved = 0
+        for (i in 0 until minOf(evArr.length(), 6)) {
+            val o = evArr.optJSONObject(i) ?: continue
+            val title = o.optString("title").trim().take(60)
+            if (title.length < 2) continue
+            if (SENSITIVE.containsMatchIn(title)) continue
+            if (MemoryRules.isTombstoned(title, tombstones)) continue
+            val summary = o.optString("summary").trim().take(120)
+            val series = o.optString("series").trim().take(40)
+            val id = eventStore.append(
+                title = title,
+                status = EventStatus.from(o.optString("status")),
+                summary = summary,
+                seriesKey = series,
+                source = "USER_STATEMENT",
+                confidence = 0.8f,
+                importance = 0.55f,
+            )
+            if (id != null) {
+                eventsSaved++
+                if (summary.length >= 4) eventStore.linkByContent(id, summary)
+            }
+        }
+        // 交流偏好：缓慢学习（需要多次证据才落到提示词，单次偶然反馈不会改变长期人格）
+        val traitsArr = parsed.optJSONArray("traits") ?: JSONArray()
+        var traitsSaved = 0
+        val growth = com.deskpet.eyes.core.persona.PersonaGrowth.get(appCtx)
+        for (i in 0 until minOf(traitsArr.length(), 5)) {
+            val o = traitsArr.optJSONObject(i) ?: continue
+            val key = o.optString("key").trim().lowercase().take(40)
+            val value = o.optString("value").trim().take(80)
+            if (key.length < 2 || value.length < 2) continue
+            if (growth.learn(key, value, o.optDouble("confidence", 0.6).toFloat(), "consolidate")) traitsSaved++
+        }
+        // 关注点 / 情绪：只作为短期状态，丢失也无所谓（不写长期事实）
+        val focusArr = parsed.optJSONArray("focus") ?: JSONArray()
+        val emotion = parsed.optString("user_emotion", "").trim().take(20)
+        try {
+            val focus = JSONArray()
+            for (i in 0 until minOf(focusArr.length(), 3)) {
+                val s = focusArr.optString(i).trim().take(60)
+                if (s.isNotEmpty()) focus.put(s)
+            }
+            val p = appCtx.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE)
+            p.edit()
+                .putString("focus_items", focus.toString())
+                .putString("last_emotion", emotion)
+                .putLong("focus_at", System.currentTimeMillis())
+                .apply()
+        } catch (_: Exception) {
+        }
+        // 画像：只在身份已知时更新，避免串人
+        val profileArr = parsed.optJSONArray("profile") ?: JSONArray()
+        if (com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown) {
+            for (i in 0 until minOf(profileArr.length(), 5)) {
+                val o = profileArr.optJSONObject(i) ?: continue
+                val k = o.optString("key").trim().take(20)
+                val v = o.optString("value").trim().take(60)
+                if (k.length in 1..20 && v.length in 1..60 && !SENSITIVE.containsMatchIn(v)) {
+                    try {
+                        repos.profiles.put(k, v, 0.8f, null)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
         try {
             com.deskpet.eyes.core.metrics.LatencyRegistry.record("mem_consolidate", ms)
         } catch (_: Exception) {
@@ -176,10 +246,11 @@ class MemoryConsolidator(private val ctx: Context) {
         Log.i(
             TAG,
             "MEM_CONSOLIDATE ok=true users=${batch.size} facts=${arr.length()} kept=$kept rejected=$rejected " +
-                "ms=$ms model=${model()} pending_left=${pendingUserMessages().size}",
+                "events=$eventsSaved traits=$traitsSaved ms=$ms model=${model()} pending_left=${pendingUserMessages().size}",
         )
         return result.put("ok", true).put("users", batch.size).put("facts", arr.length())
-            .put("kept", kept).put("rejected", rejected).put("ms", ms).put("model", model())
+            .put("kept", kept).put("rejected", rejected).put("events", eventsSaved)
+            .put("traits", traitsSaved).put("ms", ms).put("model", model())
             .put("saved", saved).put("pending_left", pendingUserMessages().size)
             .put("until_ts", consolidatedUntil())
     }
@@ -212,61 +283,44 @@ class MemoryConsolidator(private val ctx: Context) {
     }
 
     private fun callModel(transcript: String): JSONObject? {
-        val key = SecureStore.get(appCtx).ifBlank { BuildConfig.QWEN_API_KEY }.trim()
-        if (key.isEmpty()) return null
         val settings = VoiceStore(appCtx).load()
-        val host = if (settings.region == "singapore") "dashscope-intl.aliyuncs.com" else "dashscope.aliyuncs.com"
-        val url = "https://$host/api/v1/services/aigc/text-generation/generation"
-        val system = "你是记忆整理助手。从对话中提取值得长期记住的、用户本人的稳定事实，只输出 JSON，不要解释。\n" +
+        val system = "你是家庭陪伴机器人的记忆整理助手。从对话中提取结构化信息，只输出 JSON，不要解释。\n" +
             "要求：\n" +
-            "1. 只提取：称呼/姓名、稳定偏好、人物关系、物品位置、项目进展、经历、长期习惯、明确计划。\n" +
-            "2. 不提取：寒暄、临时情绪、助手说的话、一次性的时间安排、密码/验证码/证件/银行卡/密钥等敏感信息。\n" +
-            "3. 同一主题只输出一条；用第三人称「用户…」描述，每条 6~40 字。\n" +
-            "4. 没有值得记住的内容就输出 {\"facts\":[]}。\n" +
-            "输出格式：{\"facts\":[{\"type\":\"PREFERENCE\",\"content\":\"用户喜欢喝拿铁\",\"importance\":0.7}]}\n" +
-            "type 可选：BASIC_INFO, PREFERENCE, RELATIONSHIP, ITEM_LOCATION, PROJECT, GOAL, HABIT, EVENT, INTEREST。"
-        val body = JSONObject()
-            .put("model", model())
-            .put(
-                "input",
-                JSONObject().put(
-                    "messages",
-                    JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", system))
-                        .put(JSONObject().put("role", "user").put("content", transcript)),
-                ),
-            )
-            .put(
-                "parameters",
-                JSONObject().put("result_format", "message").put("max_tokens", 600).put("temperature", 0.1),
-            )
-        return try {
-            val req = Request.Builder().url(url).header("Authorization", "Bearer $key")
-                .header("Content-Type", "application/json")
-                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-            client.newCall(req).execute().use { resp ->
-                val text = resp.body?.string() ?: ""
-                if (!resp.isSuccessful) {
-                    Log.w(TAG, "MEM_CONSOLIDATE_HTTP ${resp.code}")
-                    return null
-                }
-                val payload = JSONObject(text)
-                val output = payload.optJSONObject("output") ?: JSONObject()
-                val content = output.optJSONArray("choices")?.optJSONObject(0)
-                    ?.optJSONObject("message")?.optString("content") ?: ""
-                val usage = payload.optJSONObject("usage") ?: JSONObject()
-                recordUsage(
-                    usage.optInt("input_tokens", 0),
-                    usage.optInt("output_tokens", 0),
-                    usage.optInt("total_tokens", 0),
-                    content.length,
-                )
-                parseFacts(content)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "MEM_CONSOLIDATE_ERR ${e.javaClass.simpleName}")
-            null
-        }
+            "1. facts：只提取用户本人的稳定事实（称呼/姓名、稳定偏好、人物关系、物品位置、项目进展、经历、长期习惯、明确计划）。\n" +
+            "   不提取寒暄、临时情绪、助手说的话、一次性的时间安排、密码/验证码/证件/银行卡/密钥等敏感信息。\n" +
+            "   同一主题只输出一条；用第三人称「用户…」描述，每条 6~40 字。\n" +
+            "2. events：值得持续跟踪的事情（正在做的事、计划、遇到的问题），同一件事必须复用同一个 series（稳定的英文短标签）。\n" +
+            "   status 只能是 PLANNED（计划中）/ACTIVE（进行中）/DONE（已完成）/POSTPONED（延期）/CANCELLED（取消）/UNKNOWN。\n" +
+            "   如果用户说某件事已经解决/完成了，对应事件的 status 必须是 DONE，不要继续保持进行中。\n" +
+            "   summary 写这次的新进展（10~30 字）。\n" +
+            "3. traits：用户对交流方式的偏好（回答长度、是否喜欢玩笑、喜欢的话题、什么时间适合关心、什么会打扰他、知识背景）。\n" +
+            "   只在用户明确表达偏好或明显反馈时输出，key 用英文短语（如 answer_length / humor / topics / care_time / annoyance / background），value 用一句话中文。\n" +
+            "4. user_emotion：用户当前情绪（一个词，没有就留空）。\n" +
+            "5. focus：接下来值得关注但还不确定的事项（最多 3 条，没有就空数组）。\n" +
+            "6. profile：可以更新的用户画像键值（没有就空数组）。\n" +
+            "全部字段都可以为空。没有值得记住的内容时输出 {\"facts\":[],\"events\":[],\"traits\":[],\"focus\":[],\"profile\":[]}。\n" +
+            "输出格式：{\"facts\":[{\"type\":\"PREFERENCE\",\"content\":\"用户喜欢喝拿铁\",\"importance\":0.7}]," +
+            "\"events\":[{\"series\":\"pcie_debug\",\"title\":\"调试PCIe\",\"status\":\"DONE\",\"summary\":\"地址映射问题已修复\"}]," +
+            "\"traits\":[{\"key\":\"answer_length\",\"value\":\"用户希望回答尽量短\",\"confidence\":0.7}]," +
+            "\"user_emotion\":\"平静\",\"focus\":[\"关注元旦出行计划\"],\"profile\":[{\"key\":\"姓名\",\"value\":\"小李\"}]}\n" +
+            "facts.type 可选：BASIC_INFO, PREFERENCE, RELATIONSHIP, ITEM_LOCATION, PROJECT, GOAL, HABIT, EVENT, INTEREST。\n" +
+            "只根据对话里明确出现的内容输出；不要推测、不要编造。"
+        val r = com.deskpet.eyes.core.ai.LlmGateway.get(appCtx).chat(
+            task = com.deskpet.eyes.core.ai.LlmGateway.Tasks.CONSOLIDATE,
+            messages = listOf(
+                com.deskpet.eyes.core.ai.ChatMsg("system", system),
+                com.deskpet.eyes.core.ai.ChatMsg("user", transcript),
+            ),
+            jsonMode = true,
+            maxTokens = 900,
+            temperature = 0.1,
+            timeoutSec = settings.idleTimeoutSec.coerceIn(12, 30),
+            budgeted = false,
+            estimatedTokens = transcript.length / 2 + 900,
+        )
+        Log.i(TAG, "MEM_CONSOLIDATE_CALL ok=${r.ok} model=${r.model} tokens=${r.tokensIn}/${r.tokensOut} ms=${r.ms}")
+        if (!r.ok) return null
+        return parseFacts(r.text)
     }
 
     /** 从模型输出里抠出 JSON（容忍 ```json 包裹或前后多余文字）。 */
@@ -278,7 +332,7 @@ class MemoryConsolidator(private val ctx: Context) {
         if (start >= 0 && end > start) {
             try {
                 val o = JSONObject(text.substring(start, end + 1))
-                if (o.has("facts")) return o
+                if (o.has("facts") || o.has("events") || o.has("traits")) return o
             } catch (_: Exception) {
             }
         }

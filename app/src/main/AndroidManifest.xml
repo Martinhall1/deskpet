@@ -69,6 +69,13 @@
             android:exported="true"
             android:label="家庭成员"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- P5.6 朵朵的日记：真实事件/行动/可解释决策摘要 -->
+        <activity
+            android:name=".DiaryActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="朵朵的日记"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <!-- P4.5 本地备用闹钟广播（仅应用内 PendingIntent 触发，不对外导出） -->
         <receiver
             android:name=".server.AlarmReceiver"

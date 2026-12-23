@@ -30,6 +30,7 @@ class DeskPetDb private constructor(ctx: Context) :
         migrateV3toV4(db)
         migrateV4toV5(db)
         migrateV5toV6(db)
+        migrateV6toV7(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -39,6 +40,127 @@ class DeskPetDb private constructor(ctx: Context) :
         if (oldVersion < 4) migrateV3toV4(db)
         if (oldVersion < 5) migrateV4toV5(db)
         if (oldVersion < 6) migrateV5toV6(db)
+        if (oldVersion < 7) migrateV6toV7(db)
+    }
+
+    /**
+     * v7（P5.4/5.5/5.6）：记忆 2.0 与自主智能体。
+     * - memory_vectors：本地 BGE 向量（按 memory_id 增量更新，模型更换时按 model 标签重建）；
+     * - memory_events / memory_event_links：事件时间线（同一系列事件保留历史进展）；
+     * - agent_goals / agent_actions / agent_state：自主目标、行动审计与运行时状态（重启保留）；
+     * - persona_diary / persona_traits：日记与缓慢成长的人格偏好（分成员）。
+     * 全部 CREATE IF NOT EXISTS，不删旧数据。
+     */
+    private fun migrateV6toV7(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_vectors(
+                memory_id TEXT PRIMARY KEY,
+                model TEXT NOT NULL,
+                dim INTEGER NOT NULL,
+                vec BLOB NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mvec_model ON memory_vectors(model, updated_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_events(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                series_key TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'UNKNOWN',
+                summary TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'USER_STATEMENT',
+                confidence REAL NOT NULL DEFAULT 0.7,
+                importance REAL NOT NULL DEFAULT 0.5,
+                occurred_at INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                valid INTEGER NOT NULL DEFAULT 1
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mevent_owner ON memory_events(owner, status, updated_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mevent_series ON memory_events(series_key, updated_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_event_links(
+                event_id TEXT NOT NULL,
+                memory_id TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'EVIDENCE',
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY(event_id, memory_id)
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS agent_goals(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT 'SELF',
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                priority INTEGER NOT NULL DEFAULT 5,
+                steps TEXT NOT NULL DEFAULT '[]',
+                progress TEXT NOT NULL DEFAULT '',
+                next_check_at INTEGER NOT NULL DEFAULT 0,
+                check_count INTEGER NOT NULL DEFAULT 0,
+                last_action_at INTEGER NOT NULL DEFAULT 0,
+                source_memory_id TEXT NOT NULL DEFAULT '',
+                dedupe_key TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_agoal_status ON agent_goals(status, next_check_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS agent_actions(
+                id TEXT PRIMARY KEY,
+                goal_id TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '{}',
+                result TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'DONE',
+                cost_ms INTEGER NOT NULL DEFAULT 0,
+                tokens INTEGER NOT NULL DEFAULT 0,
+                dedupe_key TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_aaction_time ON agent_actions(created_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS agent_state(
+                k TEXT PRIMARY KEY,
+                v TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS persona_diary(
+                id TEXT PRIMARY KEY,
+                day TEXT NOT NULL,
+                owner TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                stats TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL,
+                UNIQUE(day, owner)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_pdiary_day ON persona_diary(day)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS persona_traits(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0.5,
+                evidence_count INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(owner, key)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ptrait_owner ON persona_traits(owner, updated_at)")
+        val now = System.currentTimeMillis()
+        db.execSQL("INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (7, $now, 'v7 p5.4 memory2 + p5.5 agent + p5.6 persona growth')")
+        Log.i(TAG, "DB_MIGRATED v7")
     }
 
     /**
@@ -449,7 +571,7 @@ class DeskPetDb private constructor(ctx: Context) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 6
+        const val DB_VERSION = 7
 
         @Volatile private var instance: DeskPetDb? = null
 

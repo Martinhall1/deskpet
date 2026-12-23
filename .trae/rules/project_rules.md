@@ -43,14 +43,14 @@
 - 进度：docs/PROGRESS.md（每次会话开始先读此文件）
 - 技能与脚本索引：docs/TOOL_REGISTRY.md
 
-## WSA 优先测试规则（2026-12 起）
+## 真机优先与开发基础设施（Phase 5.DEV，2026-12 起）
 
-25. 默认在 WSA 上开发、调试、自动化测试；`python tools/run_tests.py --smoke --target wsa` 是标准回归入口。
-26. 所有 adb 操作必须显式指定目标设备（`--target wsa|vivo` 或 `-s 序列号`），禁止依赖「只有一台设备」的隐式行为。
-27. WSA 不可用时直接报错并继续其他可做的工作，**禁止自动把 APK 装到 vivo**。
-28. 阶段版本在 WSA 验证通过后，再集中部署 vivo 做真机验收；WSA 结果不能当作真机结果。
-29. 日常回归默认走 Mock 供应商（`voice mock`），不消耗付费 API；真实云端调用由用户主动发起。
-30. 真机专属能力（回声消除、真实拾音、功耗、温度、OriginOS 兼容）必须在 docs 中标注为真机项，WSA 通过不算 PASS。
+25. 默认在 vivo 真机开发验证（长期连接），默认只编 arm64-v8a；WSA 仅在显式 `--target wsa` 时使用，不再作为默认回归环境。
+26. 所有 adb 操作必须显式指定目标设备（`--target vivo|wsa` 或 `-s 序列号`）；设备掉线只重连当前目标，禁止自动切换设备。
+27. 日常入口统一用 `python tools/dev.py`：`status / build / deploy / quick / test / smoke / regression / logs / config / perf`。
+28. 增量策略：源码摘要未变跳过编译；APK 摘要与设备安装记录一致跳过安装；禁止用旧 APK 覆盖新构建。
+29. 运行时调参走 `python tools/dev.py config ...`（白名单 + 范围校验 + 导入导出），仅 Debug 构建开放，正式版不得暴露。
+30. 测试分级 L0/L1/L2/L3，优先事件轮询替代固定 sleep；真实数据保护：vivo 默认只读，清空/覆盖声纹、写入测试留言仅允许 `--target wsa --allow-destructive`。日常回归默认 Mock 供应商，不消耗付费 API；真机专属项（回声/拾音/功耗/温度/OriginOS）必须标注真机，WSA 通过不算 PASS。
 
 ## 执行效率规范（2026-12 起）
 

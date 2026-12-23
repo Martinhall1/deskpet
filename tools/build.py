@@ -35,8 +35,8 @@ def main():
     p.add_argument("--release", action="store_true", help="构建 release 变体")
     p.add_argument("--offline", action="store_true", help="Gradle 离线模式（优先用本地缓存）")
     p.add_argument("--project", default=None, help="Gradle 工程根目录（默认根目录，无则用 android-smoke）")
-    p.add_argument("--target", choices=["wsa", "vivo", "auto"], default="auto",
-                   help="按目标设备选择 ABI：wsa→x86_64，vivo→arm64-v8a，auto→通用包")
+    p.add_argument("--target", choices=["wsa", "vivo", "auto"], default="vivo",
+                   help="按目标设备选择 ABI：vivo→arm64-v8a（默认，真机优先），wsa→x86_64，auto→通用包")
     p.add_argument("--abi", default=None, help="显式指定 ABI：arm64-v8a / x86_64 / universal")
     p.add_argument("--timeout", type=int, default=900)
     args = p.parse_args()

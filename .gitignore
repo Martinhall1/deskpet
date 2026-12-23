@@ -37,3 +37,6 @@ node_modules/
 __pycache__/
 .idea/
 .DS_Store
+
+# Phase 5.DEV 本地构建/部署状态与性能样本（含设备序列号，不入库）
+.dev/

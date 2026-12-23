@@ -559,6 +559,36 @@ class VoiceSession(
         if (appForeground && !isActive) refreshWakeState()
     }
 
+    /** Phase 5.DEV：运行时调参后立即应用（打断/门限类参数无需重开 App）。 */
+    fun reapplyRuntimeTuning() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { reapplyRuntimeTuning() }
+            return
+        }
+        settings = VoiceStore(appCtx).load()
+        try {
+            applyAudioMode(audio.profile)
+        } catch (_: Exception) {
+        }
+        try {
+            wake.threshold = settings.wakeThreshold
+            wake.score = settings.wakeScore
+        } catch (_: Exception) {
+        }
+        Log.i(
+            TAG,
+            "DEV_TUNING_APPLIED barge=${settings.bargeInThreshold} confirm=${settings.bargeInConfirmMs} " +
+                "echo=${settings.bargeInEchoMargin} follow=${settings.followUpSec}",
+        )
+    }
+
+    /** Phase 5.DEV：播放增益即时生效（下一帧开始）。 */
+    fun setOutputGainNow(g: Float) {
+        audio.outputGain = g.coerceIn(0.5f, 3f)
+    }
+
+    fun outputGainNow(): Float = audio.outputGain
+
     /** 闹钟开始响铃：立即结束/暂停语音会话与本地监听，防止扬声器回声触发自问自答。 */
     fun onAlarmStarted() {
         if (Looper.myLooper() != Looper.getMainLooper()) {

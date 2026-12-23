@@ -74,17 +74,28 @@ def push_wav(adb, serial, local: str) -> str:
 
 
 def ensure_app(adb, serial):
+    """应用已在前台时直接返回，避免每次测试固定等待 6 秒。"""
+    _, out, _ = run([adb, "-s", serial, "shell", "dumpsys", "activity", "activities"], timeout=20)
+    if f"{PKG}/.MainActivity" in (out or ""):
+        return
     run([adb, "-s", serial, "shell", "am", "start", "-n", f"{PKG}/.MainActivity"], timeout=60)
-    time.sleep(6)
+    # 冷启动等待首帧，最多 8s（每 0.5s 探测一次前台 Activity）
+    for _ in range(16):
+        time.sleep(0.5)
+        _, out, _ = run([adb, "-s", serial, "shell", "dumpsys", "activity", "activities"], timeout=20)
+        if f"{PKG}/.MainActivity" in (out or ""):
+            return
 
 
 def test_speaker(args):
     adb, serial = require_target(args.target, args.serial)
     ensure_app(adb, serial)
     results = []
+    destructive = bool(getattr(args, "allow_destructive", False)) and args.target == "wsa"
 
     # 1) 引擎加载（assets 首次加载在 WSA 上可达 30s，轮询等待）
     loaded = False
+    r = {}
     for _ in range(20):
         r = debug_cmd(adb, serial, "speaker state", wait=6)
         if r.get("loaded") or r.get("dim"):
@@ -93,7 +104,14 @@ def test_speaker(args):
         time.sleep(2)
     results.append(("声纹引擎加载", loaded, r))
 
-    # 2) 清空注册
+    if not destructive:
+        # 真实数据保护：vivo（或未显式授权）只做只读检查，不清空/覆盖任何声纹
+        st = debug_cmd(adb, serial, "household members", wait=6)
+        results.append(("成员名单可读", st.get("ok") is not False, st))
+        results.append(("注册/清空步骤", None, {"skipped": "需要 --target wsa --allow-destructive"}))
+        return results
+
+    # 2) 清空注册（仅 WSA 测试环境）
     debug_cmd(adb, serial, "speaker reset all")
 
     # 3) 注册 male：3 段样本
@@ -128,6 +146,19 @@ def test_household(args):
     adb, serial = require_target(args.target, args.serial)
     ensure_app(adb, serial)
     results = []
+    destructive = bool(getattr(args, "allow_destructive", False)) and args.target == "wsa"
+
+    if not destructive:
+        # 真实数据保护：只读查询，不创建/不投递/不确认任何留言
+        r = debug_cmd(adb, serial, "household state", wait=6)
+        results.append(("留言状态机可读", r.get("current_speaker") is not None, r.get("counts")))
+        r = debug_cmd(adb, serial, "household list", wait=6)
+        results.append(("留言列表可读", isinstance(r.get("messages"), list), {"count": len(r.get("messages", []))}))
+        st = debug_cmd(adb, serial, "household members", wait=6)
+        results.append(("成员名单可读", st.get("ok") is not False, {"count": len(st.get("members", []))}))
+        results.append(("创建/投递/确认步骤", None, {"skipped": "需要 --target wsa --allow-destructive"}))
+        return results
+
     stamp = str(int(time.time()))  # 唯一内容，避免历史数据干扰去重判断
 
     # 0) 重置当前说话人（避免上一次运行的 checkdue 残留）
@@ -148,29 +179,37 @@ def test_household(args):
     lst = r.get("messages", [])
     results.append(("列表含新留言", any(m.get("id") == mid for m in lst), {"count": len(lst)}))
 
-    # 4) 模拟女主人出现 → 触发投递检查
-    #    WSA 无 VoiceSession 会话时走空闲 TTS；TTS 不可用则回退 READY 且 attempts+1（防漏投正确行为）
-    run([adb, "-s", serial, "shell", "logcat", "-c"], timeout=30)
+    # 4) 模拟女主人出现 → 触发真实投递检查（READY→DELIVERING / 暂缓待重试）
     r = debug_cmd(adb, serial, "household checkdue owner_female")
     results.append(("接收人触发检查", r.get("triggered") is True, r.get("state", {}).get("counts")))
-    # 轮询等待投递日志（积压队列处理 + TTS 初始化可能耗时）
-    hmsg = []
+    # 用状态轮询替代 logcat 轮询与固定 sleep（vivo 单次 logcat -d 实测约 9s）
+    m = {}
+    mechanism_ok = False
     for _ in range(10):
-        time.sleep(1.5)
-        _, raw, _ = run([adb, "-s", serial, "shell", "logcat", "-d", "-s", "DeskPetVoice"], timeout=60)
-        hmsg = [l.split("HMSG")[-1].strip() for l in (raw or "").splitlines() if "HMSG" in l]
-        if any(("DELIVERY_STARTED" in l or "DELIVERY_DEFERRED" in l) for l in hmsg):
+        r = debug_cmd(adb, serial, f"household status {mid}")
+        m = r.get("message", {})
+        st = m.get("status")
+        if st in ("DELIVERING", "DELIVERED"):
+            mechanism_ok = True
             break
-    r = debug_cmd(adb, serial, f"household status {mid}")
-    m = r.get("message", {})
-    mechanism_ok = any(("DELIVERY_STARTED" in l or "DELIVERY_DEFERRED" in l) for l in hmsg)
-    results.append(("投递机制已触发(尝试或暂缓后可重试)", mechanism_ok and m.get("status") in ("DELIVERED", "READY"),
-                     {"status": m.get("status"), "attempts": m.get("attempts"), "logs": hmsg[:8]}))
-    # 5) 播放完成回执链：DELIVERING → playbackdone(false) → DELIVERED
-    debug_cmd(adb, serial, f"household set {mid} DELIVERING")
-    r = debug_cmd(adb, serial, "household playbackdone false")
-    results.append(("播放完成=DELIVERED",
-                     r.get("state", {}).get("counts", {}).get("DELIVERED", 0) >= 1, r.get("state")))
+        if st == "READY" and (m.get("attempts") or 0) > 0:
+            mechanism_ok = True  # 暂缓后保留 READY 等待下一次窗口，属于正确行为
+            break
+        time.sleep(0.6)
+    results.append(("投递机制已触发(尝试或暂缓后可重试)", mechanism_ok,
+                     {"status": m.get("status"), "attempts": m.get("attempts")}))
+
+    # 5) 播放完成回执链：真实状态机 READY→DELIVERING→DELIVERED
+    #    优先使用已由 checkdue 启动的投递；若仍在 READY（无空闲 TTS），用生产入口 deliver 启动
+    if m.get("status") == "READY":
+        debug_cmd(adb, serial, f"household deliver {mid}")
+    if m.get("status") != "DELIVERED":
+        r = debug_cmd(adb, serial, f"household playbackdone false {mid}")
+        done_ok = (r.get("state", {}).get("counts", {}).get("DELIVERED", 0) >= 1)
+        results.append(("播放完成=DELIVERED", done_ok, r.get("state")))
+    else:
+        r = debug_cmd(adb, serial, f"household status {mid}")
+        results.append(("播放完成=DELIVERED", True, r.get("message", {}).get("status")))
 
     # 6) 状态+回执
     r = debug_cmd(adb, serial, f"household status {mid}")
@@ -203,6 +242,8 @@ def main():
     p.add_argument("suite", nargs="?", default="all", choices=["speaker", "household", "all"])
     p.add_argument("--target", choices=["wsa", "vivo"], default="wsa")
     p.add_argument("-s", "--serial")
+    p.add_argument("--allow-destructive", action="store_true",
+                   help="允许清空/覆盖声纹、写入测试留言（仅 --target wsa 生效；vivo 永远只读）")
     args = p.parse_args()
 
     suites = []
@@ -216,6 +257,9 @@ def main():
     for name, fn in suites:
         print(f"\n===== {name} =====")
         for label, ok, detail in fn(args):
+            if ok is None:
+                print(f"  SKIP  {label}  {json.dumps(detail, ensure_ascii=False)[:200] if detail else ''}")
+                continue
             print(f"  {'PASS' if ok else 'FAIL'}  {label}  {json.dumps(detail, ensure_ascii=False)[:200] if not ok else ''}")
             all_ok = all_ok and ok
     print(f"\n===== Phase5 汇总（{time.time()-t0:.1f}s）=====")

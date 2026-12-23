@@ -14,6 +14,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.deskpet.eyes.core.dev.DevConfig
 import kotlin.math.sqrt
 
 /**
@@ -60,6 +61,8 @@ class AudioEngine(private val ctx: Context) {
     @Volatile var bargeInEchoMargin = 1.7f
     /** 打断冷却（毫秒）：避免连续误触发。 */
     @Volatile var bargeInCooldownMs = 900L
+    /** 播放软件增益（Phase 5.DEV 运行时参数，1.0=原始；下一帧立即生效）。 */
+    @Volatile var outputGain = 1f
 
     /** 输出是否被抑制（打断后丢弃迟到的音频帧，直到下一次 response.created）。 */
     @Volatile var outputMuted = false
@@ -129,6 +132,8 @@ class AudioEngine(private val ctx: Context) {
 
     fun start(): Boolean {
         if (running) return true
+        // 每次开会话读取一次运行时播放增益（Debug 调参后无需重装）
+        outputGain = DevConfig.float(ctx, "output_gain", 1f).coerceIn(0.5f, 3f)
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         // 不用 MODE_IN_COMMUNICATION：它会把输出强制路由到听筒，桌面场景根本听不清
         am.mode = AudioManager.MODE_NORMAL
@@ -532,6 +537,7 @@ class AudioEngine(private val ctx: Context) {
                 val epoch = outputEpoch
                 val wasPlaying = isPlaying
                 try {
+                    if (outputGain != 1f) applyGain(data, data.size, outputGain)
                     trk.write(data, 0, data.size)
                     if (epoch != outputEpoch || outputMuted) {
                         // 写入期间被打断：这一帧可能仍被播放，但不再计入播放状态

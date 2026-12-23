@@ -1,6 +1,20 @@
 # 项目进度
 
-更新时间：2026-12-23（Phase 5.2 八项可靠性修复完成；WSA：Phase5 功能 15/15 PASS，冒烟 8/9，唯一 FAIL 为历史已知 WSA 触摸注入限制）
+更新时间：2026-12-23（Phase 5.DEV P0 完成：真机优先 + 统一开发入口 + 增量构建/部署 + 运行时调参 + 测试隔离）
+
+## 2026-12-23 Phase 5.DEV：开发效率与真机自动化（P0，vivo 实测）
+
+- **真机优先**：`tools/dev.py` 默认 vivo / 仅 arm64-v8a；自动识别设备、掉线重连（reconnect + 重启 adb server），不自动切换设备。vivo arm64 已覆盖安装，数据保留。
+- **统一入口**：`status / build / deploy / quick / test / smoke / regression / logs / config / perf`；整合已有 build.py/deploy.py/run_tests.py/phase5_tests.py，不重复造轮子。
+- **增量构建**：Gradle Daemon + Build Cache + Configuration Cache + 并行 + 离线 + 单 ABI；源码摘要未变直接跳过编译。实测：配置变更后 106s，无修改 34s（36/37 任务 up-to-date，配置缓存复用），跳过仅 0s。
+- **增量部署**：源码摘要 + APK SHA1 + 设备安装记录三重校验；同 APK 已装跳过；实装 12.6s（73.9MB，自动确认 vivo 安装弹窗）。
+- **运行时调参**：新增 `core/dev/DevConfig`（白名单 16 项、范围校验、get/set/reset/export/import、即时生效）。声纹阈值/分差/最短语音、打断门限/确认/回声、VAD、连续交流、主动间隔、播放增益、模型名；仅 Debug 构建通过 `DebugReceiver` 暴露。vivo 实测 threshold 0.62 热更新生效并复位。
+- **声纹参数持久化**：SpeakerEngine 阈值改为 deskpet_devconfig 持久化，重启保留；播放增益接入 AudioEngine 下一帧生效。
+- **测试隔离**：vivo 默认只读；`--allow-destructive` 仅 `--target wsa` 生效。实测 vivo speaker 1.7s / household 7.4s 只读 PASS，破坏性步骤输出 SKIP。
+- **测试提速**：ensure_app 先探测前台避免固定 6s；留言套件用状态轮询替代 logcat 轮询（vivo 全量 logcat -d 实测 9s）。
+- **调试回执链**：新增 `household deliver <id>`（生产状态机 READY→DELIVERING）与 `household playbackdone <ok> <id>`（按 messageId 精确回执），移除测试直接改库状态与无差别批量标记。
+- 基准原始数据：`tools/output/perf_last.json`、`tools/output/raw/dev_logs_*.log`。
+- NOT TESTED：冷构建、单 Kotlin 文件改动构建耗时、常驻调试服务、模型资源独立更新、WSA 破坏性套件复跑。
 
 ## 2026-12-23 Phase 5.2：可靠性修复八项（WSA 验证通过，真机 NOT TESTED）
 

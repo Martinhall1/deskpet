@@ -342,13 +342,14 @@ class HouseholdManager private constructor(ctx: Context) {
             v.state == com.deskpet.eyes.voice.VoiceSession.State.LISTENING)
     }
 
-    /** 播放完成回执（由 delegate 在回答完成/播报结束时调用；打断则传 interrupted=true）。 */
-    fun onDeliveryPlaybackDone(interrupted: Boolean) {
-        var ids = synchronized(deliveringIds) { ArrayList(deliveringIds) }
-        synchronized(deliveringIds) { deliveringIds.removeAll(ids) }
-        if (ids.isEmpty()) {
-            // 兜底：直接处理所有 DELIVERING 状态的留言（覆盖测试注入/进程恢复场景）
-            ids = ArrayList(getActiveMessages(limit = 50).filter { it.status == "DELIVERING" }.map { it.id })
+    /** 播放完成回执（由 delegate 在回答完成/播报结束时调用；打断则传 interrupted=true）。
+     *  [explicitIds] 非空时只处理这些留言（测试/定向回执），绝不无差别批量标记成功。 */
+    fun onDeliveryPlaybackDone(interrupted: Boolean, explicitIds: List<String>? = null) {
+        val ids = if (explicitIds != null) {
+            synchronized(deliveringIds) { deliveringIds.removeAll(explicitIds.toSet()) }
+            ArrayList(explicitIds)
+        } else {
+            synchronized(deliveringIds) { ArrayList<String>(deliveringIds).also { deliveringIds.clear() } }
         }
         if (ids.isEmpty()) return
         for (id in ids) {
@@ -364,7 +365,23 @@ class HouseholdManager private constructor(ctx: Context) {
             }
             touchMessage(m)
         }
-        Log.i(TAG, "HMSG_DELIVERY_DONE interrupted=$interrupted ids=$ids")
+        Log.i(TAG, "HMSG_DELIVERY_DONE interrupted=$interrupted count=${ids.size}")
+    }
+
+    /** 测试/调试入口：按生产状态机开始投递（READY→DELIVERING），不做直接改库的旁路。 */
+    fun debugBeginDelivery(id: String): JSONObject {
+        val m = getMessage(id) ?: return JSONObject().put("ok", false).put("error", "message_not_found")
+        if (m.status in listOf("DELIVERED", "ACKNOWLEDGED", "CANCELLED", "EXPIRED")) {
+            return JSONObject().put("ok", false).put("error", "not_deliverable").put("status", m.status)
+        }
+        m.status = "DELIVERING"
+        m.attempts += 1
+        touchMessage(m)
+        synchronized(deliveringIds) { deliveringIds.add(id) }
+        receipt(id, "DELIVERING_STARTED", "debug")
+        Log.i(TAG, "HMSG_DELIVERY_STARTED id=$id mode=debug")
+        return JSONObject().put("ok", true).put("message", m.toJson())
+            .put("state", JSONObject(statsJson()))
     }
 
     /** 应用启动/恢复：DELIVERING 卡住的消息回 READY（可重试），防止漏投。 */

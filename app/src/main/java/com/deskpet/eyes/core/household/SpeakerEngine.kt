@@ -3,6 +3,7 @@ package com.deskpet.eyes.core.household
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
+import com.deskpet.eyes.core.dev.DevConfig
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import java.util.concurrent.ExecutorService
@@ -31,10 +32,25 @@ class SpeakerEngine(private val ctx: Context) {
         private set
     private val turnCounter = AtomicInteger(0)
 
-    /** 可调判定参数（SharedPreferences，管理界面/调试命令可改）。 */
+    /** 可调判定参数（deskpet_devconfig，管理界面/调试命令可改；重启后保留）。 */
     @Volatile var threshold: Float = 0.60f
+        private set
     @Volatile var margin: Float = 0.04f
+        private set
     @Volatile var minSpeechMs: Long = 1200L
+        private set
+
+    init {
+        reloadTuning()
+    }
+
+    /** 从运行时配置重新加载判定参数；下一轮识别立即生效。 */
+    fun reloadTuning() {
+        threshold = DevConfig.float(ctx, "speaker_threshold", 0.60f).coerceIn(0.3f, 0.95f)
+        margin = DevConfig.float(ctx, "speaker_margin", 0.04f).coerceIn(0f, 0.3f)
+        minSpeechMs = DevConfig.long(ctx, "speaker_min_speech_ms", 1200L).coerceIn(200L, 5000L)
+        Log.i(TAG, "SPEAKER_TUNING t=$threshold m=$margin min_ms=$minSpeechMs")
+    }
 
     val dim: Int get() = extractor?.dim() ?: 0
     val isLoaded: Boolean get() = extractor != null

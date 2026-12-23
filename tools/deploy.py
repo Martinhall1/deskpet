@@ -41,7 +41,7 @@ def main():
     p = argparse.ArgumentParser(description="安装 APK")
     p.add_argument("apk", nargs="?", help="APK 路径（默认自动查找构建输出）")
     p.add_argument("-s", "--serial", help="ADB 设备序列号")
-    add_target_arg(p)
+    add_target_arg(p, default="vivo")
     p.add_argument("--no-reinstall", action="store_true", help="不使用 -r 覆盖安装")
     args = p.parse_args()
 

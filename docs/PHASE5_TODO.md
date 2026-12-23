@@ -85,6 +85,31 @@
 
 注：修复7/8 部分内容在 P4.11.1 真机校准（commit df3eefb）已处理（raw 阈值/AGC 冻结），5.2 先复核现状再补缺。
 
+## 5.DEV 开发效率、真机自动化与快速调试（P0 已实施）
+
+> 目标：降低开发耗时、人工干预、Token 消耗与重复编译；不长期阻塞正式业务开发。
+
+| # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| 5.DEV.1 | 真机优先：默认 vivo、仅 arm64、自动识别/掉线重连、不切换设备 | PASS | `dev.py status` 识别 10AD141NKB0011G / arm64-v8a / 已安装 1.4 | 安装弹窗仍依赖 uiautomator 自动点击 |
+| 5.DEV.2 | 统一入口 `tools/dev.py`（status/build/deploy/quick/test/smoke/regression/logs/config/perf） | PASS | 编译→安装→只读测试→性能采样全链路实跑 | 持久化服务未做，见 5.DEV.7 |
+| 5.DEV.3 | 增量构建：Gradle Daemon/Build Cache/Configuration Cache/并行/离线/单 ABI | PASS | 配置缓存复用；无修改构建 34s（36/37 任务 up-to-date） | 单文件改动耗时待下一轮实测 |
+| 5.DEV.4 | 智能增量部署：源码摘要 + APK SHA1 + 设备安装记录三重校验 | PASS | 源码未变 SKIP；同 APK 已装 SKIP；实装 12.6s | 设备版本校验目前用本地标记+pm path |
+| 5.DEV.5 | 运行时参数中心 DevConfig（白名单/范围校验/导入导出/即时生效） | PASS | vivo 实测 list/get/set/reset；声纹阈值热更新 0.62 生效后复位 | 部分会话结构参数下一次会话生效（已在返回 note 标注） |
+| 5.DEV.6 | 测试分级与真实数据保护：vivo 默认只读；破坏性步骤仅 WSA+显式授权 | PASS | vivo speaker/household 只读套件 PASS；破坏性步骤 SKIP | 破坏性套件需在 WSA 复跑 |
+| 5.DEV.7 | 持久化调试服务（常驻 logcat/事件通道） | PARTIAL | `dev.py logs --follow` 可用；单次 logcat -d 实测 5–9s 为主要瓶颈 | 常驻服务收益评估后再决定是否引入 |
+| 5.DEV.8 | 模型资源独立更新（CAM++/BGE/ASR/VAD 与 APK 分离） | TODO | 评估安装 73MB/12.6s，拆分收益约节省若干秒传输 | 需运行时外部资源目录与完整性校验 |
+| 5.DEV.9 | 单文件改动构建耗时、冷构建、L1/L2/L3 耗时基线 | PARTIAL | 见 docs/PROGRESS.md 实测表 | 冷构建（清缓存）未执行 |
+| 5.DEV.10 | 自动化样本库与可注入时钟 | TODO | | 待 5.2/5.3 业务稳定后补 |
+
+基准（vivo 10AD141NKB0011G，真实测量）：
+- ADB `shell echo`：avg 136.8 / P50 135.9 / P95 155.6 ms（n=5）。
+- `pm path`：avg 173.1 / P50 169.5 / P95 187.3 ms（n=5）。
+- `logcat -d`（全量）：avg 9118 / P50 9357 / P95 9506 ms（n=3）；`-t 200` 截断后 `dev.py logs` 5.2s。
+- 安装：12.6s（73.9MB，含 vivo 安装弹窗自动确认）。
+- 构建：配置变更后 106s；无源码修改 34s；源码摘要未变直接 SKIP。
+- L1 只读套件：speaker 1.7s，household 7.4s（含成员声纹解密）。
+
 ## 5.3 统一大模型管理平台
 
 | # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |

@@ -48,6 +48,18 @@
 | phase3_regression.py | `python tools/phase3_regression.py --target wsa` | Phase 3 自动化回归（架构自检/唤醒/状态机/上下文/记忆/存在/休眠/工具），零付费 | PASS（WSA 30/30） |
 | power_probe.py | `python tools/power_probe.py --target wsa\|vivo --duration 600 --interval 5 --output ...` | 功耗与运行指标采样（电量/温度/CPU/PSS/网络/FPS/WakeLock） | PASS（WSA 15s 相对采样）；真机待采 |
 
+## Phase 5.DEV 新增（真机优先开发基础设施）
+
+| 入口 | 命令 | 用途 | 状态 |
+|---|---|---|---|
+| dev.py | `python tools/dev.py status\|build\|deploy\|quick [--force]` | 默认 vivo/arm64；源码摘要+APK SHA1+安装记录三重校验，未变化跳过编译/安装；掉线重连 | PASS（vivo 实装 12.6s；无修改构建 34s；跳过 0s） |
+| dev.py test | `python tools/dev.py test speaker\|household\|memory\|persona\|smoke` | L1 模块测试：vivo 默认只读，破坏性步骤仅 `--target wsa --allow-destructive` | PASS（vivo 只读 4 套） |
+| dev.py regression | `python tools/dev.py regression` | L3：smoke + speaker + household | PARTIAL（vivo 下自动只读；完整破坏性套件待 WSA） |
+| dev.py logs | `python tools/dev.py logs [--follow] [--crash] [--lines N]` | 增量/崩溃日志摘要，原始日志落 raw | PASS（-t 截断 5.2s） |
+| dev.py config | `python tools/dev.py config list\|get\|set\|reset\|export\|import` | 运行时调参（DevConfig 白名单 16 项，Debug 专用） | PASS（vivo 热更新声纹阈值实测） |
+| dev.py perf | `python tools/dev.py perf` | ADB/日志/构建/安装耗时采样（avg/P50/P95） | PASS（样本见 tools/output/perf_last.json） |
+| phase5_tests.py | `python tools/phase5_tests.py speaker\|household\|all --target vivo\|wsa [--allow-destructive]` | P5.0/P5.1 功能验证；vivo 只读，WSA 破坏性需显式授权 | PASS（vivo 只读；WSA 待复跑） |
+
 ## Phase 4 新增（xiaoqi-core，独立于 tools/）
 
 | 入口 | 命令 | 用途 | 状态 |

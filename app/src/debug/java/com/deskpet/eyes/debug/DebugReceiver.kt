@@ -84,6 +84,10 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "usage" -> com.deskpet.eyes.voice.ChatStore(context).usageSummaryJson()
 
+            // Phase 5.DEV：运行时参数中心（白名单、范围校验、导入导出），无需重装即可调参
+            cmd == "devconfig" || cmd.startsWith("devconfig ") ->
+                com.deskpet.eyes.core.dev.DevConfig.handle(context, cmd.removePrefix("devconfig").trim())
+
             cmd == "db" -> """{"ok":true,"last":${ChatStore(context).lastSessionJson()}}"""
 
             cmd == "db list" -> """{"ok":true,"sessions":${ChatStore(context).recentSessionsJson(5)}}"""
@@ -1327,9 +1331,10 @@ class DebugReceiver : BroadcastReceiver() {
                         val t = Regex("t=([0-9.]+)").find(tail)?.groupValues?.get(1)?.toFloatOrNull()
                         val m = Regex("m=([0-9.]+)").find(tail)?.groupValues?.get(1)?.toFloatOrNull()
                         val ms = Regex("ms=(\\d+)").find(tail)?.groupValues?.get(1)?.toLongOrNull()
-                        if (t != null) engine.threshold = t
-                        if (m != null) engine.margin = m
-                        if (ms != null) engine.minSpeechMs = ms
+                        if (t != null) com.deskpet.eyes.core.dev.DevConfig.set(context, "speaker_threshold", t.toString())
+                        if (m != null) com.deskpet.eyes.core.dev.DevConfig.set(context, "speaker_margin", m.toString())
+                        if (ms != null) com.deskpet.eyes.core.dev.DevConfig.set(context, "speaker_min_speech_ms", ms.toString())
+                        engine.reloadTuning()
                         engine.statsJson()
                     }
                     cmd.startsWith("speaker feed") -> feedIdentify(context, engine, tail)
@@ -1416,9 +1421,17 @@ class DebugReceiver : BroadcastReceiver() {
                     }
                 }
                 cmd.startsWith("household playbackdone") -> {
-                    val interrupted = tail.trim().equals("true", true)
-                    hm.onDeliveryPlaybackDone(interrupted)
-                    """{"ok":true,"interrupted":$interrupted,"state":${hm.statsJson()}}"""
+                    // 可选第二参数为 messageId：只对该条留言生效，避免无差别批量标记成功
+                    val parts = tail.trim().split(Regex("\\s+"))
+                    val interrupted = parts.firstOrNull()?.equals("true", true) == true
+                    val id = parts.getOrNull(1)?.trim().orEmpty()
+                    hm.onDeliveryPlaybackDone(interrupted, if (id.isBlank()) null else listOf(id))
+                    """{"ok":true,"interrupted":$interrupted,"id":"$id","state":${hm.statsJson()}}"""
+                }
+                cmd.startsWith("household deliver") -> {
+                    // 测试入口：走生产状态机 READY→DELIVERING（不直接改数据库状态）
+                    val id = tail.trim()
+                    hm.debugBeginDelivery(id).toString()
                 }
                 cmd.startsWith("household ack") -> {
                     hm.acknowledge(speakerFrom(tail.trim())).toString()

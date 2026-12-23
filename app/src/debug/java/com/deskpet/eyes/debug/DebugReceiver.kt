@@ -1544,6 +1544,11 @@ class DebugReceiver : BroadcastReceiver() {
         return try {
             when {
                 rest.isBlank() || rest == "state" -> gw.stateJson().toString()
+                rest == "catalog" -> org.json.JSONObject()
+                    .put("ok", true)
+                    .put("models", com.deskpet.eyes.core.ai.LlmGateway.ModelCatalog.json())
+                    .put("tasks", gw.taskCatalog())
+                    .toString()
                 rest == "budget" -> gw.budgetJson().toString()
                 rest == "usage" -> gw.usageToday().toString()
                 rest.startsWith("budget set ") -> {

@@ -32,6 +32,14 @@ class SpeakerEngine(private val ctx: Context) {
         private set
     private val turnCounter = AtomicInteger(0)
 
+    // P5.7 声纹自动学习：高置信 MATCH 轮次把 embedding 追加为成员新段（加密存储，上限裁剪）。
+    // 排除项：短语音、低相似度/低分差、朵朵自身播报期间、学习关闭；同成员 10 分钟内最多学 1 段。
+    @Volatile private var lastLearnAt = HashMap<String, Long>()
+    /** 冷启动缓存：最近一次 UNKNOWN 轮的 embedding（仅内存，15s 有效），用于「我是XX」自助绑定。 */
+    @Volatile private var pendingBootstrap: Pair<FloatArray, Long>? = null
+    @Volatile var autoLearnCount = 0
+        private set
+
     /** 可调判定参数（deskpet_devconfig，管理界面/调试命令可改；重启后保留）。 */
     @Volatile var threshold: Float = 0.60f
         private set
@@ -168,7 +176,13 @@ class SpeakerEngine(private val ctx: Context) {
                 runner = max
             }
         }
-        if (!anyRef) return result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs)
+        if (!anyRef) {
+            // 冷启动候选：还没有可匹配的注册段时，缓存较长语音的 embedding，等「我是XX」自助绑定
+            if (speechMs >= 2000L && DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)) {
+                pendingBootstrap = emb to System.currentTimeMillis()
+            }
+            return result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs)
+        }
         val (spk, sim) = best!!
         val decision = when {
             sim < threshold -> "UNKNOWN_LOW"
@@ -178,7 +192,70 @@ class SpeakerEngine(private val ctx: Context) {
         val speaker = if (decision == "MATCH") spk else SpeakerId.UNKNOWN
         val turn = result(speaker, sim, runner, decision, inferMs)
         Log.i(TAG, "SPEAKER_TURN $turn")
+        if (decision == "MATCH") autoLearn(spk, emb, sim, runner, speechMs)
+        else if (speechMs >= 2000L) pendingBootstrap = emb to System.currentTimeMillis()
         return turn
+    }
+
+    /**
+     * P5.7 高置信自动学习。只接收已通过阈值+分差判定的段；
+     * 与已有段相似度过高（重复样本）不重复学习；低置信/重叠/电视声/朵朵播报一律不学。
+     */
+    private fun autoLearn(spk: SpeakerId, emb: FloatArray, sim: Float, runner: Float, speechMs: Long) {
+        try {
+            if (!DevConfig.bool(ctx, "speaker_autolearn_enabled", true)) return
+            if (speechMs < 2000L) return // 太短的段特征不稳，不参与学习
+            if (sim < threshold + 0.05f || sim - runner < margin + 0.02f) return // 只学显著高置信样本
+            val pm = try {
+                com.deskpet.eyes.EngineHolder.proactive
+            } catch (_: Exception) {
+                null
+            }
+            if (pm?.isSpeaking() == true) return // 自己播报被麦克风重采，不学
+            val now = System.currentTimeMillis()
+            val last = lastLearnAt[spk.id] ?: 0L
+            if (now - last < 10 * 60_000L) return // 限频，避免一次长对话灌满 8 段
+            // 已有段足够相似则视为重复样本
+            for (ref in store.loadEmbeddings(spk)) {
+                if (cosine(emb, ref) >= 0.985f) return
+            }
+            val n = store.appendEmbedding(spk, emb)
+            lastLearnAt[spk.id] = now
+            autoLearnCount++
+            Log.i(TAG, "SPEAKER_AUTOLEARN member=${spk.id} segments=$n sim=$sim")
+        } catch (e: Exception) {
+            Log.w(TAG, "SPEAKER_AUTOLEARN_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * P5.7 冷启动自助绑定：用户说「我是XX / 叫我XX」且与花名册昵称/称呼/姓名匹配时，
+     * 把 15s 内最近一段较长 UNKNOWN 语音的 embedding 写为该成员第一段声纹（无需手动录多段）。
+     * 只在成员尚无任何段时生效；匹配不到一律不动，绝不强行绑定。
+     */
+    fun tryBootstrap(text: String): String? {
+        try {
+            if (!DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)) return null
+            val t = text.trim()
+            if (t.length !in 2..24) return null
+            if (!Regex("(我是|叫我|我是说|这里是)").containsMatchIn(t)) return null
+            val cand = Regex("(?:我是|叫我|这里是)\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,8})").find(t)
+                ?.groupValues?.get(1)?.trim() ?: return null
+            val boot = pendingBootstrap ?: return null
+            if (System.currentTimeMillis() - boot.second > 15_000L) return null
+            val member = store.members().firstOrNull { m ->
+                !m.registered && listOfNotNull(m.nickname, m.callName, m.name)
+                    .any { it.isNotBlank() && (it == cand || cand.contains(it) || it.contains(cand)) }
+            } ?: return null
+            val n = store.appendEmbedding(member.speakerId, boot.first)
+            pendingBootstrap = null
+            val display = member.callName.ifBlank { member.nickname.ifBlank { member.name } }
+            Log.i(TAG, "SPEAKER_BOOTSTRAP member=${member.speakerId.id} segments=$n")
+            return display.ifBlank { member.speakerId.id }
+        } catch (e: Exception) {
+            Log.w(TAG, "SPEAKER_BOOTSTRAP_FAIL ${e.javaClass.simpleName}")
+            return null
+        }
     }
 
     /** 测试识别（管理界面/调试）：返回带判定的结果，不落任何音频。 */

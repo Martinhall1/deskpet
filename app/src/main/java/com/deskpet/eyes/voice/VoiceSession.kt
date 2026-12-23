@@ -1829,6 +1829,19 @@ class VoiceSession(
                             val speakerId = turnSpeaker()
                             val note = household.noteUtterance(speakerId, text)
                             if (note.isNotBlank() && p is QwenOmniProvider) p.injectNotice(note)
+                            // P5.7 声纹冷启动：身份未知时尝试「我是XX」自助绑定（15s 内最近一段有效语音）
+                            if (speakerId == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                                try {
+                                    val boot = speakerEngine.tryBootstrap(text)
+                                    if (boot != null) {
+                                        Log.i(TAG, "SPEAKER_BOOTSTRAP_OK member=$boot")
+                                        if (p is QwenOmniProvider) {
+                                            p.injectNotice("系统提示：声纹已确认为家庭成员「$boot」并自动登记，之后正常聊天即可，无需再自我介绍。")
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                }
+                            }
                         } catch (_: Exception) {
                         }
                         // P4.11 打断指令：用户说「停一下 / 等一下 / 别说了」时立即停播并取消当前回答

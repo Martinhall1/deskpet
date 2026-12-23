@@ -82,9 +82,36 @@ class ActionExecutor(private val ctx: Context, private val store: AgentStore) {
             return JSONObject().put("ok", false).put("error", "duplicate_speak")
         }
         val proactive = EngineHolder.proactive ?: return JSONObject().put("ok", false).put("error", "no_proactive")
+        // P5.7 播报结果追踪：提交成功 ≠ 播放成功。真实结束（完成/被打断）由 ProactiveManager
+        // 的 speechEndListener 回写 agent_actions，状态机为 SUBMITTED → PLAYED / INTERRUPTED / FAILED。
+        val actionKind = action
         main.post {
             try {
-                proactive.speak(text, recordAsAssistant = true)
+                proactive.speakWithRetry(text, recordAsAssistant = true) { submitted ->
+                    if (!submitted) {
+                        store.recordAction(
+                            kind = actionKind, payload = JSONObject().put("stage", "submit"),
+                            result = JSONObject().put("ok", false), status = "FAILED",
+                            dedupeKey = dedupe,
+                        )
+                    } else {
+                        store.recordAction(
+                            kind = actionKind, payload = JSONObject().put("stage", "submit"),
+                            result = JSONObject().put("ok", true).put("text_chars", text.length),
+                            status = "SUBMITTED", dedupeKey = dedupe,
+                        )
+                        proactive.addSpeechEndListener { interrupted ->
+                            store.recordAction(
+                                kind = actionKind, payload = JSONObject().put("stage", "playback"),
+                                result = JSONObject().put("ok", !interrupted)
+                                    .put("interrupted", interrupted),
+                                status = if (interrupted) "INTERRUPTED" else "PLAYED",
+                                dedupeKey = dedupe,
+                            )
+                            Log.i(TAG, "AGENT_SPEAK_END kind=$actionKind interrupted=$interrupted chars=${text.length}")
+                        }
+                    }
+                }
             } catch (_: Exception) {
             }
         }
@@ -98,7 +125,8 @@ class ActionExecutor(private val ctx: Context, private val store: AgentStore) {
                 }
             }
         }
-        return JSONObject().put("ok", true).put("detail", "spoken").put("text_chars", text.length)
+        return JSONObject().put("ok", true).put("detail", "submitted")
+            .put("text_chars", text.length).put("track", "agent_actions")
     }
 
     private fun canSpeakNow(): Boolean {

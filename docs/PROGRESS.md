@@ -1,6 +1,30 @@
 # 项目进度
 
-更新时间：2026-12-23（Phase 5.3 最小网关 + 5.4 记忆2.0 + 5.5 自主智能体 + 5.6 人格成长，vivo 实测）
+更新时间：2026-12-23（Phase 5.7：P0 Review 修复 + 真机可靠性验证，vivo 实测）
+
+## 2026-12-23 Phase 5.7：源码 Review 修复与真实链路验证（vivo 实测）
+
+**P0 修复（10 项，全部 PASS）**
+1. 记忆正式接入：ContextBuilder/ToolExecutor 统一走 MemorySearch2（日常纯本地，显式回忆才允许云端重排），旧算法保留为回退；latestPerSeries 改 owner+series 聚合。
+2. 智能体防自触发：世界指纹剔除 last_action/canSpeak/时间；无真实信息变化或到期目标只做本地检查。虚拟时钟 +2h 走正常调度路径验证 90s 零模型调用。
+3. AgentRuntime 可重启：stop() 保留线程池，start() 安全重建，与 Activity 解耦。
+4. 播报真实回执：ProactiveManager 新增一次性 speechEndListener；智能体播报状态机 SUBMITTED→PLAYED/INTERRUPTED/FAILED。
+5. 模型兜底：qwen-turbo 实测 404 移除，兜底链 flash→plus（plus 实测 665ms 可用）；ModelCatalog 预留 SiliconFlow。
+6. APK 96.5→80.2MB（移除未启用 BGE 资源）。
+7. 声纹自动学习 + 冷启动：高置信 MATCH 自动补段（多重防护），「我是XX」自助绑定首段声纹；DevConfig 新增两个开关。
+8. 测试严格化：missing=0/必须命中/running=true/无 skipped 才算 PASS。
+
+**实测证据**
+- memory2 5/5 + agent 6/6 + speaker 2/2 PASS（严格断言，9.0s/6.5s/1.8s）。
+- 虚拟时钟验证：clock +120min → 90s 正常调度 → THINK 零新增（PASS），clock reset 恢复。
+- 兜底链：turbo 404→flash 成功（fallback=true）；plus 直连成功。
+- 预算：今日 26 次调用 ¥0.0092（限额 0.5 元）。
+- 构建：跨 12 文件 Kotlin 修改 221–249s；部署 12.8s。
+
+**遗留（需真人/WSA）**
+- 双人交替、双向留言、打断拾音、冷启动自助绑定、声纹自动学习效果：NOT TESTED【需真人】。
+- 场景 A/B/C/D 完整闭环：机制就位，需真人多轮对话产生真实数据。
+- WSA 破坏性套件、24h 稳定性：BLOCKED/NOT TESTED。
 
 ## 2026-12-23 Phase 5.4/5.5/5.6：持续记忆、自主运行、人格成长（vivo 实测）
 

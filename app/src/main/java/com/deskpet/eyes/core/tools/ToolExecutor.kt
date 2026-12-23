@@ -381,11 +381,28 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         if (q.isEmpty()) {
             hits.addAll(repos.memories.listActive(limit = limit))
         } else {
-            // P4.11 智能检索：本地关键词+同义扩展+字面二元组；命中弱时才用低成本模型语义重排
-            val smart = memory.searchSmart(q, limit, allowSemantic = true)
-            hits.addAll(smart.memories)
-            retrieval = smart.retrieval
-            elapsed = smart.elapsedMs
+            // P5.7 显式回忆统一走 MemorySearch2 混合检索；命中弱时允许一次低成本模型语义重排
+            // （带 5 分钟缓存与预算约束），查询扩展复用内置同义词/二元组逻辑。
+            var usedFallback = false
+            try {
+                val r2 = com.deskpet.eyes.core.memory.MemorySearch2(appCtx)
+                    .search(q, limit, allowCloudRerank = true)
+                hits.addAll(r2.hits.map { it.memory })
+                retrieval = r2.retrieval
+                elapsed = r2.ms
+            } catch (_: Exception) {
+                usedFallback = true
+            }
+            // 回退：旧智能检索（本地关键词+语义重排）
+            if (usedFallback || hits.isEmpty()) {
+                val smart = memory.searchSmart(q, limit, allowSemantic = true)
+                val seen = hits.map { it.id }.toHashSet()
+                for (m in smart.memories) if (m.id !in seen) hits.add(m)
+                if (usedFallback) {
+                    retrieval = smart.retrieval
+                    elapsed = smart.elapsedMs
+                }
+            }
             // 语义补充：问"喜欢/偏好什么"时，把同领域（或全部）偏好记忆一并纳入，避免关键词未命中
             val wantsPref = listOf("喜欢", "偏好", "口味", "爱好", "兴趣", "爱喝", "爱吃", "习惯").any { q.contains(it) }
             if (wantsPref) {

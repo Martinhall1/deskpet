@@ -183,7 +183,7 @@ class MemoryEventStore(private val ctx: Context) {
         return out
     }
 
-    /** 每个系列的最新一行（= 当前状态），按更新时间倒序。 */
+    /** 每个系列的最新一行（= 当前状态），按更新时间倒序。按成员+系列聚合，避免跨成员串状态。 */
     fun latestPerSeries(limit: Int = 40): List<MemoryEventRow> {
         val owners = MemoryScopeContext.allowedOwners()
         val ph = owners.joinToString(",") { "?" }
@@ -192,8 +192,9 @@ class MemoryEventStore(private val ctx: Context) {
             db().rawQuery(
                 "SELECT e.id,e.owner,e.series_key,e.title,e.status,e.summary,e.source,e.confidence,e.importance," +
                     "e.occurred_at,e.created_at,e.updated_at FROM memory_events e " +
-                    "JOIN (SELECT series_key, MAX(updated_at) AS mx FROM memory_events WHERE valid=1 GROUP BY series_key) x " +
-                    "ON e.series_key=x.series_key AND e.updated_at=x.mx " +
+                    "JOIN (SELECT owner, series_key, MAX(updated_at) AS mx FROM memory_events WHERE valid=1 " +
+                    "      GROUP BY owner, series_key) x " +
+                    "ON e.series_key=x.series_key AND e.owner=x.owner AND e.updated_at=x.mx " +
                     "WHERE e.valid=1 AND e.owner IN ($ph) ORDER BY e.updated_at DESC LIMIT ?",
                 (owners + limit.toString()).toTypedArray(),
             ).use { c -> while (c.moveToNext()) out.add(read(c)) }

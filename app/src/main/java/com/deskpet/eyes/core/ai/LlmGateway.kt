@@ -232,6 +232,7 @@ class LlmGateway private constructor(private val ctx: Context) {
         .put("tasks", taskCatalog())
         .put("budget", budgetJson())
         .put("has_key", hasKey())
+        .put("catalog", ModelCatalog.json())
         .put("note", "文本侧统一网关；实时语音模型不在此处切换")
 
     fun hasKey(): Boolean = try {
@@ -249,6 +250,44 @@ class LlmGateway private constructor(private val ctx: Context) {
         const val DIARY = "diary"
     }
 
+    /**
+     * P5.7 模型目录：供应商 + 可用文本模型 + 单价（估算）。支持运行时配置更新，
+     * 预留 SiliconFlow（无 Key 时不参与路由）。价格仅用于预算估算，不作账单依据。
+     */
+    object ModelCatalog {
+        data class Entry(val id: String, val provider: String, val inPrice: Double, val outPrice: Double)
+
+        val DASHSCOPE_TEXT = listOf(
+            Entry("qwen-flash", "dashscope", 0.00015, 0.0015),
+            Entry("qwen-turbo", "dashscope", 0.0003, 0.0006),
+            Entry("qwen-plus", "dashscope", 0.0008, 0.002),
+            Entry("qwen-max", "dashscope", 0.0024, 0.0096),
+        )
+
+        /** 预留：SiliconFlow 开通后在这里追加条目即可参与路由。 */
+        val SILICONFLOW_TEXT = listOf<Entry>()
+
+        fun all(): List<Entry> = DASHSCOPE_TEXT + SILICONFLOW_TEXT
+
+        fun find(id: String): Entry? = all().firstOrNull { it.id == id }
+
+        fun estimate(model: String, tin: Int, tout: Int): Double {
+            val e = find(model) ?: return (tin / 1000.0) * 0.0008 + (tout / 1000.0) * 0.002
+            return (tin / 1000.0) * e.inPrice + (tout / 1000.0) * e.outPrice
+        }
+
+        fun json(): org.json.JSONArray {
+            val arr = org.json.JSONArray()
+            for (e in all()) {
+                arr.put(
+                    org.json.JSONObject().put("id", e.id).put("provider", e.provider)
+                        .put("in_yuan_per_k", e.inPrice).put("out_yuan_per_k", e.outPrice),
+                )
+            }
+            return arr
+        }
+    }
+
     /** 只要 JSON 对象（容忍 ```json 包裹与前后说明文字）。 */
     companion object {
         private const val TAG = "DeskPetVoice"
@@ -262,7 +301,9 @@ class LlmGateway private constructor(private val ctx: Context) {
             Tasks.DIARY to "qwen-flash",
         )
 
-        private val FALLBACK = listOf("qwen-flash", "qwen-turbo")
+        // P5.7 实测：qwen-turbo 在当前账号返回 404（已从兜底链移除）；
+        // 兜底链 flash → plus（plus 仅在 flash 故障时使用，费用可控且已实测可用）。
+        private val FALLBACK = listOf("qwen-flash", "qwen-plus")
 
         @Volatile private var instance: LlmGateway? = null
 
@@ -370,14 +411,5 @@ class BudgetManager(
         .put("spent_today_yuan", Math.round(spentToday() * 10000.0) / 10000.0)
 
     /** 单价（元/千 token，估算；仅用于预算控制，不作账单依据）。 */
-    private fun estimate(model: String, tin: Int, tout: Int): Double {
-        val (inPrice, outPrice) = when {
-            model.contains("flash") -> 0.00015 to 0.0015
-            model.contains("turbo") -> 0.0003 to 0.0006
-            model.contains("plus") -> 0.0008 to 0.002
-            model.contains("max") -> 0.0024 to 0.0096
-            else -> 0.0008 to 0.002
-        }
-        return (tin / 1000.0) * inPrice + (tout / 1000.0) * outPrice
-    }
+    private fun estimate(model: String, tin: Int, tout: Int): Double = LlmGateway.ModelCatalog.estimate(model, tin, tout)
 }

@@ -57,13 +57,27 @@ class ContextBuilder(ctx: Context) {
             sb.append('\n')
         }
 
-        // 相关长期记忆：优先按当前说话人最近话语检索，没有则取高重要度记忆
+        // P5.7 正式接入 MemorySearch2 混合检索（关键词+本地向量+时间+人物+重要度，纯本地）；
+        // 旧关键词算法保留为回退。日常上下文不增加任何串行云端请求。
         val recent = recentHistoryScoped(conversationId, currentSessionId, 12)
             .filter { it.first == "user" && !isDebugText(it.second) }
         val picked = LinkedHashMap<String, Memory>()
-        val relatedEngine = MemoryManager(appCtx)
-        for (m in recent.takeLast(4)) {
-            for (hit in relatedEngine.relatedMemories(m.second, limit = 4)) picked.putIfAbsent(hit.id, hit)
+        try {
+            val query = recent.takeLast(2).joinToString(" ") { it.second }.trim().take(120)
+            if (query.isNotEmpty()) {
+                for (hit in com.deskpet.eyes.core.memory.MemorySearch2(appCtx)
+                    .search(query, limit = 8, allowCloudRerank = false).hits) {
+                    picked[hit.memory.id] = hit.memory
+                }
+            }
+        } catch (_: Exception) {
+        }
+        if (picked.isEmpty()) {
+            // 回退：旧算法（关键词+同义扩展）
+            val relatedEngine = MemoryManager(appCtx)
+            for (m in recent.takeLast(4)) {
+                for (hit in relatedEngine.relatedMemories(m.second, limit = 4)) picked.putIfAbsent(hit.id, hit)
+            }
         }
         if (picked.size < 4) {
             for (m in repos.memories.listActive(limit = 5)) picked.putIfAbsent(m.id, m)

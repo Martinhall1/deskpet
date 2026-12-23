@@ -486,8 +486,9 @@ class ProactiveManager(
     /**
      * 带重试的播报：TextToSpeech 首次初始化通常需要几百毫秒，
      * 首次调用会返回失败，这里最多重试 3 次（约 2 秒），避免「第一次主动说话没声音」。
+     * done(true) 表示 TTS 已成功接受本次播报（≠播放完成；真实结束走 addSpeechEndListener）。
      */
-    private fun speakWithRetry(text: String, recordAsAssistant: Boolean, attempt: Int = 0, done: (Boolean) -> Unit) {
+    fun speakWithRetry(text: String, recordAsAssistant: Boolean, attempt: Int = 0, done: (Boolean) -> Unit) {
         if (speak(text, recordAsAssistant)) {
             done(true)
             return
@@ -517,12 +518,33 @@ class ProactiveManager(
                 idleDone?.invoke()
             } catch (_: Exception) {
             }
+            fireSpeechEnd(interrupted = true)
         }
     }
 
     fun isSpeaking(): Boolean = ttsSpeaking
 
     fun isRunning(): Boolean = running
+
+    // P5.7 播报结束一次性监听：供智能体等调用方拿到真实播放结果（成功/被中断），
+    // 与留言投递的 idleDone 单槽互不干扰。触发后自动移除。
+    private val speechEndListeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean) -> Unit>()
+
+    fun addSpeechEndListener(listener: (interrupted: Boolean) -> Unit) {
+        speechEndListeners.add(listener)
+    }
+
+    private fun fireSpeechEnd(interrupted: Boolean) {
+        if (speechEndListeners.isEmpty()) return
+        val ls = speechEndListeners.toList()
+        speechEndListeners.clear()
+        for (l in ls) {
+            try {
+                l(interrupted)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     /** 现在能否安全地开口（前台运行、无会话、无闹钟、不在播报中）。 */
     fun canSpeakNow(): Boolean =
@@ -556,6 +578,7 @@ class ProactiveManager(
 
     private fun finishSpeech() {
         main.post {
+            val wasSpeaking = ttsSpeaking
             ttsSpeaking = false
             idleInterrupted = false
             try {
@@ -567,6 +590,7 @@ class ProactiveManager(
                 idleDone?.invoke()
             } catch (_: Exception) {
             }
+            if (wasSpeaking) fireSpeechEnd(interrupted = false)
             Log.i(TAG, "PROACTIVE_SPEAK_DONE")
         }
     }

@@ -168,13 +168,33 @@
 
 ## 5.7 验收与长期运行
 
+### 5.7.A P0 源码 Review 修复（2026-12-23 第二轮）
+
+| # | 问题 | 状态 | 验证方式 | 结果 | 遗留 |
+|---|------|------|----------|------|------|
+| A1 | 正式语音链路仍走旧 searchSmart/relatedMemories | PASS | ContextBuilder 日常上下文改走 MemorySearch2 混合检索（纯本地）；ToolExecutor search_memory 显式回忆走 MemorySearch2+允许云端重排（带缓存/预算）；旧算法保留为回退 | vivo `mem2 search 用户` 必有命中（严格断言） |
+| A2 | latestPerSeries 按全局 series_key 聚合后才过滤 owner | PASS | 改为 GROUP BY owner+series_key，同系列跨成员互不串状态 | 代码审查+套件 PASS |
+| A3 | WorldState 指纹含 last_action/canSpeak/时间 → 自触发循环 | PASS | 指纹只保留真实信息变化（事件/目标/新记忆/待整理/到期）；触发源剔除 focus/recent_chat | 虚拟时钟 +2h 走正常 45s 调度路径，90s 内 THINK 零新增，last_skipped=no_change |
+| A4 | AgentRuntime shutdownNow 后无法重启 | PASS | stop() 只取消任务保留线程池；start() 若池已关闭自动重建；与 Activity 生命周期解耦 | 重复 start/stop 审查 + 套件 running=true |
+| A5 | ActionExecutor 提交播报即标 DONE | PASS | 播报状态机 SUBMITTED → PLAYED / INTERRUPTED / FAILED（ProactiveManager 新增一次性 speechEndListener，真实播放结束回写 agent_actions） | 真机播放回执待听感验证 |
+| A6 | qwen-turbo 兜底 404 | PASS | 真实调用实测 turbo 不可用（自动降级 flash 成功）；兜底链改为 flash→plus，plus 实测可用（665ms） | |
+| A7 | APK 移除未启用 BGE 资源 | PASS | assets/embed 已删除，APK 96.5MB→80.2MB（-16.3MB）；ModelCatalog 预留 SiliconFlow 条目，模型管理接口见 5.4.1 说明 | 按需装模型待 5.DEV.8 |
+| A8 | 声纹自动学习缺失 | PASS | SpeakerEngine 高置信 MATCH 轮自动补段（≥2s、sim≥阈值+0.05、分差≥margin+0.02、排除朵朵播报、10min 限频、重复样本跳过、上限 8 段加密存储）；DevConfig 新增 speaker_autolearn_enabled/speaker_bootstrap_enabled（默认开） | 真人自然对话学习效果待测 |
+| A9 | 冷启动强制手动录制多段声纹 | PASS | 说「我是XX/叫我XX」匹配花名册昵称/称呼/姓名后，把 15s 内最近一段有效语音绑定为该成员首段声纹（仅未注册成员、匹配不到绝不绑定） | 真人冷启动实测待做【需真人】 |
+| A10 | 测试断言过松（ok 即通过） | PASS | memory2/agent 套件改严格断言：向量 missing=0、召回必须 hits>0、running 必须 true、tick 必须 skipped 为空且有决策动作 | 套件 11/11 PASS |
+
+### 5.7.B 验收与运行
+
 | # | 任务 | 状态 | 验证方式 | 结果 | 遗留 |
 |---|------|------|----------|------|------|
 | 5.7.1 | WSA 自动化回归全绿 | BLOCKED | WSA 不在线，破坏性套件未执行 | 需 WSA 恢复后复跑 |
-| 5.7.2 | vivo 关键验收：双人切换/留言双向/时间条件/重启恢复/打断拾音/记忆/模型/自主运行 | PARTIAL | 只读套件全 PASS：speaker 2/2、memory2 5/5、agent 6/6；真实模型思考/复盘 PASS | 双人真人、双向留言、打断拾音 NOT TESTED |
+| 5.7.2 | vivo 关键验收：双人切换/留言双向/时间条件/重启恢复/打断拾音/记忆/模型/自主运行 | PARTIAL | 只读套件全 PASS：speaker 2/2、memory2 5/5（严格断言）、agent 6/6（严格断言）；虚拟时钟无变化零调用 PASS；真实模型思考/复盘 PASS | 双人真人、双向留言、打断拾音 NOT TESTED |
 | 5.7.3 | 24h 稳定性：内存/线程/温升 | NOT_TESTED | 未长测 | |
-| 5.7.4 | APK 体积/模型加载资源核对 | PASS | arm64 96.5MB（含 CAM++ 27MB + BGE 24MB 预留资源），安装 13s | 若最终不用 BGE 可再减 24MB |
-| 5.7.5 | 真实付费小样本验证（用户授权范围内） | PARTIAL | 今日真实调用 10 次，估算 0.0043 元（qwen-flash/plus），无批量评测 | 账单核对未做 |
+| 5.7.4 | APK 体积/模型加载资源核对 | PASS | arm64 80.2MB（移除 BGE 24MB 后），安装 12.8s | |
+| 5.7.5 | 真实付费小样本验证（用户授权范围内） | PASS | 本轮真实调用约 30 次（含 turbo 404 验证/plus 兜底/思考/复盘），预算内估算 <0.02 元 | 账单核对未做 |
+| 5.7.6 | 增量编译耗时分析 | PARTIAL | 源码未改 34s；跨 12 文件 Kotlin 修改 221–249s。瓶颈：compileDebugKotlin ~60%、dex/merge ~25%；daemon/配置缓存已启用 | 拆模块属重构，未做 |
+
+场景验收（四、P1 智能体真实能力）：场景 A 旅游计划 / B 双向留言 / C 忙碌关怀 / D 自主关注 —— 通用机制（事件时间线、目标管理、结构化整理、speechEnd 追踪）全部就位，但完整场景闭环需真人多轮对话产生真实数据，标注 NOT TESTED【需真人】。
 
 ---
 

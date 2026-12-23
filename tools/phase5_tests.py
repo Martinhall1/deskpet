@@ -240,7 +240,8 @@ def test_memory2(args):
 
     st = debug_cmd(adb, serial, "mem2 status", wait=12)
     vec = (st or {}).get("vectors") or {}
-    results.append(("向量索引状态", bool(st and st.get("ok")) and vec.get("dim", 0) > 0,
+    results.append(("向量索引状态", bool(st and st.get("ok")) and vec.get("dim", 0) > 0
+                    and vec.get("missing", 1) == 0,
                     {"vectors": vec.get("vectors_current"), "missing": vec.get("missing"),
                      "dim": vec.get("dim"), "loaded": (vec.get("embedder") or {}).get("loaded")}))
 
@@ -248,9 +249,12 @@ def test_memory2(args):
     results.append(("事件时间线读取", bool(ev and ev.get("ok")),
                     {"count": (ev or {}).get("count"), "open": (ev or {}).get("open")}))
 
-    sr = debug_cmd(adb, serial, "mem2 search 咖啡", wait=15)
-    results.append(("混合召回", bool(sr and sr.get("ok")),
-                    {"retrieval": (sr or {}).get("retrieval"), "hits": len((sr or {}).get("hits") or []),
+    # 严格断言：ok 但无命中不算通过——用真实记忆中必含的词「用户」验证混合召回真实工作
+    sr = debug_cmd(adb, serial, "mem2 search 用户", wait=15)
+    hits = len((sr or {}).get("hits") or [])
+    results.append(("混合召回（必须有命中）", bool(sr and sr.get("ok")) and hits > 0
+                    and (sr or {}).get("ms", 0) > 0,
+                    {"retrieval": (sr or {}).get("retrieval"), "hits": hits,
                      "vector_hits": (sr or {}).get("vector_hits"), "ms": (sr or {}).get("ms")}))
 
     dy = debug_cmd(adb, serial, "diary list")
@@ -271,7 +275,8 @@ def test_agent(args):
 
     st = debug_cmd(adb, serial, "agent state", wait=15)
     cfg = (st or {}).get("config") or {}
-    results.append(("智能体运行状态", bool(st and st.get("running") is not None),
+    # 严格断言：running=false 不能通过
+    results.append(("智能体运行状态", (st or {}).get("running") is True and (st or {}).get("enabled") is True,
                     {"running": (st or {}).get("running"), "enabled": (st or {}).get("enabled"),
                      "think_interval_min": cfg.get("think_interval_min"),
                      "last_skipped": (st or {}).get("last_skipped")}))
@@ -296,9 +301,12 @@ def test_agent(args):
 
     if allow_model:
         tk = debug_cmd(adb, serial, "agent tick", wait=75)
-        results.append(("自主思考一次（真实模型）", bool(tk and tk.get("ok")),
-                        {"skipped": (tk or {}).get("skipped"),
-                         "action": ((tk or {}).get("result") or {}).get("decision_action"),
+        res = (tk or {}).get("result") or {}
+        action = res.get("decision_action")
+        # 严格断言：被跳过（skipped 非空）不能算完成思考
+        results.append(("自主思考一次（真实模型）", bool(tk and tk.get("ok")) and bool(action)
+                        and not (tk or {}).get("skipped"),
+                        {"skipped": (tk or {}).get("skipped"), "action": action,
                          "ms": (tk or {}).get("ms")}))
     else:
         results.append(("自主思考一次（真实模型）", None, {"note": "需 --allow-model 才调用真实模型"}))

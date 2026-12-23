@@ -30,9 +30,13 @@ class AgentRuntime private constructor(private val ctx: Context) {
     private val brain = AgentBrain(appCtx)
     private val executor by lazy { ActionExecutor(appCtx, store) }
     private val reflection = ReflectionEngine(appCtx)
-    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "deskpet-agent").apply { isDaemon = true }
-    }
+    private var scheduler: ScheduledExecutorService = newScheduler()
+    @Volatile private var scheduledTask: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun newScheduler(): ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "deskpet-agent").apply { isDaemon = true }
+        }
 
     @Volatile private var running = false
     @Volatile private var lastThinkAt = 0L
@@ -71,7 +75,9 @@ class AgentRuntime private constructor(private val ctx: Context) {
         if (running) return
         running = true
         DevClock.init(appCtx)
-        scheduler.scheduleWithFixedDelay({ safeCheck("timer") }, 15, CHECK_SEC.toLong(), TimeUnit.SECONDS)
+        // 与 Activity 生命周期解耦：stop() 只取消任务不关闭线程池，start() 可安全重启
+        val sched = if (scheduler.isShutdown) newScheduler().also { scheduler = it } else scheduler
+        scheduledTask = sched.scheduleWithFixedDelay({ safeCheck("timer") }, 15, CHECK_SEC, TimeUnit.SECONDS)
         MemoryIndexer.backfillAsync(appCtx, rounds = 3)
         Log.i(TAG, "AGENT_ON think_interval=${thinkIntervalMin()}min")
     }
@@ -79,9 +85,10 @@ class AgentRuntime private constructor(private val ctx: Context) {
     fun stop() {
         running = false
         try {
-            scheduler.shutdownNow()
+            scheduledTask?.cancel(false)
         } catch (_: Exception) {
         }
+        scheduledTask = null
         Log.i(TAG, "AGENT_OFF")
     }
 
@@ -106,45 +113,53 @@ class AgentRuntime private constructor(private val ctx: Context) {
 
     // ---------------- 核心检查 ----------------
 
-    private fun check(reason: String) {
-        if (!running) return
+    private fun check(reason: String, force: Boolean = false) {
+        if (!running && !force) return
         lastCheckAt = DevClock.now()
         val t0 = System.currentTimeMillis()
-        if (!enabled()) {
+        if (!enabled() && !force) {
             lastSkippedReason = "disabled"
             return
         }
         // 会话中不思考（避免和实时语音抢资源/抢话说）
-        if (com.deskpet.eyes.EngineHolder.voice?.isActive == true) {
+        if (!force && com.deskpet.eyes.EngineHolder.voice?.isActive == true) {
             lastSkippedReason = "voice_active"
             return
         }
         // 免打扰/睡前不做后台思考（省电，也不产生费用）
-        if (DevClock.hour() in 1..6) {
+        if (!force && DevClock.hour() in 1..6) {
             lastSkippedReason = "night"
             return
         }
         val deferUntil = store.kvLong("defer_until", 0L)
-        if (deferUntil > DevClock.now()) {
+        if (!force && deferUntil > DevClock.now()) {
             lastSkippedReason = "deferred"
             return
         }
         val snapshot = world.build()
         val now = DevClock.now()
         val changed = snapshot.hash != lastHash
-        val sinceThink = if (lastThinkAt > 0) now - lastThinkAt else Long.MAX_VALUE
         val dueGoals = snapshot.dueGoalCount > 0
-        val intervalMs = thinkIntervalMin() * 60_000L
+        val sinceThink = if (lastThinkAt > 0) now - lastThinkAt else Long.MAX_VALUE
         val gapMs = minGapMin() * 60_000L
 
-        // 没有变化且未到周期：不调用模型
-        if (!changed && sinceThink < intervalMs) {
+        // P5.7 可靠性：只有「真实信息变化」或「有到期目标」才值得调用模型。
+        // 纯时间流逝 / 内部状态变化（last_action、canSpeak）不触发；无新信息时只做本地检查。
+        if (!force && !changed && !dueGoals) {
             lastSkippedReason = "no_change"
             lastCheckMs = System.currentTimeMillis() - t0
             maybeReflect(now)
             return
         }
-        if (sinceThink < gapMs && !dueGoals) {
+        if (!force && changed && !dueGoals && snapshot.triggers.isEmpty()) {
+            // 有变化但没有任何真实触发源（例如只是待整理计数清零）：记录指纹并跳过
+            lastHash = snapshot.hash
+            lastSkippedReason = "no_trigger"
+            lastCheckMs = System.currentTimeMillis() - t0
+            maybeReflect(now)
+            return
+        }
+        if (!force && sinceThink < gapMs && !dueGoals) {
             lastSkippedReason = "min_gap"
             lastCheckMs = System.currentTimeMillis() - t0
             return
@@ -213,14 +228,10 @@ class AgentRuntime private constructor(private val ctx: Context) {
 
     // ---------------- 调试 ----------------
 
-    /** 手动触发一次完整检查（调试/自动化测试用）。 */
+    /** 手动触发一次完整检查（调试/自动化测试用）。force=true 绕过触发门控，但仍受预算约束。 */
     fun tick(force: Boolean = true): JSONObject {
-        if (force) {
-            lastHash = ""
-            lastThinkAt = 0L
-        }
         val t0 = System.currentTimeMillis()
-        check("debug")
+        check("debug", force = force)
         return JSONObject()
             .put("ok", true)
             .put("skipped", lastSkippedReason)

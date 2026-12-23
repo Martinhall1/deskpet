@@ -162,18 +162,17 @@ class WorldState(private val ctx: Context) {
         if (dueGoals.isNotEmpty()) triggers.add("goal_due")
         if (newMemories > 0) triggers.add("new_memory")
         if (pendingConsolidate >= 4) triggers.add("pending_consolidate")
-        if (focusItems.isNotEmpty()) triggers.add("focus")
-        if (lastUserAgeMin in 0..30) triggers.add("recent_chat")
+        // 注意：focus/recent_chat/last_action/canSpeak 不作为触发源——
+        // 它们要么是内部状态（思考本身会改 last_action，纳入会自触发循环），
+        // 要么不能单独证明「有新信息」。无新信息时只做本地检查，不调用模型。
 
-        // 指纹：只包含会影响决策的部分；小时级时间变化也计入（不同时段适合不同行为）
+        // 指纹：只包含真实信息变化（事件进展、目标变化、新记忆、待整理量、到期目标）。
+        // 不含时间——仅时间流逝不构成新的信息；不含 last_action/canSpeak 等内部状态。
         val hash = buildString {
-            append(owner).append('|').append(DevClock.dayKey(now)).append('|').append(hour / 2)
+            append(owner)
             append('|').append(openEvents.joinToString(",") { it.seriesKey + it.status.wire + it.updatedAt })
-            append('|').append(goals.joinToString(",") { it.id + it.updatedAt })
+            append('|').append(goals.joinToString(",") { it.id + it.updatedAt + it.progress })
             append('|').append(newMemories).append('|').append(pendingConsolidate)
-            append('|').append(focusItems.joinToString(","))
-            append('|').append(store.kv("last_action", "").hashCode())
-            append('|').append(canSpeak).append('|').append(voiceActive)
             append('|').append(dueGoals.size)
         }.hashCode().toString()
 

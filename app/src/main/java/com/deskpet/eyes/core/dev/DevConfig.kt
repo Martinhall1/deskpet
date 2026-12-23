@@ -52,6 +52,8 @@ object DevConfig {
         Spec("speaker_threshold", "float", 0.3, 0.95, 0.60, Scope.SPEAKER, "声纹相似度阈值"),
         Spec("speaker_margin", "float", 0.0, 0.3, 0.04, Scope.SPEAKER, "两个候选最小分差"),
         Spec("speaker_min_speech_ms", "int", 200.0, 5000.0, 1200, Scope.SPEAKER, "最短有效语音 ms"),
+        Spec("speaker_autolearn_enabled", "bool", 0.0, 1.0, 1, Scope.SPEAKER, "声纹自动学习开关（高置信轮次自动补段）"),
+        Spec("speaker_bootstrap_enabled", "bool", 0.0, 1.0, 1, Scope.SPEAKER, "声纹冷启动自助绑定开关（我是XX）"),
         // ---- 人格/主动 ----
         Spec("proactive_min_interval", "int", 5.0, 720.0, 45, Scope.PERSONA, "主动语音最小间隔分钟"),
         Spec("proactive_daily_max", "int", 0.0, 48.0, 6, Scope.PERSONA, "每天主动语音上限"),
@@ -69,6 +71,9 @@ object DevConfig {
 
     fun long(ctx: Context, key: String, def: Long): Long =
         prefs(ctx).getLong(key, def)
+
+    fun bool(ctx: Context, key: String, def: Boolean): Boolean =
+        prefs(ctx).getBoolean(key, def)
 
     // ---------------- 查询 ----------------
 
@@ -97,6 +102,8 @@ object DevConfig {
             when (spec.key) {
                 "speaker_threshold" -> e?.threshold ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
                 "speaker_margin" -> e?.margin ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
+                "speaker_autolearn_enabled" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
+                "speaker_bootstrap_enabled" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
                 else -> e?.minSpeechMs ?: prefs(ctx).getLong(spec.key, (spec.default as Number).toLong())
             }
         }
@@ -143,9 +150,14 @@ object DevConfig {
                 ?: return JSONObject().put("ok", false).put("error", "bad_number").put("key", key).toString()
             "int" -> raw.trim().toIntOrNull()
                 ?: return JSONObject().put("ok", false).put("error", "bad_number").put("key", key).toString()
+            "bool" -> when (raw.trim().lowercase()) {
+                "1", "true", "on", "开" -> true
+                "0", "false", "off", "关" -> false
+                else -> return JSONObject().put("ok", false).put("error", "bad_bool").put("key", key).toString()
+            }
             else -> raw.trim()
         }
-        if (spec.type != "string") {
+        if (spec.type != "string" && spec.type != "bool") {
             val v = (parsed as Number).toDouble()
             if (v < spec.min || v > spec.max) {
                 return JSONObject().put("ok", false).put("error", "out_of_range")
@@ -206,6 +218,11 @@ object DevConfig {
                 when (spec.key) {
                     "speaker_threshold" -> prefs(ctx).edit().putFloat(spec.key, (value as Number).toFloat()).apply()
                     "speaker_margin" -> prefs(ctx).edit().putFloat(spec.key, (value as Number).toFloat()).apply()
+                    "speaker_autolearn_enabled", "speaker_bootstrap_enabled" ->
+                        prefs(ctx).edit().putBoolean(
+                            spec.key,
+                            value == true || (value is Number && value.toDouble() > 0.5),
+                        ).apply()
                     else -> prefs(ctx).edit().putLong(spec.key, (value as Number).toLong()).apply()
                 }
                 EngineHolder.voice?.speakerEngine()?.reloadTuning()

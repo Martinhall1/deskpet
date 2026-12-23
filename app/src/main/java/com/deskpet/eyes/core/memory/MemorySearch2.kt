@@ -272,8 +272,11 @@ object MemoryIndexer {
     }
     private val backfilling = AtomicBoolean(false)
     @Volatile private var lastBackfillAt = 0L
+    /** 隔离测试期间暂停后台索引，避免测试数据写入真实数据库的向量表。 */
+    @Volatile var suppress = false
 
     fun onMemoryChanged(ctx: Context, memoryId: String) {
+        if (suppress) return
         if (memoryId.isBlank()) return
         val appCtx = ctx.applicationContext
         worker.execute {
@@ -290,6 +293,7 @@ object MemoryIndexer {
     }
 
     fun onMemoryDeleted(ctx: Context, memoryId: String) {
+        if (suppress) return
         if (memoryId.isBlank()) return
         val appCtx = ctx.applicationContext
         worker.execute {
@@ -302,6 +306,7 @@ object MemoryIndexer {
 
     /** 后台分批补齐历史记忆索引（已有索引不重复计算）。 */
     fun backfillAsync(ctx: Context, rounds: Int = 3) {
+        if (suppress) return
         val appCtx = ctx.applicationContext
         if (!backfilling.compareAndSet(false, true)) return
         worker.execute {

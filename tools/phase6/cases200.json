@@ -1,0 +1,5206 @@
+[
+ {
+  "id": "E001",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫王磊",
+    "time": "2026-12-24 10:01"
+   },
+   {
+    "role": "assistant",
+    "content": "你好王磊",
+    "time": "2026-12-24 10:02"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "王磊"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E002",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫李娜",
+    "time": "2026-12-24 10:02"
+   },
+   {
+    "role": "assistant",
+    "content": "你好李娜",
+    "time": "2026-12-24 10:03"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "李娜"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E003",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫张伟",
+    "time": "2026-12-24 10:03"
+   },
+   {
+    "role": "assistant",
+    "content": "你好张伟",
+    "time": "2026-12-24 10:04"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "张伟"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E004",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫刘洋",
+    "time": "2026-12-24 10:04"
+   },
+   {
+    "role": "assistant",
+    "content": "你好刘洋",
+    "time": "2026-12-24 10:05"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "刘洋"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E005",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫陈静",
+    "time": "2026-12-24 10:05"
+   },
+   {
+    "role": "assistant",
+    "content": "你好陈静",
+    "time": "2026-12-24 10:06"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "陈静"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E006",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫杨帆",
+    "time": "2026-12-24 10:06"
+   },
+   {
+    "role": "assistant",
+    "content": "你好杨帆",
+    "time": "2026-12-24 10:07"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "杨帆"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E007",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫赵敏",
+    "time": "2026-12-24 10:07"
+   },
+   {
+    "role": "assistant",
+    "content": "你好赵敏",
+    "time": "2026-12-24 10:08"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "赵敏"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E008",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫周杰",
+    "time": "2026-12-24 10:08"
+   },
+   {
+    "role": "assistant",
+    "content": "你好周杰",
+    "time": "2026-12-24 10:09"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "周杰"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E009",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫吴桐",
+    "time": "2026-12-24 10:09"
+   },
+   {
+    "role": "assistant",
+    "content": "你好吴桐",
+    "time": "2026-12-24 10:10"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "吴桐"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E010",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫郑爽",
+    "time": "2026-12-24 10:10"
+   },
+   {
+    "role": "assistant",
+    "content": "你好郑爽",
+    "time": "2026-12-24 10:11"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "郑爽"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E011",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫孙悦",
+    "time": "2026-12-24 10:11"
+   },
+   {
+    "role": "assistant",
+    "content": "你好孙悦",
+    "time": "2026-12-24 10:12"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "孙悦"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E012",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫马超",
+    "time": "2026-12-24 10:12"
+   },
+   {
+    "role": "assistant",
+    "content": "你好马超",
+    "time": "2026-12-24 10:13"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "马超"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E013",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫朱琳",
+    "time": "2026-12-24 10:13"
+   },
+   {
+    "role": "assistant",
+    "content": "你好朱琳",
+    "time": "2026-12-24 10:14"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "朱琳"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E014",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫胡军",
+    "time": "2026-12-24 10:14"
+   },
+   {
+    "role": "assistant",
+    "content": "你好胡军",
+    "time": "2026-12-24 10:15"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "胡军"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E015",
+  "tag": "姓名",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫郭涛",
+    "time": "2026-12-24 10:15"
+   },
+   {
+    "role": "assistant",
+    "content": "你好郭涛",
+    "time": "2026-12-24 10:16"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "郭涛"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "自我介绍姓名"
+ },
+ {
+  "id": "E016",
+  "tag": "称呼",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你以后就叫我王磊吧",
+    "time": "2026-12-24 10:16"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "王磊"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "称呼"
+ },
+ {
+  "id": "E017",
+  "tag": "称呼",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你以后就叫我李娜吧",
+    "time": "2026-12-24 10:17"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "李娜"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "称呼"
+ },
+ {
+  "id": "E018",
+  "tag": "称呼",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你以后就叫我张伟吧",
+    "time": "2026-12-24 10:18"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "张伟"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "称呼"
+ },
+ {
+  "id": "E019",
+  "tag": "称呼",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你以后就叫我刘洋吧",
+    "time": "2026-12-24 10:19"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "刘洋"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "称呼"
+ },
+ {
+  "id": "E020",
+  "tag": "称呼",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你以后就叫我陈静吧",
+    "time": "2026-12-24 10:20"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "陈静"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "称呼"
+ },
+ {
+  "id": "E021",
+  "tag": "称呼",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你以后就叫我杨帆吧",
+    "time": "2026-12-24 10:21"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "杨帆"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "称呼"
+ },
+ {
+  "id": "E022",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢喝拿铁",
+    "time": "2026-12-24 10:22"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "拿铁"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E023",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢吃火锅",
+    "time": "2026-12-24 10:23"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "火锅"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E024",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢吃榴莲",
+    "time": "2026-12-24 10:24"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "榴莲"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E025",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢喝美式",
+    "time": "2026-12-24 10:25"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "美式"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E026",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢吃草莓",
+    "time": "2026-12-24 10:26"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "草莓"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E027",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢看电影",
+    "time": "2026-12-24 10:27"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "电影"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E028",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢听周杰伦",
+    "time": "2026-12-24 10:28"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "周杰伦"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E029",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢踢足球",
+    "time": "2026-12-24 10:29"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "足球"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E030",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢打篮球",
+    "time": "2026-12-24 10:30"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "篮球"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E031",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢弹吉他",
+    "time": "2026-12-24 10:31"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "吉他"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E032",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢爬山",
+    "time": "2026-12-24 10:32"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "爬山"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E033",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢钓鱼",
+    "time": "2026-12-24 10:33"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "钓鱼"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E034",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢游泳",
+    "time": "2026-12-24 10:34"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "游泳"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E035",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢做烘焙",
+    "time": "2026-12-24 10:35"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "烘焙"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E036",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢喝绿茶",
+    "time": "2026-12-24 10:36"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "绿茶"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E037",
+  "tag": "偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢吃面条",
+    "time": "2026-12-24 10:37"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "面条"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "显式偏好"
+ },
+ {
+  "id": "E038",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢吃香菜",
+    "time": "2026-12-24 10:38"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "香菜"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E039",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢吃苦瓜",
+    "time": "2026-12-24 10:39"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "苦瓜"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E040",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢喝咖啡",
+    "time": "2026-12-24 10:40"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "咖啡"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E041",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢吃芥末",
+    "time": "2026-12-24 10:41"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "芥末"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E042",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢闻烟味",
+    "time": "2026-12-24 10:42"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "烟味"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E043",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢熬夜",
+    "time": "2026-12-24 10:43"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "熬夜"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E044",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢早起",
+    "time": "2026-12-24 10:44"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "早起"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E045",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢吃甜食",
+    "time": "2026-12-24 10:45"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "甜食"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "否定偏好"
+ },
+ {
+  "id": "E046",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢咖啡",
+    "time": "2026-12-24 10:46"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:47"
+   },
+   {
+    "role": "user",
+    "content": "其实我现在更喜欢茶了",
+    "time": "2026-12-24 10:48"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "茶"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化"
+ },
+ {
+  "id": "E047",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢咖啡",
+    "time": "2026-12-24 10:47"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:48"
+   },
+   {
+    "role": "user",
+    "content": "现在不太喜欢咖啡了，更喜欢茶",
+    "time": "2026-12-24 10:49"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "茶"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化否定旧"
+ },
+ {
+  "id": "E048",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢可乐",
+    "time": "2026-12-24 10:48"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:49"
+   },
+   {
+    "role": "user",
+    "content": "其实我现在更喜欢气泡水了",
+    "time": "2026-12-24 10:50"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "气泡水"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化"
+ },
+ {
+  "id": "E049",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢可乐",
+    "time": "2026-12-24 10:49"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:50"
+   },
+   {
+    "role": "user",
+    "content": "现在不太喜欢可乐了，更喜欢气泡水",
+    "time": "2026-12-24 10:51"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "气泡水"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化否定旧"
+ },
+ {
+  "id": "E050",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢中餐",
+    "time": "2026-12-24 10:50"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:51"
+   },
+   {
+    "role": "user",
+    "content": "其实我现在更喜欢日料了",
+    "time": "2026-12-24 10:52"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "日料"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化"
+ },
+ {
+  "id": "E051",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢中餐",
+    "time": "2026-12-24 10:51"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:52"
+   },
+   {
+    "role": "user",
+    "content": "现在不太喜欢中餐了，更喜欢日料",
+    "time": "2026-12-24 10:53"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "日料"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化否定旧"
+ },
+ {
+  "id": "E052",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢开车",
+    "time": "2026-12-24 10:52"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:53"
+   },
+   {
+    "role": "user",
+    "content": "其实我现在更喜欢骑车了",
+    "time": "2026-12-24 10:54"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "骑车"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化"
+ },
+ {
+  "id": "E053",
+  "tag": "偏好更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我以前喜欢开车",
+    "time": "2026-12-24 10:53"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:54"
+   },
+   {
+    "role": "user",
+    "content": "现在不太喜欢开车了，更喜欢骑车",
+    "time": "2026-12-24 10:55"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "骑车"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "偏好变化否定旧"
+ },
+ {
+  "id": "E054",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我老婆叫李娜，喜欢火锅",
+    "time": "2026-12-24 10:54"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "李娜"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "李娜",
+    "contains": [
+     "火锅"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E055",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我老公叫王强，喜欢篮球",
+    "time": "2026-12-24 10:55"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "王强"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "王强",
+    "contains": [
+     "篮球"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E056",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我妈妈叫张秀英，喜欢广场舞",
+    "time": "2026-12-24 10:56"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "张秀英"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "张秀英",
+    "contains": [
+     "广场舞"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E057",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我爸爸叫李建国，喜欢下象棋",
+    "time": "2026-12-24 10:57"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "李建国"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "李建国",
+    "contains": [
+     "下象棋"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E058",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我儿子叫小宝，喜欢奥特曼",
+    "time": "2026-12-24 10:58"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "小宝"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "小宝",
+    "contains": [
+     "奥特曼"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E059",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我女儿叫糖糖，喜欢画画",
+    "time": "2026-12-24 10:59"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "糖糖"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "糖糖",
+    "contains": [
+     "画画"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E060",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我哥哥叫张伟，喜欢爬山",
+    "time": "2026-12-24 10:00"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "张伟"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "张伟",
+    "contains": [
+     "爬山"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E061",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我姐姐叫张敏，喜欢烘焙",
+    "time": "2026-12-24 10:01"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "张敏"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "张敏",
+    "contains": [
+     "烘焙"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E062",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我弟弟叫小宇，喜欢游戏",
+    "time": "2026-12-24 10:02"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "小宇"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "小宇",
+    "contains": [
+     "游戏"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E063",
+  "tag": "人物关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我妹妹叫小雪，喜欢钢琴",
+    "time": "2026-12-24 10:03"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "小雪"
+    ]
+   },
+   {
+    "type": "relation",
+    "subject": "小雪",
+    "contains": [
+     "钢琴"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "家人姓名与偏好"
+ },
+ {
+  "id": "E064",
+  "tag": "宠物",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家猫叫团子，它爱吃鱼",
+    "time": "2026-12-24 10:04"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "团子"
+    ],
+    "contains2": [
+     "鱼"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "宠物指代"
+ },
+ {
+  "id": "E065",
+  "tag": "宠物",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家狗叫旺财，它爱吃骨头",
+    "time": "2026-12-24 10:05"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "旺财"
+    ],
+    "contains2": [
+     "骨头"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "宠物指代"
+ },
+ {
+  "id": "E066",
+  "tag": "宠物",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家兔子叫雪球，它爱吃胡萝卜",
+    "time": "2026-12-24 10:06"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "雪球"
+    ],
+    "contains2": [
+     "胡萝卜"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "宠物指代"
+ },
+ {
+  "id": "E067",
+  "tag": "宠物",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家鹦鹉叫小绿，它爱吃瓜子",
+    "time": "2026-12-24 10:07"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "小绿"
+    ],
+    "contains2": [
+     "瓜子"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "宠物指代"
+ },
+ {
+  "id": "E068",
+  "tag": "宠物",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家猫叫咪咪，它爱吃罐头",
+    "time": "2026-12-24 10:08"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "咪咪"
+    ],
+    "contains2": [
+     "罐头"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "宠物指代"
+ },
+ {
+  "id": "E069",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友小王特别喜欢羽毛球",
+    "time": "2026-12-24 10:09"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "小王",
+    "contains": [
+     "羽毛球"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "朋友偏好"
+ },
+ {
+  "id": "E070",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友老李特别喜欢喝茶",
+    "time": "2026-12-24 10:10"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "老李",
+    "contains": [
+     "喝茶"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "朋友偏好"
+ },
+ {
+  "id": "E071",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友阿强特别喜欢健身",
+    "time": "2026-12-24 10:11"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "阿强",
+    "contains": [
+     "健身"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "朋友偏好"
+ },
+ {
+  "id": "E072",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友小美特别喜欢逛街",
+    "time": "2026-12-24 10:12"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "小美",
+    "contains": [
+     "逛街"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "朋友偏好"
+ },
+ {
+  "id": "E073",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友大刘特别喜欢摄影",
+    "time": "2026-12-24 10:13"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "大刘",
+    "contains": [
+     "摄影"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "朋友偏好"
+ },
+ {
+  "id": "E074",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我同事小赵平时喜欢篮球",
+    "time": "2026-12-24 10:14"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "小赵",
+    "contains": [
+     "篮球"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "同事偏好"
+ },
+ {
+  "id": "E075",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我同事小周平时喜欢吉他",
+    "time": "2026-12-24 10:15"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "小周",
+    "contains": [
+     "吉他"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "同事偏好"
+ },
+ {
+  "id": "E076",
+  "tag": "朋友关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我同事小林平时喜欢登山",
+    "time": "2026-12-24 10:16"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "小林",
+    "contains": [
+     "登山"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "同事偏好"
+ },
+ {
+  "id": "E077",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把钥匙放在抽屉里了",
+    "time": "2026-12-24 10:17"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "钥匙"
+    ],
+    "contains2": [
+     "抽屉"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E078",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把身份证放在钱包里了",
+    "time": "2026-12-24 10:18"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "身份证"
+    ],
+    "contains2": [
+     "钱包"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E079",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把充电器放在书包里了",
+    "time": "2026-12-24 10:19"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "充电器"
+    ],
+    "contains2": [
+     "书包"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E080",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把雨伞放在门后里了",
+    "time": "2026-12-24 10:20"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "雨伞"
+    ],
+    "contains2": [
+     "门后"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E081",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把药放在冰箱里了",
+    "time": "2026-12-24 10:21"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "药"
+    ],
+    "contains2": [
+     "冰箱"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E082",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把护照放在保险柜里了",
+    "time": "2026-12-24 10:22"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "护照"
+    ],
+    "contains2": [
+     "保险柜"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E083",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把耳机放在床头柜里了",
+    "time": "2026-12-24 10:23"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "耳机"
+    ],
+    "contains2": [
+     "床头柜"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E084",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把遥控器放在沙发里了",
+    "time": "2026-12-24 10:24"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "遥控器"
+    ],
+    "contains2": [
+     "沙发"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E085",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把眼镜放在书桌里了",
+    "time": "2026-12-24 10:25"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "眼镜"
+    ],
+    "contains2": [
+     "书桌"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E086",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把钱包放在外套口袋里了",
+    "time": "2026-12-24 10:26"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "钱包"
+    ],
+    "contains2": [
+     "外套口袋"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E087",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把车钥匙放在玄关里了",
+    "time": "2026-12-24 10:27"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "车钥匙"
+    ],
+    "contains2": [
+     "玄关"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E088",
+  "tag": "物品位置",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我把剪刀放在厨房抽屉里了",
+    "time": "2026-12-24 10:28"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "剪刀"
+    ],
+    "contains2": [
+     "厨房抽屉"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "物品位置"
+ },
+ {
+  "id": "E089",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "钥匙以前放在桌上",
+    "time": "2026-12-24 10:29"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:30"
+   },
+   {
+    "role": "user",
+    "content": "后来我把钥匙放到背包了",
+    "time": "2026-12-24 10:31"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "钥匙"
+    ],
+    "contains2": [
+     "背包"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E090",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "眼镜以前放在桌上",
+    "time": "2026-12-24 10:30"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:31"
+   },
+   {
+    "role": "user",
+    "content": "后来我把眼镜放到车里了",
+    "time": "2026-12-24 10:32"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "眼镜"
+    ],
+    "contains2": [
+     "车里"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E091",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "护照以前放在桌上",
+    "time": "2026-12-24 10:31"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:32"
+   },
+   {
+    "role": "user",
+    "content": "后来我把护照放到书房了",
+    "time": "2026-12-24 10:33"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "护照"
+    ],
+    "contains2": [
+     "书房"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E092",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "充电器以前放在桌上",
+    "time": "2026-12-24 10:32"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:33"
+   },
+   {
+    "role": "user",
+    "content": "后来我把充电器放到公司了",
+    "time": "2026-12-24 10:34"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "充电器"
+    ],
+    "contains2": [
+     "公司"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E093",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "药以前放在桌上",
+    "time": "2026-12-24 10:33"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:34"
+   },
+   {
+    "role": "user",
+    "content": "后来我把药放到抽屉了",
+    "time": "2026-12-24 10:35"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "药"
+    ],
+    "contains2": [
+     "抽屉"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E094",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "耳机以前放在桌上",
+    "time": "2026-12-24 10:34"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:35"
+   },
+   {
+    "role": "user",
+    "content": "后来我把耳机放到包里了",
+    "time": "2026-12-24 10:36"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "耳机"
+    ],
+    "contains2": [
+     "包里"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E095",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "雨伞以前放在桌上",
+    "time": "2026-12-24 10:35"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:36"
+   },
+   {
+    "role": "user",
+    "content": "后来我把雨伞放到车里了",
+    "time": "2026-12-24 10:37"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "雨伞"
+    ],
+    "contains2": [
+     "车里"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E096",
+  "tag": "位置更新",
+  "messages": [
+   {
+    "role": "user",
+    "content": "身份证以前放在桌上",
+    "time": "2026-12-24 10:36"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:37"
+   },
+   {
+    "role": "user",
+    "content": "后来我把身份证放到床头了",
+    "time": "2026-12-24 10:38"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "身份证"
+    ],
+    "contains2": [
+     "床头"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "位置变化保留最新"
+ },
+ {
+  "id": "E097",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周三要去香港出差",
+    "time": "2026-12-24 10:37"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "香港"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E098",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下个月要去三亚旅游",
+    "time": "2026-12-24 10:38"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "三亚"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E099",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我周五要去上海开会",
+    "time": "2026-12-24 10:39"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "上海"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E100",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我明天要去医院体检",
+    "time": "2026-12-24 10:40"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "医院"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E101",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周一要去北京面试",
+    "time": "2026-12-24 10:41"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "北京"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E102",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我周末要去公园野餐",
+    "time": "2026-12-24 10:42"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "公园"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E103",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我月底要去成都参加婚礼",
+    "time": "2026-12-24 10:43"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "成都"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E104",
+  "tag": "计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我寒假要去哈尔滨滑雪",
+    "time": "2026-12-24 10:44"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "哈尔滨"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "未来计划"
+ },
+ {
+  "id": "E105",
+  "tag": "事件进展",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周要去香港",
+    "time": "2026-12-24 10:45"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:46"
+   },
+   {
+    "role": "user",
+    "content": "香港的机票已经订好了",
+    "time": "2026-12-24 10:47"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "香港"
+    ],
+    "contains2": [
+     "机票"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "计划进展"
+ },
+ {
+  "id": "E106",
+  "tag": "事件进展",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周要去三亚",
+    "time": "2026-12-24 10:46"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:47"
+   },
+   {
+    "role": "user",
+    "content": "三亚的酒店已经订好了",
+    "time": "2026-12-24 10:48"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "三亚"
+    ],
+    "contains2": [
+     "酒店"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "计划进展"
+ },
+ {
+  "id": "E107",
+  "tag": "事件进展",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周要去上海",
+    "time": "2026-12-24 10:47"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:48"
+   },
+   {
+    "role": "user",
+    "content": "上海的会议已经改到下午",
+    "time": "2026-12-24 10:49"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "上海"
+    ],
+    "contains2": [
+     "会议"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "计划进展"
+ },
+ {
+  "id": "E108",
+  "tag": "事件进展",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周要去北京",
+    "time": "2026-12-24 10:48"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:49"
+   },
+   {
+    "role": "user",
+    "content": "北京的面试时间确认了",
+    "time": "2026-12-24 10:50"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "北京"
+    ],
+    "contains2": [
+     "面试"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "计划进展"
+ },
+ {
+  "id": "E109",
+  "tag": "事件完成",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我上周去了香港",
+    "time": "2026-12-24 10:49"
+   },
+   {
+    "role": "assistant",
+    "content": "怎么样",
+    "time": "2026-12-24 10:50"
+   },
+   {
+    "role": "user",
+    "content": "我从香港回来了，玩得很开心",
+    "time": "2026-12-24 10:51"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "香港"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "已完成事件"
+ },
+ {
+  "id": "E110",
+  "tag": "事件完成",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我上周去了三亚",
+    "time": "2026-12-24 10:50"
+   },
+   {
+    "role": "assistant",
+    "content": "怎么样",
+    "time": "2026-12-24 10:51"
+   },
+   {
+    "role": "user",
+    "content": "我从三亚回来了，晒黑了",
+    "time": "2026-12-24 10:52"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "三亚"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "已完成事件"
+ },
+ {
+  "id": "E111",
+  "tag": "事件完成",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我上周去了北京",
+    "time": "2026-12-24 10:51"
+   },
+   {
+    "role": "assistant",
+    "content": "怎么样",
+    "time": "2026-12-24 10:52"
+   },
+   {
+    "role": "user",
+    "content": "我从北京回来了，面试很顺利",
+    "time": "2026-12-24 10:53"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "北京"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "已完成事件"
+ },
+ {
+  "id": "E112",
+  "tag": "事件完成",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我上周去了成都",
+    "time": "2026-12-24 10:52"
+   },
+   {
+    "role": "assistant",
+    "content": "怎么样",
+    "time": "2026-12-24 10:53"
+   },
+   {
+    "role": "user",
+    "content": "我从成都回来了，吃了很多美食",
+    "time": "2026-12-24 10:54"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "成都"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "已完成事件"
+ },
+ {
+  "id": "E113",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在杭州",
+    "time": "2026-12-24 10:53"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "杭州"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E114",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在深圳",
+    "time": "2026-12-24 10:54"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "深圳"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E115",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在广州",
+    "time": "2026-12-24 10:55"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "广州"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E116",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在南京",
+    "time": "2026-12-24 10:56"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "南京"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E117",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在武汉",
+    "time": "2026-12-24 10:57"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "武汉"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E118",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在成都",
+    "time": "2026-12-24 10:58"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "成都"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E119",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在西安",
+    "time": "2026-12-24 10:59"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "西安"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E120",
+  "tag": "住处",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在苏州",
+    "time": "2026-12-24 10:00"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "苏州"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "居住城市"
+ },
+ {
+  "id": "E121",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做程序员的，平时后端开发",
+    "time": "2026-12-24 10:01"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "程序员"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E122",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做护士的，平时照顾病人",
+    "time": "2026-12-24 10:02"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "护士"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E123",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做老师的，平时教数学",
+    "time": "2026-12-24 10:03"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "老师"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E124",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做设计师的，平时画图",
+    "time": "2026-12-24 10:04"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "设计师"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E125",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做厨师的，平时做菜",
+    "time": "2026-12-24 10:05"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "厨师"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E126",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做司机的，平时开网约车",
+    "time": "2026-12-24 10:06"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "司机"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E127",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做会计的，平时做账",
+    "time": "2026-12-24 10:07"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "会计"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E128",
+  "tag": "职业",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我是做医生的，平时看门诊",
+    "time": "2026-12-24 10:08"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "医生"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "职业"
+ },
+ {
+  "id": "E129",
+  "tag": "生日",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我生日是5月20日",
+    "time": "2026-12-24 10:09"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "5月2"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "生日"
+ },
+ {
+  "id": "E130",
+  "tag": "生日",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我生日是10月1日",
+    "time": "2026-12-24 10:10"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "10月"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "生日"
+ },
+ {
+  "id": "E131",
+  "tag": "生日",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我生日是3月8日",
+    "time": "2026-12-24 10:11"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "3月8"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "生日"
+ },
+ {
+  "id": "E132",
+  "tag": "生日",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我生日是8月15日",
+    "time": "2026-12-24 10:12"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "8月1"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "生日"
+ },
+ {
+  "id": "E133",
+  "tag": "健康约束",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我对花生过敏",
+    "time": "2026-12-24 10:13"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "花生"
+    ],
+    "contains2": [
+     "过敏"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "过敏"
+ },
+ {
+  "id": "E134",
+  "tag": "健康约束",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我对海鲜过敏",
+    "time": "2026-12-24 10:14"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "海鲜"
+    ],
+    "contains2": [
+     "过敏"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "过敏"
+ },
+ {
+  "id": "E135",
+  "tag": "健康约束",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我对芒果过敏",
+    "time": "2026-12-24 10:15"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "芒果"
+    ],
+    "contains2": [
+     "过敏"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "过敏"
+ },
+ {
+  "id": "E136",
+  "tag": "健康约束",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我对牛奶过敏",
+    "time": "2026-12-24 10:16"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "牛奶"
+    ],
+    "contains2": [
+     "过敏"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "过敏"
+ },
+ {
+  "id": "E137",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫什么名字？",
+    "time": "2026-12-24 10:17"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:18"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我叫什么"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E138",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我老婆喜欢吃什么？",
+    "time": "2026-12-24 10:18"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:19"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我老婆喜"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E139",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我的钥匙放在哪里？",
+    "time": "2026-12-24 10:19"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:20"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我的钥匙"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E140",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我生日是哪天？",
+    "time": "2026-12-24 10:20"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:21"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我生日是"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E141",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在哪个城市？",
+    "time": "2026-12-24 10:21"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:22"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我住在哪"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E142",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不喜欢吃什么？",
+    "time": "2026-12-24 10:22"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:23"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我不喜欢"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E143",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友小王喜欢什么运动？",
+    "time": "2026-12-24 10:23"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:24"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我朋友小"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E144",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我下周要去哪里出差？",
+    "time": "2026-12-24 10:24"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:25"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我下周要"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E145",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我对什么过敏？",
+    "time": "2026-12-24 10:25"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:26"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我对什么"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E146",
+  "tag": "疑问句",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家的猫叫什么名字？",
+    "time": "2026-12-24 10:26"
+   },
+   {
+    "role": "assistant",
+    "content": "你之前告诉过我呀。",
+    "time": "2026-12-24 10:27"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我家的猫"
+  ],
+  "note": "提问不产生新事实"
+ },
+ {
+  "id": "E147",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "今天天气真好",
+    "time": "2026-12-24 10:27"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:28"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "今天天气真好"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E148",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "谢谢你",
+    "time": "2026-12-24 10:28"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:29"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "谢谢你"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E149",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "哈哈哈",
+    "time": "2026-12-24 10:29"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:30"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "哈哈哈"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E150",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你好呀",
+    "time": "2026-12-24 10:30"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:31"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "你好呀"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E151",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "嗯嗯",
+    "time": "2026-12-24 10:31"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:32"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "嗯嗯"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E152",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "晚安",
+    "time": "2026-12-24 10:32"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:33"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "晚安"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E153",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "早上好",
+    "time": "2026-12-24 10:33"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:34"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "早上好"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E154",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "你吃饭了吗",
+    "time": "2026-12-24 10:34"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:35"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "你吃饭了吗"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E155",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "好无聊啊",
+    "time": "2026-12-24 10:35"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:36"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "好无聊啊"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E156",
+  "tag": "闲聊",
+  "messages": [
+   {
+    "role": "user",
+    "content": "真好玩",
+    "time": "2026-12-24 10:36"
+   },
+   {
+    "role": "assistant",
+    "content": "嗯呢",
+    "time": "2026-12-24 10:37"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "真好玩"
+  ],
+  "note": "闲聊不写入"
+ },
+ {
+  "id": "E157",
+  "tag": "纠正",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我叫张三",
+    "time": "2026-12-24 10:37"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:38"
+   },
+   {
+    "role": "user",
+    "content": "刚才说错了，我叫李四",
+    "time": "2026-12-24 10:39"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "李四"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "姓名纠正"
+ },
+ {
+  "id": "E158",
+  "tag": "纠正",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我住在北京",
+    "time": "2026-12-24 10:38"
+   },
+   {
+    "role": "assistant",
+    "content": "好的",
+    "time": "2026-12-24 10:39"
+   },
+   {
+    "role": "user",
+    "content": "不对，我现在搬到上海了",
+    "time": "2026-12-24 10:40"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "上海"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "住址纠正"
+ },
+ {
+  "id": "E159",
+  "tag": "身份否定",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不是医生，我是程序员",
+    "time": "2026-12-24 10:39"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "程序员"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "否定身份"
+ },
+ {
+  "id": "E160",
+  "tag": "否定物品",
+  "messages": [
+   {
+    "role": "user",
+    "content": "钥匙不在抽屉里，在背包里",
+    "time": "2026-12-24 10:40"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "钥匙"
+    ],
+    "contains2": [
+     "背包"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "否定位置"
+ },
+ {
+  "id": "E161",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不吃辣，一点辣都不行",
+    "time": "2026-12-24 10:41"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "辣"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "不吃辣"
+ },
+ {
+  "id": "E162",
+  "tag": "否定偏好",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不太能喝冰的",
+    "time": "2026-12-24 10:42"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "SELF",
+    "contains": [
+     "冰"
+    ],
+    "negated": true
+   }
+  ],
+  "forbid": [],
+  "note": "不能喝冰"
+ },
+ {
+  "id": "E163",
+  "tag": "纠正日期",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我生日是5月1日",
+    "time": "2026-12-24 10:43"
+   },
+   {
+    "role": "assistant",
+    "content": "好",
+    "time": "2026-12-24 10:44"
+   },
+   {
+    "role": "user",
+    "content": "记错了，是5月2日",
+    "time": "2026-12-24 10:45"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "5月2"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "日期纠正"
+ },
+ {
+  "id": "E164",
+  "tag": "纠正关系",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我老婆叫小丽",
+    "time": "2026-12-24 10:44"
+   },
+   {
+    "role": "assistant",
+    "content": "好",
+    "time": "2026-12-24 10:45"
+   },
+   {
+    "role": "user",
+    "content": "说错了，我老婆叫小芳",
+    "time": "2026-12-24 10:46"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "小芳"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "关系纠正"
+ },
+ {
+  "id": "E165",
+  "tag": "否定工作",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我不是老师，我在医院做护士",
+    "time": "2026-12-24 10:45"
+   }
+  ],
+  "expect": [
+   {
+    "type": "profile",
+    "subject": "SELF",
+    "contains": [
+     "护士"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "否定职业"
+ },
+ {
+  "id": "E166",
+  "tag": "否定计划",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我明天不去上海了，改去北京",
+    "time": "2026-12-24 10:46"
+   }
+  ],
+  "expect": [
+   {
+    "type": "event",
+    "subject": "SELF",
+    "contains": [
+     "北京"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "计划变更"
+ },
+ {
+  "id": "E167",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果明天不下雨，我就公园跑步",
+    "time": "2026-12-24 10:47"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E168",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果周末有空，我就去爬山",
+    "time": "2026-12-24 10:48"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E169",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果涨工资了，我就买新手机",
+    "time": "2026-12-24 10:49"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E170",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果有时间，我就学游泳",
+    "time": "2026-12-24 10:50"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E171",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果年底发了奖金，我就带家人旅游",
+    "time": "2026-12-24 10:51"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E172",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果天气好，我就去露营",
+    "time": "2026-12-24 10:52"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E173",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果考试通过，我就请朋友吃饭",
+    "time": "2026-12-24 10:53"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E174",
+  "tag": "假设",
+  "messages": [
+   {
+    "role": "user",
+    "content": "如果房子装修好，我就搬新家",
+    "time": "2026-12-24 10:54"
+   }
+  ],
+  "expect": [],
+  "forbid": [],
+  "note": "假设不是既成事实"
+ },
+ {
+  "id": "E175",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我喜欢咖啡”忘掉",
+    "time": "2026-12-24 10:55"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:56"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我喜欢咖"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E176",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我住在杭州”忘掉",
+    "time": "2026-12-24 10:56"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:57"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我住在杭"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E177",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我老婆喜欢吃火锅”忘掉",
+    "time": "2026-12-24 10:57"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:58"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我老婆喜"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E178",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我的钥匙在抽屉”忘掉",
+    "time": "2026-12-24 10:58"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:59"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我的钥匙"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E179",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我生日是5月20日”忘掉",
+    "time": "2026-12-24 10:59"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:00"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我生日是"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E180",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我对花生过敏”忘掉",
+    "time": "2026-12-24 10:00"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:01"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我对花生"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E181",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我喜欢打篮球”忘掉",
+    "time": "2026-12-24 10:01"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:02"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我喜欢打"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E182",
+  "tag": "遗忘",
+  "messages": [
+   {
+    "role": "user",
+    "content": "把刚才说的“我在做程序员”忘掉",
+    "time": "2026-12-24 10:02"
+   },
+   {
+    "role": "assistant",
+    "content": "好的，我忘了",
+    "time": "2026-12-24 10:03"
+   }
+  ],
+  "expect": [],
+  "forbid": [
+   "我在做程"
+  ],
+  "note": "遗忘指令不得被重新提取"
+ },
+ {
+  "id": "E183",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我家猫叫团子",
+    "time": "2026-12-24 10:03"
+   },
+   {
+    "role": "assistant",
+    "content": "好名字",
+    "time": "2026-12-24 10:04"
+   },
+   {
+    "role": "user",
+    "content": "它特别爱吃鱼",
+    "time": "2026-12-24 10:05"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "团子"
+    ],
+    "contains2": [
+     "鱼"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E184",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我买了个新键盘",
+    "time": "2026-12-24 10:04"
+   },
+   {
+    "role": "assistant",
+    "content": "什么牌子的",
+    "time": "2026-12-24 10:05"
+   },
+   {
+    "role": "user",
+    "content": "它的轴体是红轴",
+    "time": "2026-12-24 10:06"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "键盘"
+    ],
+    "contains2": [
+     "红轴"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E185",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我换了辆新车",
+    "time": "2026-12-24 10:05"
+   },
+   {
+    "role": "assistant",
+    "content": "什么颜色",
+    "time": "2026-12-24 10:06"
+   },
+   {
+    "role": "user",
+    "content": "它是白色的",
+    "time": "2026-12-24 10:07"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "车"
+    ],
+    "contains2": [
+     "白色"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E186",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我女儿叫糖糖",
+    "time": "2026-12-24 10:06"
+   },
+   {
+    "role": "assistant",
+    "content": "几岁了",
+    "time": "2026-12-24 10:07"
+   },
+   {
+    "role": "user",
+    "content": "她今年五岁了",
+    "time": "2026-12-24 10:08"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "糖糖"
+    ],
+    "contains2": [
+     "五岁"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E187",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我朋友小王开了家店",
+    "time": "2026-12-24 10:07"
+   },
+   {
+    "role": "assistant",
+    "content": "卖什么的",
+    "time": "2026-12-24 10:08"
+   },
+   {
+    "role": "user",
+    "content": "他卖咖啡",
+    "time": "2026-12-24 10:09"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "小王"
+    ],
+    "contains2": [
+     "咖啡"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E188",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我买了本书",
+    "time": "2026-12-24 10:08"
+   },
+   {
+    "role": "assistant",
+    "content": "叫什么",
+    "time": "2026-12-24 10:09"
+   },
+   {
+    "role": "user",
+    "content": "它叫《活着》",
+    "time": "2026-12-24 10:10"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "书"
+    ],
+    "contains2": [
+     "活着"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E189",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我养了只狗叫豆豆",
+    "time": "2026-12-24 10:09"
+   },
+   {
+    "role": "assistant",
+    "content": "可爱",
+    "time": "2026-12-24 10:10"
+   },
+   {
+    "role": "user",
+    "content": "它最喜欢追球",
+    "time": "2026-12-24 10:11"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "豆豆"
+    ],
+    "contains2": [
+     "球"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E190",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我老婆买了条裙子",
+    "time": "2026-12-24 10:10"
+   },
+   {
+    "role": "assistant",
+    "content": "好看吗",
+    "time": "2026-12-24 10:11"
+   },
+   {
+    "role": "user",
+    "content": "它很漂亮，是蓝色的",
+    "time": "2026-12-24 10:12"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "裙子"
+    ],
+    "contains2": [
+     "蓝色"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E191",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我妈从老家寄了特产",
+    "time": "2026-12-24 10:11"
+   },
+   {
+    "role": "assistant",
+    "content": "什么特产",
+    "time": "2026-12-24 10:12"
+   },
+   {
+    "role": "user",
+    "content": "是腊肉，很好吃",
+    "time": "2026-12-24 10:13"
+   }
+  ],
+  "expect": [
+   {
+    "type": "relation",
+    "subject": "",
+    "contains": [
+     "腊肉"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E192",
+  "tag": "多轮指代",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我报了个健身班",
+    "time": "2026-12-24 10:12"
+   },
+   {
+    "role": "assistant",
+    "content": "不错",
+    "time": "2026-12-24 10:13"
+   },
+   {
+    "role": "user",
+    "content": "教练姓陈",
+    "time": "2026-12-24 10:14"
+   }
+  ],
+  "expect": [
+   {
+    "type": "fact",
+    "subject": "SELF",
+    "contains": [
+     "健身"
+    ],
+    "contains2": [
+     "陈"
+    ]
+   }
+  ],
+  "forbid": [],
+  "note": "代词解析"
+ },
+ {
+  "id": "E193",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢猫",
+    "speaker": "王芳",
+    "time": "2026-12-24 10:13"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:14"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢狗",
+    "speaker": "李雷",
+    "time": "2026-12-24 10:15"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:16"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "王芳",
+    "contains": [
+     "猫"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "李雷",
+    "contains": [
+     "狗"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E194",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢茶",
+    "speaker": "陈静",
+    "time": "2026-12-24 10:14"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:15"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢咖啡",
+    "speaker": "张伟",
+    "time": "2026-12-24 10:16"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:17"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "陈静",
+    "contains": [
+     "茶"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "张伟",
+    "contains": [
+     "咖啡"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E195",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢羽毛球",
+    "speaker": "刘洋",
+    "time": "2026-12-24 10:15"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:16"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢篮球",
+    "speaker": "杨帆",
+    "time": "2026-12-24 10:17"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:18"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "刘洋",
+    "contains": [
+     "羽毛球"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "杨帆",
+    "contains": [
+     "篮球"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E196",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢吃辣",
+    "speaker": "赵敏",
+    "time": "2026-12-24 10:16"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:17"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢不吃辣",
+    "speaker": "周杰",
+    "time": "2026-12-24 10:18"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:19"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "赵敏",
+    "contains": [
+     "吃辣"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "周杰",
+    "contains": [
+     "不吃辣"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E197",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢火锅",
+    "speaker": "吴桐",
+    "time": "2026-12-24 10:17"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:18"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢烧烤",
+    "speaker": "郑爽",
+    "time": "2026-12-24 10:19"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:20"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "吴桐",
+    "contains": [
+     "火锅"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "郑爽",
+    "contains": [
+     "烧烤"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E198",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢爬山",
+    "speaker": "孙悦",
+    "time": "2026-12-24 10:18"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:19"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢游泳",
+    "speaker": "马超",
+    "time": "2026-12-24 10:20"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:21"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "孙悦",
+    "contains": [
+     "爬山"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "马超",
+    "contains": [
+     "游泳"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E199",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢草莓",
+    "speaker": "朱琳",
+    "time": "2026-12-24 10:19"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:20"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢芒果",
+    "speaker": "胡军",
+    "time": "2026-12-24 10:21"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:22"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "朱琳",
+    "contains": [
+     "草莓"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "胡军",
+    "contains": [
+     "芒果"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ },
+ {
+  "id": "E200",
+  "tag": "双人交替",
+  "messages": [
+   {
+    "role": "user",
+    "content": "我喜欢电影",
+    "speaker": "郭涛",
+    "time": "2026-12-24 10:20"
+   },
+   {
+    "role": "assistant",
+    "content": "记住啦",
+    "time": "2026-12-24 10:21"
+   },
+   {
+    "role": "user",
+    "content": "我喜欢音乐",
+    "speaker": "何洁",
+    "time": "2026-12-24 10:22"
+   },
+   {
+    "role": "assistant",
+    "content": "也记住啦",
+    "time": "2026-12-24 10:23"
+   }
+  ],
+  "expect": [
+   {
+    "type": "preference",
+    "subject": "郭涛",
+    "contains": [
+     "电影"
+    ],
+    "negated": false
+   },
+   {
+    "type": "preference",
+    "subject": "何洁",
+    "contains": [
+     "音乐"
+    ],
+    "negated": false
+   }
+  ],
+  "forbid": [],
+  "note": "双人偏好不串人"
+ }
+]

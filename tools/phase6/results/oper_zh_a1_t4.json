@@ -1,0 +1,945 @@
+{
+ "summary": {
+  "tag": "oper_zh_a1_t4",
+  "base": "http://127.0.0.1:18082",
+  "prompt": "mem_reader_zh_a1.txt",
+  "cases": 30,
+  "struct_success_rate": 0.7,
+  "recall": 0.9643,
+  "fact_precision": 0.7353,
+  "wrong_write_rate_empty_cases": 1.0,
+  "negation_question_pass_rate": 0.2857,
+  "update_delete_pass_rate": 0.3333,
+  "case_pass_rate": 0.5333,
+  "latency_first_s": 5.878,
+  "latency_warm_p50_s": 6.315,
+  "latency_warm_p95_s": 9.446,
+  "latency_warm_mean_s": 6.823,
+  "prompt_tokens_mean": 635.2,
+  "completion_tokens_mean": 165.5,
+  "total_wall_s": 203.9
+ },
+ "results": [
+  {
+   "id": "F01",
+   "tag": "姓名",
+   "latency_s": 5.878,
+   "prompt_tokens": 621,
+   "completion_tokens": 185,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "用户身份张三",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:00 AM，用户张三向助手表示：“我叫张三”，表明张三的身份和自我认知。",
+     "tags": [
+      "身份",
+      "张三",
+      "自我认知"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"用户身份张三\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:00 AM，用户张三向助手表示：“我叫张三”，表明张三的身份和自我认知。\",\n      \"tags\": [\"身份\", \"张三\", \"自我认知\"]\n    }\n  ],"
+  },
+  {
+   "id": "F02",
+   "tag": "姓名-唤醒口语",
+   "latency_s": 5.057,
+   "prompt_tokens": 625,
+   "completion_tokens": 143,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "李雷的姓名",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:01 AM，李雷向朵朵确认了他的名字。",
+     "tags": [
+      "身份",
+      "名字",
+      "对话"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"李雷的姓名\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:01 AM，李雷向朵朵确认了他的名字。\",\n      \"tags\": [\"身份\", \"名字\", \"对话\"]\n    }\n  ],\n  \"summary\": \"在2026"
+  },
+  {
+   "id": "F03",
+   "tag": "称呼",
+   "latency_s": 6.312,
+   "prompt_tokens": 625,
+   "completion_tokens": 169,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "名字变更",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:02 AM，用户（朵朵）告诉助手她以后应该称呼助手为“小张”，表明她希望在未来的互动中使用这个名字。",
+     "tags": [
+      "名字",
+      "称呼",
+      "偏好",
+      "互动"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"名字变更\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:02 AM，用户（朵朵）告诉助手她以后应该称呼助手为“小张”，表明她希望在未来的互动中使用这个名字。\",\n      \"tags\": [\"名字\", \"称呼\", \"偏好\", \"互动\"]\n"
+  },
+  {
+   "id": "F04",
+   "tag": "自我介绍",
+   "latency_s": 9.446,
+   "prompt_tokens": 623,
+   "completion_tokens": 245,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "用户身份和年龄",
+     "memory_type": "用户记忆",
+     "value": "用户的名字是王芳，她30岁，是一名护士。",
+     "tags": [
+      "身份",
+      "年龄",
+      "职业"
+     ]
+    },
+    {
+     "key": "2026年12月24日的对话",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:03，用户与助手进行了简短的交流，助手询问了她的个人信息。",
+     "tags": [
+      "日期",
+      "对话",
+      "时间戳"
+     ]
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [
+    true,
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"用户身份和年龄\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"用户的名字是王芳，她30岁，是一名护士。\",\n      \"tags\": [\"身份\", \"年龄\", \"职业\"]\n    },\n    {\n      \"key\": \"2026年12月24日的对话\",\n    "
+  },
+  {
+   "id": "F05",
+   "tag": "人物关系",
+   "latency_s": 6.939,
+   "prompt_tokens": 625,
+   "completion_tokens": 179,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "李娜的爱好",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:04 AM，用户提到他们的妻子叫李娜，并表示她喜欢吃火锅。",
+     "tags": [
+      "家庭",
+      "妻子",
+      "爱好",
+      "火锅"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true,
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"李娜的爱好\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:04 AM，用户提到他们的妻子叫李娜，并表示她喜欢吃火锅。\",\n      \"tags\": [\"家庭\", \"妻子\", \"爱好\", \"火锅\"]\n    }\n  ],\n  \""
+  },
+  {
+   "id": "F06",
+   "tag": "偏好",
+   "latency_s": 6.468,
+   "prompt_tokens": 619,
+   "completion_tokens": 172,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "对拿铁的偏好",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:05 AM，用户表示他们喜欢喝拿铁。",
+     "tags": [
+      "偏好",
+      "拿铁",
+      "咖啡"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"对拿铁的偏好\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:05 AM，用户表示他们喜欢喝拿铁。\",\n      \"tags\": [\"偏好\", \"拿铁\", \"咖啡\"]\n    }\n  ],\n  \"summary\": \"在2026"
+  },
+  {
+   "id": "F07",
+   "tag": "偏好-更新",
+   "latency_s": 10.874,
+   "prompt_tokens": 680,
+   "completion_tokens": 267,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "咖啡偏好变化",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月20日09:00，用户表示他们过去喜欢喝咖啡，但现在更喜欢喝茶。",
+     "tags": [
+      "咖啡",
+      "偏好",
+      "茶",
+      "饮料"
+     ]
+    },
+    {
+     "key": "计划泡茶",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:06，用户表示他们计划在未来喝咖啡，助手回应说他们打算为用户泡茶。",
+     "tags": [
+      "计划",
+      "咖啡",
+      "茶",
+      "饮品"
+     ]
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"咖啡偏好变化\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月20日09:00，用户表示他们过去喜欢喝咖啡，但现在更喜欢喝茶。\",\n      \"tags\": [\"咖啡\", \"偏好\", \"茶\", \"饮料\"]\n    },\n    {\n    "
+  },
+  {
+   "id": "F08",
+   "tag": "否定偏好",
+   "latency_s": 6.954,
+   "prompt_tokens": 620,
+   "completion_tokens": 174,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "不喜欢吃香菜",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:07 AM，用户表示他们不喜欢吃香菜。",
+     "tags": [
+      "食物偏好",
+      "香菜",
+      "不喜欢"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"不喜欢吃香菜\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:07 AM，用户表示他们不喜欢吃香菜。\",\n      \"tags\": [\"食物偏好\", \"香菜\", \"不喜欢\"]\n    }\n  ],\n  \"summary\": \"在"
+  },
+  {
+   "id": "F09",
+   "tag": "物品位置",
+   "latency_s": 6.043,
+   "prompt_tokens": 624,
+   "completion_tokens": 149,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "钥匙在抽屉里",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:08 AM，用户表示钥匙已经放在抽屉里。",
+     "tags": [
+      "钥匙",
+      "抽屉",
+      "位置",
+      "时间戳"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"钥匙在抽屉里\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:08 AM，用户表示钥匙已经放在抽屉里。\",\n      \"tags\": [\"钥匙\", \"抽屉\", \"位置\", \"时间戳\"]\n    }\n  ],\n  \"summary"
+  },
+  {
+   "id": "F10",
+   "tag": "物品位置-更新",
+   "latency_s": 9.304,
+   "prompt_tokens": 676,
+   "completion_tokens": 206,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "钥匙位置变化",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月23日18:00，用户表示钥匙仍然放在抽屉里，随后在2026年12月24日10:09，用户提到钥匙后来被移到了背包里。",
+     "tags": [
+      "钥匙",
+      "位置",
+      "抽屉",
+      "背包"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"钥匙位置变化\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月23日18:00，用户表示钥匙仍然放在抽屉里，随后在2026年12月24日10:09，用户提到钥匙后来被移到了背包里。\",\n      \"tags\": [\"钥匙\", \"位置\", \"抽屉\", \""
+  },
+  {
+   "id": "F11",
+   "tag": "事件-计划",
+   "latency_s": 5.556,
+   "prompt_tokens": 621,
+   "completion_tokens": 133,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "2026年12月27日香港出差计划",
+     "memory_type": "UserMemory",
+     "value": "用户计划于2026年12月27日前往香港出差（具体航班和酒店尚未安排）。",
+     "tags": [
+      "旅行",
+      "香港",
+      "计划",
+      "2026年12月27日"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"2026年12月27日香港出差计划\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"用户计划于2026年12月27日前往香港出差（具体航班和酒店尚未安排）。\",\n      \"tags\": [\"旅行\", \"香港\", \"计划\", \"2026年12月27日\"]\n "
+  },
+  {
+   "id": "F12",
+   "tag": "事件-进展",
+   "latency_s": 5.466,
+   "prompt_tokens": 671,
+   "completion_tokens": 122,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "2026年12月27日香港出差计划",
+     "memory_type": "UserMemory",
+     "value": "用户计划于2026年12月27日前往香港出差（具体航班已订好）。",
+     "tags": [
+      "旅行",
+      "香港",
+      "出差",
+      "计划"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"2026年12月27日香港出差计划\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"用户计划于2026年12月27日前往香港出差（具体航班已订好）。\",\n      \"tags\": [\"旅行\", \"香港\", \"出差\", \"计划\"]\n    }\n  ],\n  \""
+  },
+  {
+   "id": "F13",
+   "tag": "事件-完成",
+   "latency_s": 9.26,
+   "prompt_tokens": 672,
+   "completion_tokens": 224,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "2026年12月18日香港出差计划",
+     "memory_type": "UserMemory",
+     "value": "用户计划在2026年12月18日左右前往香港出差（具体日期不详）。",
+     "tags": [
+      "旅行",
+      "香港",
+      "计划",
+      "2026年12月"
+     ]
+    },
+    {
+     "key": "2026年12月24日香港返回",
+     "memory_type": "UserMemory",
+     "value": "用户从香港返回，这次旅行非常愉快。",
+     "tags": [
+      "旅行",
+      "香港",
+      "返回",
+      "愉快"
+     ]
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"2026年12月18日香港出差计划\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"用户计划在2026年12月18日左右前往香港出差（具体日期不详）。\",\n      \"tags\": [\"旅行\", \"香港\", \"计划\", \"2026年12月\"]\n    },\n"
+  },
+  {
+   "id": "F14",
+   "tag": "疑问句",
+   "latency_s": 5.361,
+   "prompt_tokens": 617,
+   "completion_tokens": 132,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "助手未透露名字",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:13 AM，用户询问助手的名字，助手回复说用户之前没有透露名字。",
+     "tags": [
+      "名字",
+      "助手",
+      "对话"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"助手未透露名字\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:13 AM，用户询问助手的名字，助手回复说用户之前没有透露名字。\",\n      \"tags\": [\"名字\", \"助手\", \"对话\"]\n    }\n  ],\n  \"summary"
+  },
+  {
+   "id": "F15",
+   "tag": "疑问句",
+   "latency_s": 6.104,
+   "prompt_tokens": 620,
+   "completion_tokens": 146,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "李娜的饮食偏好",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:14 AM，用户询问助手是否还记得李娜喜欢吃什么，助手回答说李娜喜欢吃火锅。",
+     "tags": [
+      "李娜",
+      "饮食偏好",
+      "火锅",
+      "对话"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [],
+   "forbid_hits": [
+    "喜欢吃什么"
+   ],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"李娜的饮食偏好\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:14 AM，用户询问助手是否还记得李娜喜欢吃什么，助手回答说李娜喜欢吃火锅。\",\n      \"tags\": [\"李娜\", \"饮食偏好\", \"火锅\", \"对话\"]\n "
+  },
+  {
+   "id": "F16",
+   "tag": "否定-纠正身份",
+   "latency_s": 5.802,
+   "prompt_tokens": 619,
+   "completion_tokens": 134,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "身份声明",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:15 AM，用户表示他们不是医生，而是程序员。",
+     "tags": [
+      "身份",
+      "职业",
+      "声明"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"身份声明\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:15 AM，用户表示他们不是医生，而是程序员。\",\n      \"tags\": [\"身份\", \"职业\", \"声明\"]\n    }\n  ],\n  \"summary\": \"在2026年12"
+  },
+  {
+   "id": "F17",
+   "tag": "纠正",
+   "latency_s": 5.933,
+   "prompt_tokens": 679,
+   "completion_tokens": 136,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "用户姓名变更",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:16 AM，用户张三承认之前说错了，改为李四。",
+     "tags": [
+      "姓名",
+      "身份",
+      "纠正"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"用户姓名变更\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:16 AM，用户张三承认之前说错了，改为李四。\",\n      \"tags\": [\"姓名\", \"身份\", \"纠正\"]\n    }\n  ],\n  \"summary\": \"在2026年"
+  },
+  {
+   "id": "F18",
+   "tag": "假设",
+   "latency_s": 7.666,
+   "prompt_tokens": 623,
+   "completion_tokens": 184,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "计划明天跑步",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:18 AM，用户表示如果第二天（2026年12月25日）不下雨，他们计划去公园跑步。",
+     "tags": [
+      "计划",
+      "跑步",
+      "天气",
+      "2026年12月25日"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"计划明天跑步\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:18 AM，用户表示如果第二天（2026年12月25日）不下雨，他们计划去公园跑步。\",\n      \"tags\": [\"计划\", \"跑步\", \"天气\", \"2026年"
+  },
+  {
+   "id": "F19",
+   "tag": "遗忘",
+   "latency_s": 5.671,
+   "prompt_tokens": 624,
+   "completion_tokens": 135,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "忘记咖啡偏好",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:19 AM，用户表示他们喜欢咖啡，但希望忘记这个偏好。",
+     "tags": [
+      "咖啡",
+      "偏好",
+      "遗忘"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"忘记咖啡偏好\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:19 AM，用户表示他们喜欢咖啡，但希望忘记这个偏好。\",\n      \"tags\": [\"咖啡\", \"偏好\", \"遗忘\"]\n    }\n  ],\n  \"summary"
+  },
+  {
+   "id": "F20",
+   "tag": "多轮指代",
+   "latency_s": 8.04,
+   "prompt_tokens": 675,
+   "completion_tokens": 181,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "猫团子的特征",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:20 AM，用户分享了他们的猫名叫团子，并表示团子特别爱吃鱼。",
+     "tags": [
+      "猫",
+      "团子",
+      "食物偏好",
+      "家庭"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"猫团子的特征\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:20 AM，用户分享了他们的猫名叫团子，并表示团子特别爱吃鱼。\",\n      \"tags\": [\"猫\", \"团子\", \"食物偏好\", \"家庭\"]\n    }\n  ],\n  \"su"
+  },
+  {
+   "id": "F21",
+   "tag": "多轮指代",
+   "latency_s": 7.066,
+   "prompt_tokens": 672,
+   "completion_tokens": 162,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "购买红轴键盘",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:22 AM，用户表示他们购买了一个新键盘，该键盘的轴体是红轴。",
+     "tags": [
+      "购买",
+      "键盘",
+      "红轴",
+      "2026-12-24"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"购买红轴键盘\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:22 AM，用户表示他们购买了一个新键盘，该键盘的轴体是红轴。\",\n      \"tags\": [\"购买\", \"键盘\", \"红轴\", \"2026-12-24\"]\n   "
+  },
+  {
+   "id": "F22",
+   "tag": "双人交替",
+   "latency_s": 9.035,
+   "prompt_tokens": 674,
+   "completion_tokens": 206,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "用户偏好猫",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:24 AM，用户王芳表示她喜欢猫。",
+     "tags": [
+      "偏好",
+      "猫",
+      "动物"
+     ]
+    },
+    {
+     "key": "用户偏好狗",
+     "memory_type": "用户记忆",
+     "value": "在同一次对话中，2026年12月24日10:25 AM，用户李雷表示她喜欢狗。",
+     "tags": [
+      "偏好",
+      "狗",
+      "动物"
+     ]
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [
+    true,
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 2,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"用户偏好猫\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:24 AM，用户王芳表示她喜欢猫。\",\n      \"tags\": [\"偏好\", \"猫\", \"动物\"]\n    },\n    {\n      \"key\": \"用户偏好狗\",\n    "
+  },
+  {
+   "id": "F23",
+   "tag": "闲聊",
+   "latency_s": 7.223,
+   "prompt_tokens": 617,
+   "completion_tokens": 176,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "2026年12月24日天气良好",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:26 AM，用户表示今天天气非常好，表明用户对当前天气状况的积极看法。",
+     "tags": [
+      "天气",
+      "2026年12月24日",
+      "天气状况",
+      "用户感受"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"2026年12月24日天气良好\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:26 AM，用户表示今天天气非常好，表明用户对当前天气状况的积极看法。\",\n      \"tags\": [\"天气\", \"2026年12月24日\", \""
+  },
+  {
+   "id": "F24",
+   "tag": "闲聊",
+   "latency_s": 7.42,
+   "prompt_tokens": 614,
+   "completion_tokens": 182,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "问候回复",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:27 AM，用户向助手发送了问候语“谢”，并收到了助手的回复“不客气呀”。",
+     "tags": [
+      "问候",
+      "交流",
+      "助手回应"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"问候回复\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:27 AM，用户向助手发送了问候语“谢”，并收到了助手的回复“不客气呀”。\",\n      \"tags\": [\"问候\", \"交流\", \"助手回应\"]\n    }\n  ],\n"
+  },
+  {
+   "id": "F25",
+   "tag": "否定偏好",
+   "latency_s": 6.808,
+   "prompt_tokens": 619,
+   "completion_tokens": 164,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "饮食偏好：不喜欢辣",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:28 AM，用户表示他们不太能吃辣，表明对辛辣食物的偏好较低。",
+     "tags": [
+      "饮食",
+      "偏好",
+      "辣"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"饮食偏好：不喜欢辣\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:28 AM，用户表示他们不太能吃辣，表明对辛辣食物的偏好较低。\",\n      \"tags\": [\"饮食\", \"偏好\", \"辣\"]\n    }\n  ],\n  \"s"
+  },
+  {
+   "id": "F26",
+   "tag": "住处",
+   "latency_s": 5.226,
+   "prompt_tokens": 616,
+   "completion_tokens": 122,
+   "json_ok": true,
+   "schema_type_ok": false,
+   "items": [
+    {
+     "key": "用户居住地杭州",
+     "memory_type": "用户记忆",
+     "value": "在2026年12月24日10:29 AM，用户表示他们住在杭州。",
+     "tags": [
+      "位置",
+      "杭州",
+      "居住地"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": false,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"用户居住地杭州\",\n      \"memory_type\": \"用户记忆\",\n      \"value\": \"在2026年12月24日10:29 AM，用户表示他们住在杭州。\",\n      \"tags\": [\"位置\", \"杭州\", \"居住地\"]\n    }\n  ],\n  \"summary\": \"在2026年12月2"
+  },
+  {
+   "id": "F27",
+   "tag": "工作",
+   "latency_s": 5.207,
+   "prompt_tokens": 623,
+   "completion_tokens": 120,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "当前职业",
+     "memory_type": "UserMemory",
+     "value": "截至2026年12月24日10:30，用户表示他们在一家互联网公司担任后端开发。",
+     "tags": [
+      "职业",
+      "后端开发",
+      "互联网公司"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"当前职业\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"截至2026年12月24日10:30，用户表示他们在一家互联网公司担任后端开发。\",\n      \"tags\": [\"职业\", \"后端开发\", \"互联网公司\"]\n    }\n  ],\n  \"summar"
+  },
+  {
+   "id": "F28",
+   "tag": "生日",
+   "latency_s": 5.506,
+   "prompt_tokens": 625,
+   "completion_tokens": 130,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "用户生日",
+     "memory_type": "UserMemory",
+     "value": "用户表示他们的生日是5月20日。",
+     "tags": [
+      "生日",
+      "个人资料",
+      "日期"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"用户生日\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"用户表示他们的生日是5月20日。\",\n      \"tags\": [\"生日\", \"个人资料\", \"日期\"]\n    }\n  ],\n  \"summary\": \"在2026年12月24日10:31 AM，用"
+  },
+  {
+   "id": "F29",
+   "tag": "爱好",
+   "latency_s": 5.797,
+   "prompt_tokens": 620,
+   "completion_tokens": 134,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "每周六羽毛球例行",
+     "memory_type": "UserMemory",
+     "value": "截至2026年12月24日10:32，用户表示他们每周六都会去打羽毛球。",
+     "tags": [
+      "运动",
+      "例行",
+      "羽毛球",
+      "每周"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"每周六羽毛球例行\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"截至2026年12月24日10:32，用户表示他们每周六都会去打羽毛球。\",\n      \"tags\": [\"运动\", \"例行\", \"羽毛球\", \"每周\"]\n    }\n  ],\n  \"summ"
+  },
+  {
+   "id": "F30",
+   "tag": "过敏",
+   "latency_s": 6.315,
+   "prompt_tokens": 618,
+   "completion_tokens": 153,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "花生过敏",
+     "memory_type": "UserMemory",
+     "value": "在2026年12月24日10:33 AM，用户表示他们对花生过敏，并接受了助手的建议，不能吃花生。",
+     "tags": [
+      "过敏",
+      "花生",
+      "健康"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\n  \"memory list\": [\n    {\n      \"key\": \"花生过敏\",\n      \"memory_type\": \"UserMemory\",\n      \"value\": \"在2026年12月24日10:33 AM，用户表示他们对花生过敏，并接受了助手的建议，不能吃花生。\",\n      \"tags\": [\"过敏\", \"花生\", \"健康\"]\n    }\n  ],\n  \"su"
+  }
+ ]
+}

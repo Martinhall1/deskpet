@@ -47,6 +47,11 @@ class SqliteRepositories(private val ctx: Context) {
             instance ?: synchronized(this) {
                 instance ?: SqliteRepositories(ctx).also { instance = it }
             }
+
+        /** 仅供隔离场景自动化测试：丢弃当前实例，使下一次 get(ctx) 绑定测试上下文。 */
+        internal fun resetForTest() {
+            synchronized(this) { instance = null }
+        }
     }
 
     internal fun db(): SQLiteDatabase = db
@@ -109,12 +114,15 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
         put("version", m.version); if (m.deletedAt == null) putNull("deleted_at") else put("deleted_at", m.deletedAt)
         put("schema_version", m.schemaVersion)
         // P5.2 记忆归属：更新时有则保留原 owner，仅新增时按当前身份写入
-        if (includeOwner) put(
-            "owner",
-            com.deskpet.eyes.core.household.MemoryScopeContext.writeOwner(
-                m.visibility == MemoryScope.HOUSEHOLD_SHARED,
-            ),
-        )
+        if (includeOwner) {
+            val shared = m.visibility == MemoryScope.HOUSEHOLD_SHARED
+            put("owner", com.deskpet.eyes.core.household.MemoryScopeContext.writeOwner(shared))
+            // P5.7.1 家庭友好：身份未确认时先暂存并标记待归属（不丢信息），确认后按来源归属
+            put(
+                "owner_pending",
+                if (com.deskpet.eyes.core.household.MemoryScopeContext.isPendingWrite(shared)) 1 else 0,
+            )
+        }
     }
 
     /** 个人记忆 + 家庭共享/未归属；身份未知时只读共享。 */
@@ -263,6 +271,27 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
         }
     }
 
+    /** P5.7.1：来源消息声纹确认后，把该消息产生的待归属记忆归属给成员。忽略 owner 作用域限制（按来源精确定位）。 */
+    override fun claimPendingBySource(sourceRef: String, owner: String): Int {
+        if (sourceRef.isBlank() || owner.isBlank()) return 0
+        return try {
+            val now = System.currentTimeMillis()
+            val n = db.update(
+                "memories",
+                ContentValues().apply {
+                    put("owner", owner); put("owner_pending", 0); put("updated_at", now)
+                },
+                "owner_pending=1 AND owner='' AND id IN (SELECT memory_id FROM memory_sources WHERE source_ref=?)",
+                arrayOf(sourceRef),
+            )
+            if (n > 0) Log.i(TAG, "MEM_CLAIM count=$n owner=$owner")
+            n
+        } catch (e: Exception) {
+            Log.w(TAG, "MEM_CLAIM_FAIL ${e.javaClass.simpleName}")
+            0
+        }
+    }
+
     override fun statsJson(): String = try {
         val byType = JSONObject()
         var active = 0
@@ -308,12 +337,19 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
 
     override fun put(key: String, value: String, confidence: Float, sourceMemoryId: String?, userId: String): ProfileFact {
         val now = System.currentTimeMillis()
-        val owner = com.deskpet.eyes.core.household.MemoryScopeContext.writeOwner(false)
+        val scope = com.deskpet.eyes.core.household.MemoryScopeContext
+        val owner = scope.writeOwner(false)
+        val pending = scope.isPendingWrite(false)
+        // P5.7.1：在当前身份可见范围内查找同名画像键（本人 + 共享待归属），
+        // 找到就更新并归属到当前身份，避免出现「同一键两条值」或身份确认后旧待归属值残留。
+        val owners = scope.allowedOwners()
+        val ph = owners.joinToString(",") { "?" }
         val existing = try {
             db.rawQuery(
                 "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
-                    "FROM user_profiles WHERE user_id=? AND key=? AND owner=? ORDER BY updated_at DESC LIMIT 1",
-                arrayOf(userId, key, owner),
+                    "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND owner IN ($ph) " +
+                    "ORDER BY CASE WHEN owner=? THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
+                (listOf(userId, key) + owners + owner).toTypedArray(),
             ).use { c -> if (c.moveToFirst()) map(c) else null }
         } catch (_: Exception) {
             null
@@ -327,6 +363,7 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
                 put("value", value); put("confidence", confidence); put("confirmed", 1)
                 if (sourceMemoryId == null) putNull("source_memory_id") else put("source_memory_id", sourceMemoryId)
                 put("updated_at", now); put("version", updated.version); putNull("deleted_at")
+                put("owner", owner); put("owner_pending", if (pending) 1 else 0)
             }, "id=?", arrayOf(existing.id))
             updated
         } else {
@@ -336,7 +373,8 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
                 put("id", fact.id); put("user_id", userId); put("key", key); put("value", value)
                 put("confidence", confidence); put("confirmed", 1)
                 if (sourceMemoryId == null) putNull("source_memory_id") else put("source_memory_id", sourceMemoryId)
-                put("updated_at", now); put("version", 1); put("schema_version", 2); put("owner", owner)
+                put("updated_at", now); put("version", 1); put("schema_version", 2)
+                put("owner", owner); put("owner_pending", if (pending) 1 else 0)
             })
             fact
         }
@@ -351,6 +389,57 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
         true
     } catch (_: Exception) {
         false
+    }
+
+    override fun claimPendingBySource(sourceRef: String, owner: String): Int {
+        if (sourceRef.isBlank() || owner.isBlank()) return 0
+        return try {
+            val now = System.currentTimeMillis()
+            // 先取出该来源的待归属画像键；若目标身份已存在同名画像，旧值软删除（新值生效），避免同一 key 两条并存
+            val pendingKeys = ArrayList<Pair<String, String>>()
+            db.rawQuery(
+                "SELECT id, user_id, key FROM user_profiles WHERE owner_pending=1 AND owner='' " +
+                    "AND source_memory_id IN (SELECT memory_id FROM memory_sources WHERE source_ref=?)",
+                arrayOf(sourceRef),
+            ).use { c -> while (c.moveToNext()) pendingKeys.add(c.getString(0) to c.getString(2)) }
+            for ((pid, pkey) in pendingKeys) {
+                // 旧画像对应的旧事实记忆归档，避免同名冲突（新归属值生效）
+                try {
+                    db.execSQL(
+                        "UPDATE memories SET status='ARCHIVED', updated_at=?, version=version+1 " +
+                            "WHERE id IN (SELECT source_memory_id FROM user_profiles WHERE user_id=(SELECT user_id FROM user_profiles WHERE id=?) " +
+                            "AND key=? AND owner=? AND deleted_at IS NULL AND id<>? AND source_memory_id IS NOT NULL)",
+                        arrayOf(now, pid, pkey, owner, pid),
+                    )
+                } catch (_: Exception) {
+                }
+                // 旧值软删除
+                db.execSQL(
+                    "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 " +
+                        "WHERE user_id=(SELECT user_id FROM user_profiles WHERE id=?) AND key=? AND owner=? AND deleted_at IS NULL AND id<>?",
+                    arrayOf(now, now, pid, pkey, owner, pid),
+                )
+                db.execSQL(
+                    "UPDATE user_profiles SET owner=?, owner_pending=0, updated_at=? WHERE id=?",
+                    arrayOf(owner, now, pid),
+                )
+            }
+            pendingKeys.size
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    override fun removeAllOwners(key: String, userId: String): Int = try {
+        val now = System.currentTimeMillis()
+        db.update(
+            "user_profiles",
+            ContentValues().apply { put("deleted_at", now); put("updated_at", now) },
+            "user_id=? AND key=? AND deleted_at IS NULL",
+            arrayOf(userId, key),
+        )
+    } catch (_: Exception) {
+        0
     }
 }
 

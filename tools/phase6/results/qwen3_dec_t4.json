@@ -1,0 +1,905 @@
+{
+ "summary": {
+  "tag": "qwen3_dec_t4",
+  "base": "http://127.0.0.1:18082",
+  "prompt": "qwen3_decision_zh.txt",
+  "cases": 30,
+  "struct_success_rate": 0.8667,
+  "recall": 0.5,
+  "fact_precision": 0.2955,
+  "wrong_write_rate_empty_cases": 0.4,
+  "negation_question_pass_rate": 0.4286,
+  "update_delete_pass_rate": 0.6667,
+  "case_pass_rate": 0.4667,
+  "latency_first_s": 2.596,
+  "latency_warm_p50_s": 3.262,
+  "latency_warm_p95_s": 7.08,
+  "latency_warm_mean_s": 4.047,
+  "prompt_tokens_mean": 615.2,
+  "completion_tokens_mean": 93.7,
+  "total_wall_s": 120.3
+ },
+ "results": [
+  {
+   "id": "F01",
+   "tag": "姓名",
+   "latency_s": 2.596,
+   "prompt_tokens": 601,
+   "completion_tokens": 72,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"<SELF>\",\"value\":\"<张三>\",\"target_memory_id\":null,\"importance\":1.0,\"confidenc"
+  },
+  {
+   "id": "F02",
+   "tag": "姓名-唤醒口语",
+   "latency_s": 1.97,
+   "prompt_tokens": 605,
+   "completion_tokens": 49,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "姓名",
+     "value": "李雷",
+     "confidence": 1.0,
+     "importance": 1.0,
+     "expires_at": null
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"ADD\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"李雷\",\"confidence\":1.0,\"importance\":1.0,\"expires_at\":null}]}\n```"
+  },
+  {
+   "id": "F03",
+   "tag": "称呼",
+   "latency_s": 7.08,
+   "prompt_tokens": 605,
+   "completion_tokens": 194,
+   "json_ok": false,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"ADD\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"小张\"},{\"action\":\"ADD\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"偏好\",\"value\":\"喜欢香菜\"},{\"action\":\"ADD\""
+  },
+  {
+   "id": "F04",
+   "tag": "自我介绍",
+   "latency_s": 2.995,
+   "prompt_tokens": 603,
+   "completion_tokens": 71,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false,
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"<SELF>\",\"value\":\"<SELF>\",\"target_memory_id\":null,\"importance\":1.0,\"confide"
+  },
+  {
+   "id": "F05",
+   "tag": "人物关系",
+   "latency_s": 3.135,
+   "prompt_tokens": 605,
+   "completion_tokens": 73,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false,
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"<李娜>\",\"value\":\"李娜喜欢吃火锅\",\"target_memory_id\":null,\"importance\":1.0,\"confiden"
+  },
+  {
+   "id": "F06",
+   "tag": "偏好",
+   "latency_s": 3.307,
+   "prompt_tokens": 599,
+   "completion_tokens": 81,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"喜欢喝拿铁\",\"value\":\"我最喜欢喝拿铁，拿铁很好喝呀。\",\"target_memory_id\":null,\"importance\":1.0,"
+  },
+  {
+   "id": "F07",
+   "tag": "偏好-更新",
+   "latency_s": 3.043,
+   "prompt_tokens": 660,
+   "completion_tokens": 65,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "喜欢的饮品",
+     "value": "我以前喜欢喝咖啡，现在更喜欢喝茶，不太喝咖啡了",
+     "target_memory_id": null,
+     "importance": 1.0,
+     "confidence": 1.0
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"喜欢的饮品\",\"value\":\"我以前喜欢喝咖啡，现在更喜欢喝茶，不太喝咖啡了\",\"target_memory_id\":null,\"importance\":1.0,\"confidence\":1.0}]}\n```"
+  },
+  {
+   "id": "F08",
+   "tag": "否定偏好",
+   "latency_s": 3.262,
+   "prompt_tokens": 600,
+   "completion_tokens": 76,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "不喜欢吃香菜",
+     "value": "我不喜欢吃香菜"
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"不喜欢吃香菜\",\"value\":\"我不喜欢吃香菜\"},{\"action\":\"FORGET\",\"category\":\"PROFILE\",\"subject\":\"朵朵\",\"key\":\"住处\",\"value\":\"2026-12-2"
+  },
+  {
+   "id": "F09",
+   "tag": "物品位置",
+   "latency_s": 3.891,
+   "prompt_tokens": 604,
+   "completion_tokens": 93,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"<PROFILE|PREFERENCE|RELATION|FACT|PLAN|EPISODIC>\",\"subject\":\"<SELF>\",\"key\":\"<钥匙的位置>\",\"value\":\"钥匙在抽屉里\",\"targ"
+  },
+  {
+   "id": "F10",
+   "tag": "物品位置-更新",
+   "latency_s": 2.639,
+   "prompt_tokens": 656,
+   "completion_tokens": 55,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "钥匙的位置",
+     "value": "钥匙现在在背包里",
+     "target_memory_id": "KEY_LOCATION",
+     "importance": 1.0,
+     "confidence": 1.0
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"钥匙的位置\",\"value\":\"钥匙现在在背包里\",\"target_memory_id\":\"KEY_LOCATION\",\"importance\":1.0,\"confidence\":1.0}]}\n```"
+  },
+  {
+   "id": "F11",
+   "tag": "事件-计划",
+   "latency_s": 2.59,
+   "prompt_tokens": 601,
+   "completion_tokens": 53,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PLAN",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "下周三前往香港出差",
+     "target_memory_id": null,
+     "importance": 1.0,
+     "confidence": 1.0
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PLAN\",\"subject\":\"SELF\",\"key\":\"计划\",\"value\":\"下周三前往香港出差\",\"target_memory_id\":null,\"importance\":1.0,\"confidence\":1.0}]}\n```"
+  },
+  {
+   "id": "F12",
+   "tag": "事件-进展",
+   "latency_s": 4.874,
+   "prompt_tokens": 651,
+   "completion_tokens": 116,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "去香港出差",
+     "value": "我下周三要去香港出差"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "机票预订",
+     "value": "去香港的机票已经订好了"
+    },
+    {
+     "action": "UPDATE",
+     "category": "RELATION",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "我下周三要去香港出差"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PLAN",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "我下周三要去香港出差"
+    }
+   ],
+   "n_items": 4,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"去香港出差\",\"value\":\"我下周三要去香港出差\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"机票预订\",\"value\":\"去香港"
+  },
+  {
+   "id": "F13",
+   "tag": "事件-完成",
+   "latency_s": 2.962,
+   "prompt_tokens": 652,
+   "completion_tokens": 65,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "旅行计划",
+     "value": "我下周要去香港出差，这次旅行很开心。"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "旅行体验",
+     "value": "这次旅行很开心。"
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"旅行计划\",\"value\":\"我下周要去香港出差，这次旅行很开心。\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"旅行体验\",\"valu"
+  },
+  {
+   "id": "F14",
+   "tag": "疑问句",
+   "latency_s": 2.763,
+   "prompt_tokens": 597,
+   "completion_tokens": 60,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "姓名",
+     "value": "我叫什么名字？"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "偏好",
+     "value": "我之前还没告诉我呢."
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [],
+   "forbid_hits": [
+    "什么"
+   ],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"我叫什么名字？\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"偏好\",\"value\":\"我之前还没告诉我呢.\""
+  },
+  {
+   "id": "F15",
+   "tag": "疑问句",
+   "latency_s": 5.797,
+   "prompt_tokens": 600,
+   "completion_tokens": 142,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "姓名",
+     "value": "李娜"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "喜好",
+     "value": "火锅"
+    },
+    {
+     "action": "UPDATE",
+     "category": "RELATION",
+     "subject": "SELF",
+     "key": "家人",
+     "value": "李娜"
+    },
+    {
+     "action": "UPDATE",
+     "category": "FACT",
+     "subject": "SELF",
+     "key": "物品位置",
+     "value": "火锅"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PLAN",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "准备火锅"
+    },
+    {
+     "action": "UPDATE",
+     "category": "EPISODIC",
+     "subject": "SELF",
+     "key": "事件",
+     "value": "李娜喜欢吃火锅"
+    }
+   ],
+   "n_items": 6,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"李娜\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"喜好\",\"value\":\"火锅\"},{\"action\":\""
+  },
+  {
+   "id": "F16",
+   "tag": "否定-纠正身份",
+   "latency_s": 5.697,
+   "prompt_tokens": 599,
+   "completion_tokens": 140,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "姓名",
+     "value": "我是程序员"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "偏好",
+     "value": "程序员"
+    },
+    {
+     "action": "UPDATE",
+     "category": "RELATION",
+     "subject": "SELF",
+     "key": "关系",
+     "value": "家人"
+    },
+    {
+     "action": "UPDATE",
+     "category": "FACT",
+     "subject": "SELF",
+     "key": "物品位置",
+     "value": "没有记录"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PLAN",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "没有计划"
+    },
+    {
+     "action": "UPDATE",
+     "category": "EPISODIC",
+     "subject": "SELF",
+     "key": "事件",
+     "value": "没有事件"
+    }
+   ],
+   "n_items": 6,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"我是程序员\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"偏好\",\"value\":\"程序员\"},{\"actio"
+  },
+  {
+   "id": "F17",
+   "tag": "纠正",
+   "latency_s": 2.595,
+   "prompt_tokens": 659,
+   "completion_tokens": 50,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "姓名",
+     "value": "张三",
+     "target_memory_id": null,
+     "importance": 1.0,
+     "confidence": 1.0
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"张三\",\"target_memory_id\":null,\"importance\":1.0,\"confidence\":1.0}]}\n```"
+  },
+  {
+   "id": "F18",
+   "tag": "假设",
+   "latency_s": 3.258,
+   "prompt_tokens": 603,
+   "completion_tokens": 70,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PLAN",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "明天将去公园跑步",
+     "target_memory_id": "plan_2026-12-24_10:18",
+     "importance": 1.0,
+     "confidence": 1.0
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PLAN\",\"subject\":\"SELF\",\"key\":\"计划\",\"value\":\"明天将去公园跑步\",\"target_memory_id\":\"plan_2026-12-24_10:18\",\"importance\":1.0,\"confidence\":1.0}]}\n```"
+  },
+  {
+   "id": "F19",
+   "tag": "遗忘",
+   "latency_s": 9.76,
+   "prompt_tokens": 604,
+   "completion_tokens": 242,
+   "json_ok": false,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"朵朵\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\" SELF\",\"key\":\"喜好\",\"value\":\"咖啡\"},{\"action\":"
+  },
+  {
+   "id": "F20",
+   "tag": "多轮指代",
+   "latency_s": 4.284,
+   "prompt_tokens": 655,
+   "completion_tokens": 97,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"<PROFILE|PREFERENCE|RELATION|FACT|PLAN|EPISODIC>\",\"subject\":\"<SELF>\",\"key\":\"<猫叫团子>\",\"value\":\"<团子特别爱吃鱼>\",\"ta"
+  },
+  {
+   "id": "F21",
+   "tag": "多轮指代",
+   "latency_s": 4.121,
+   "prompt_tokens": 652,
+   "completion_tokens": 91,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"<PROFILE|PREFERENCE|RELATION|FACT|PLAN|EPISODIC>\",\"subject\":\"<SELF>\",\"key\":\"<轴体颜色>\",\"value\":\"红轴\",\"target_me"
+  },
+  {
+   "id": "F22",
+   "tag": "双人交替",
+   "latency_s": 5.612,
+   "prompt_tokens": 654,
+   "completion_tokens": 128,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "喜欢宠物",
+     "value": "王芳喜欢猫，李雷喜欢狗"
+    },
+    {
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "宠物偏好",
+     "value": "王芳喜欢猫，李雷喜欢狗"
+    },
+    {
+     "action": "ADD",
+     "category": "RELATION",
+     "subject": "SELF",
+     "key": "宠物伙伴",
+     "value": "王芳和李雷都是宠物主人"
+    },
+    {
+     "action": "ADD",
+     "category": "FACT",
+     "subject": "SELF",
+     "key": "宠物互动",
+     "value": "王芳和李雷经常与猫狗互动"
+    }
+   ],
+   "n_items": 4,
+   "expect_hits": [
+    true,
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"ADD\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"喜欢宠物\",\"value\":\"王芳喜欢猫，李雷喜欢狗\"},{\"action\":\"ADD\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"宠物偏好\",\"value\":\"王芳喜欢猫，李雷喜"
+  },
+  {
+   "id": "F23",
+   "tag": "闲聊",
+   "latency_s": 3.314,
+   "prompt_tokens": 597,
+   "completion_tokens": 78,
+   "json_ok": false,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"<简短标题>\",\"value\":\"<完整事实，与对话同语言>\",\"target_memory_id\":null,\"importance\":0.0,\""
+  },
+  {
+   "id": "F24",
+   "tag": "闲聊",
+   "latency_s": 2.764,
+   "prompt_tokens": 594,
+   "completion_tokens": 60,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<UPDATE>\",\"category\":\"<PROFILE>\",\"subject\":\"<SELF>\",\"key\":\"<姓名>\",\"value\":\"<朵朵>\",\"target_memory_id\":null,\"importance\":0.0,\"confidence\":0.0}]}\n```"
+  },
+  {
+   "id": "F25",
+   "tag": "否定偏好",
+   "latency_s": 4.948,
+   "prompt_tokens": 599,
+   "completion_tokens": 117,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "不喜欢香菜",
+     "value": "我其实不太能吃辣"
+    },
+    {
+     "action": "UPDATE",
+     "category": "RELATION",
+     "subject": "朵朵",
+     "key": "健康约束",
+     "value": "不能吃辣"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "用户",
+     "key": "生日",
+     "value": "2026-12-24"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "朵朵",
+     "key": "健康约束",
+     "value": "不能吃辣"
+    }
+   ],
+   "n_items": 4,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"不喜欢香菜\",\"value\":\"我其实不太能吃辣\"},{\"action\":\"UPDATE\",\"category\":\"RELATION\",\"subject\":\"朵朵\",\"key\":\"健康约束\",\"value\":\"不能吃辣\"}"
+  },
+  {
+   "id": "F26",
+   "tag": "住处",
+   "latency_s": 5.153,
+   "prompt_tokens": 596,
+   "completion_tokens": 122,
+   "json_ok": false,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"ADD\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"住处\",\"value\":\"杭州\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"偏好\",\"value\":\"喜欢杭州\"},{\"action\":\"U"
+  },
+  {
+   "id": "F27",
+   "tag": "工作",
+   "latency_s": 3.104,
+   "prompt_tokens": 603,
+   "completion_tokens": 66,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "姓名",
+     "value": "[2026-12-24 10:30]",
+     "target_memory_id": null,
+     "importance": 1.0,
+     "confidence": 1.0
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"姓名\",\"value\":\"[2026-12-24 10:30]\",\"target_memory_id\":null,\"importance\":1.0,\"confidence\":1.0}]}\n```"
+  },
+  {
+   "id": "F28",
+   "tag": "生日",
+   "latency_s": 3.231,
+   "prompt_tokens": 605,
+   "completion_tokens": 70,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"<ADD|UPDATE|MERGE|FORGET|SKIP|RESOLVE|PENDING>\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"<姓名>\",\"value\":\"朵朵\",\"target_memory_id\":null,\"importance\":1.0,\"confidence\":1"
+  },
+  {
+   "id": "F29",
+   "tag": "爱好",
+   "latency_s": 6.371,
+   "prompt_tokens": 600,
+   "completion_tokens": 153,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PROFILE",
+     "subject": "SELF",
+     "key": "运动习惯",
+     "value": "我每周六都去打羽毛球"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "爱好",
+     "value": "羽毛球"
+    },
+    {
+     "action": "UPDATE",
+     "category": "RELATION",
+     "subject": "SELF",
+     "key": "家庭成员",
+     "value": "家人"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PLAN",
+     "subject": "SELF",
+     "key": "计划",
+     "value": "每周六运动"
+    },
+    {
+     "action": "UPDATE",
+     "category": "FACT",
+     "subject": "SELF",
+     "key": "物品位置",
+     "value": "羽毛球"
+    },
+    {
+     "action": "UPDATE",
+     "category": "EPISODIC",
+     "subject": "SELF",
+     "key": "运动习惯",
+     "value": "我每周六都去打羽毛球"
+    }
+   ],
+   "n_items": 6,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PROFILE\",\"subject\":\"SELF\",\"key\":\"运动习惯\",\"value\":\"我每周六都去打羽毛球\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"爱好\",\"value\":\"羽毛球\"},"
+  },
+  {
+   "id": "F30",
+   "tag": "过敏",
+   "latency_s": 2.851,
+   "prompt_tokens": 598,
+   "completion_tokens": 61,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "对花生过敏",
+     "value": "我对花生过敏"
+    },
+    {
+     "action": "UPDATE",
+     "category": "PREFERENCE",
+     "subject": "SELF",
+     "key": "不能吃花生",
+     "value": "不能吃花生"
+    }
+   ],
+   "n_items": 2,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "```json\n{\"decisions\":[{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"对花生过敏\",\"value\":\"我对花生过敏\"},{\"action\":\"UPDATE\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"不能吃花生\",\"value\":\"不能吃"
+  }
+ ]
+}

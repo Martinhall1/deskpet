@@ -1,6 +1,28 @@
 # 项目进度
 
-更新时间：2026-12-23（Phase 5.7：P0 Review 修复 + 真机可靠性验证，vivo 实测）
+更新时间：2026-12-24（Phase 6：智能记忆系统重构 + 手机端 0.6B 模型验证）
+
+## 2026-12-24 Phase 6：智能记忆系统重构（vivo 真机实测，详见 docs/PHASE6_TODO.md）
+
+**6.0 根因与确定性修复**
+- 姓名未记住主因（真机 DB/日志/代码证据）：声纹未注册→`identityKnown=false`，`processUserMessage`/`saveExplicit` 直接跳过写入、`ContextBuilder` 返回空；后台线程读全局 owner 竞态；会话结束/整理器按最后说话人批量归属；核心画像未常驻；旧 NAME 无提问守卫。
+- 修复：按轮次 scoped owner + 未知身份待归属写入与声纹迟到回填 + 核心画像常驻上下文 + 按消息 speaker 归属 + 偏好纠正不误删第三人称 + 提问守卫（未新增语义正则）；修复声纹回填时同名画像冲突（软删旧画像、归档旧事实）。
+
+**6.1 本地模型验证（llama.cpp b13665，vivo 真机）**
+- 选型：MemOperator-0.6B Q4_K_M（396,704,928B，378MiB）+ 官方 A.1 中文提示词；Qwen3-0.6B 决策提示词与自写压缩提示词均否决。
+- 200 条固定中文评测：召回 98.9%（达标≥95%）、精确率 77.6%、结构成功 65%、否定/疑问/闲聊空产出清洁率 26.5%、更新删除通过率 16.7%、热延迟 P50 6.96s / P95 10.50s；30 条调参集：召回 96.4%/精确 73.5%/P95 9.45s。
+- 性能：加载 1.40s；RSS 1.15→1.27GB、VmHWM 1.29GB（超 1GB）；llama-bench pp512 196 t/s(4t)/136.6(2t)、tg64 46 t/s(4t)/33.5(2t)；2 线程子集 P50 7.78s/P95 11.74s；CPU 温度 34.8→50°C。结论：不达实时/内存目标，按降级策略仅作异步候选抽取，决策交云端 Flash。
+
+**6.2/6.3 重构实现**
+- 新增 `MemoryDecisionSystem.kt`：统一推理接口（本地 llama-server HTTP / 云端 LlmGateway `memory_decide`）、低优先级队列+超时取消+统计、健康检查主线程安全、模型独立目录 `/sdcard/Android/data/com.deskpet.eyes/files/models/model.gguf`（覆盖安装不重传）、只记录计数/耗时的可观测状态；DB v9 增加 `memory_turn_state/memory_candidates/memory_decisions`；`MemoryManager.applyDecisions` 统一写入入口（程序绑定归属、ADD/UPDATE/MERGE/FORGET/SKIP/RESOLVE/PENDING、墓碑/敏感/幂等/版本、事件时间线同步、偏好主体隔离）；整理器改用统一 decisions 并参考本地候选；重启恢复与身份迟到回填；日志不再输出记忆正文；6.3 历史恢复仅提供只读 dry-run（0 条可安全恢复）。
+- 隔离验收：Debug 沙盒 DB + prefs 备份恢复，正式入口 vivo E2E **29/29 PASS**（A-J 全部），真实 DB 升级 v9 且无测试数据污染；沙盒运行前后真实 prefs 清理验证通过。
+
+**性能与交付**
+- APK 80.2MB（82,166KB，模型未打包）；增量构建 124~138s、部署 12.1~13.0s；应用 PSS 353MB（基线 379MB）；本轮评测未产生付费 API 费用（全本地）。
+
+**未完成/必须真人验证**
+- 云端 Flash 真实 decisions 链路未做付费实测（NOT_TESTED，仅代码/解析/模拟验证）；真人语音对话下本地模型并发（打断/声纹/动画）与真机长稳需真人验证（NOT_TESTED）；本地 llama-server 由 ADB 启动（无内嵌模型管理 UI，符合 6.2.1 第一版）；6.3.5 实际历史恢复未执行；WSA 未运行。
+
 
 ## 2026-12-23 Phase 5.7：源码 Review 修复与真实链路验证（vivo 实测）
 

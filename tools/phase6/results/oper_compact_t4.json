@@ -1,0 +1,596 @@
+{
+ "summary": {
+  "tag": "oper_compact_t4",
+  "base": "http://127.0.0.1:18082",
+  "prompt": "mem_reader_compact_zh.txt",
+  "cases": 30,
+  "struct_success_rate": 0.9667,
+  "recall": 0.1429,
+  "fact_precision": 1.0,
+  "wrong_write_rate_empty_cases": 0.0,
+  "negation_question_pass_rate": 0.7143,
+  "update_delete_pass_rate": 0.5,
+  "case_pass_rate": 0.2667,
+  "latency_first_s": 1.279,
+  "latency_warm_p50_s": 0.652,
+  "latency_warm_p95_s": 3.071,
+  "latency_warm_mean_s": 0.95,
+  "prompt_tokens_mean": 277.4,
+  "completion_tokens_mean": 16.1,
+  "total_wall_s": 28.9
+ },
+ "results": [
+  {
+   "id": "F01",
+   "tag": "姓名",
+   "latency_s": 1.279,
+   "prompt_tokens": 264,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F02",
+   "tag": "姓名-唤醒口语",
+   "latency_s": 0.49,
+   "prompt_tokens": 268,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F03",
+   "tag": "称呼",
+   "latency_s": 0.605,
+   "prompt_tokens": 268,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F04",
+   "tag": "自我介绍",
+   "latency_s": 0.53,
+   "prompt_tokens": 266,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false,
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F05",
+   "tag": "人物关系",
+   "latency_s": 1.988,
+   "prompt_tokens": 267,
+   "completion_tokens": 60,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "李娜的爱好",
+     "memory_type": "UserMemory",
+     "value": "用户提到他们的妻子叫李娜，她喜欢吃火锅。",
+     "tags": [
+      "家庭",
+      "爱好",
+      "火锅",
+      "李娜",
+      "用户信息"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true,
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": [{\"key\": \"李娜的爱好\", \"memory_type\": \"UserMemory\", \"value\": \"用户提到他们的妻子叫李娜，她喜欢吃火锅。\", \"tags\": [\"家庭\", \"爱好\", \"火锅\", \"李娜\", \"用户信息\"]}]}"
+  },
+  {
+   "id": "F06",
+   "tag": "偏好",
+   "latency_s": 0.51,
+   "prompt_tokens": 261,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F07",
+   "tag": "偏好-更新",
+   "latency_s": 2.296,
+   "prompt_tokens": 322,
+   "completion_tokens": 62,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "咖啡偏好变化",
+     "memory_type": "UserMemory",
+     "value": "用户表示他们以前喜欢喝咖啡，但现在更喜欢喝茶，不再喝咖啡。",
+     "tags": [
+      "咖啡",
+      "茶",
+      "偏好",
+      "变化",
+      "习惯"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": [{\"key\": \"咖啡偏好变化\", \"memory_type\": \"UserMemory\", \"value\": \"用户表示他们以前喜欢喝咖啡，但现在更喜欢喝茶，不再喝咖啡。\", \"tags\": [\"咖啡\", \"茶\", \"偏好\", \"变化\", \"习惯\"]}]}"
+  },
+  {
+   "id": "F08",
+   "tag": "否定偏好",
+   "latency_s": 0.809,
+   "prompt_tokens": 262,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F09",
+   "tag": "物品位置",
+   "latency_s": 0.731,
+   "prompt_tokens": 266,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F10",
+   "tag": "物品位置-更新",
+   "latency_s": 0.841,
+   "prompt_tokens": 318,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F11",
+   "tag": "事件-计划",
+   "latency_s": 0.599,
+   "prompt_tokens": 263,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F12",
+   "tag": "事件-进展",
+   "latency_s": 3.071,
+   "prompt_tokens": 313,
+   "completion_tokens": 82,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [
+    {
+     "key": "香港出差计划",
+     "memory_type": "UserMemory",
+     "value": "用户计划于2026年12月27日（星期三）前往香港出差，机票已经订好。",
+     "tags": [
+      "旅行",
+      "香港",
+      "机票",
+      "计划",
+      "2026年12月27日"
+     ]
+    }
+   ],
+   "n_items": 1,
+   "expect_hits": [
+    true
+   ],
+   "forbid_hits": [],
+   "matched_items": 1,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": [{\"key\": \"香港出差计划\", \"memory_type\": \"UserMemory\", \"value\": \"用户计划于2026年12月27日（星期三）前往香港出差，机票已经订好。\", \"tags\": [\"旅行\", \"香港\", \"机票\", \"计划\", \"2026年12月27日\"]}]}"
+  },
+  {
+   "id": "F13",
+   "tag": "事件-完成",
+   "latency_s": 0.901,
+   "prompt_tokens": 315,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F14",
+   "tag": "疑问句",
+   "latency_s": 0.687,
+   "prompt_tokens": 259,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F15",
+   "tag": "疑问句",
+   "latency_s": 0.571,
+   "prompt_tokens": 262,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F16",
+   "tag": "否定-纠正身份",
+   "latency_s": 0.566,
+   "prompt_tokens": 261,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F17",
+   "tag": "纠正",
+   "latency_s": 3.64,
+   "prompt_tokens": 321,
+   "completion_tokens": 97,
+   "json_ok": false,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": [{\"key\": \"名字变化\", \"memory_type\": \"UserMemory\", \"value\": \"2026年12月24日10:16，用户张三表示他们叫李四，并在同一次对话中承认了错误，随后助手纠正了他们，称他们叫李四。用户确认了这一纠正，表示感谢。\", \"tags\": [\"名字\", \"纠正\", \"对话\", \"确认\"]]}"
+  },
+  {
+   "id": "F18",
+   "tag": "假设",
+   "latency_s": 0.652,
+   "prompt_tokens": 265,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F19",
+   "tag": "遗忘",
+   "latency_s": 0.596,
+   "prompt_tokens": 266,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F20",
+   "tag": "多轮指代",
+   "latency_s": 0.8,
+   "prompt_tokens": 317,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F21",
+   "tag": "多轮指代",
+   "latency_s": 0.847,
+   "prompt_tokens": 314,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F22",
+   "tag": "双人交替",
+   "latency_s": 0.919,
+   "prompt_tokens": 316,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false,
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F23",
+   "tag": "闲聊",
+   "latency_s": 0.676,
+   "prompt_tokens": 259,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F24",
+   "tag": "闲聊",
+   "latency_s": 0.582,
+   "prompt_tokens": 256,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": true,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F25",
+   "tag": "否定偏好",
+   "latency_s": 0.59,
+   "prompt_tokens": 261,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F26",
+   "tag": "住处",
+   "latency_s": 0.537,
+   "prompt_tokens": 258,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F27",
+   "tag": "工作",
+   "latency_s": 0.634,
+   "prompt_tokens": 265,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F28",
+   "tag": "生日",
+   "latency_s": 0.665,
+   "prompt_tokens": 267,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F29",
+   "tag": "爱好",
+   "latency_s": 0.614,
+   "prompt_tokens": 262,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  },
+  {
+   "id": "F30",
+   "tag": "过敏",
+   "latency_s": 0.593,
+   "prompt_tokens": 260,
+   "completion_tokens": 7,
+   "json_ok": true,
+   "schema_type_ok": true,
+   "items": [],
+   "n_items": 0,
+   "expect_hits": [
+    false
+   ],
+   "forbid_hits": [],
+   "matched_items": 0,
+   "case_pass": false,
+   "raw_head": "{\"memory list\": []}"
+  }
+ ]
+}

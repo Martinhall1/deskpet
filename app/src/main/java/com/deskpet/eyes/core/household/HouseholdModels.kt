@@ -161,14 +161,43 @@ data class HouseholdReceipt(
 object MemoryScopeContext {
     @Volatile var owner: String = ""
 
+    /**
+     * P5.7.1：按轮次/线程绑定身份，解决声纹识别与记忆提取的异步竞争。
+     * 语音转录在后台线程处理时，用 withScopedOwner(该轮 turnId 对应身份) 包裹，
+     * 避免线程执行期间全局 owner 被下一轮切换。
+     */
+    private val scoped = ThreadLocal<String?>()
+
+    fun <T> withScopedOwner(owner: String, block: () -> T): T {
+        val prev = scoped.get()
+        scoped.set(owner)
+        try {
+            return block()
+        } finally {
+            if (prev == null) scoped.remove() else scoped.set(prev)
+        }
+    }
+
+    /** 当前生效身份（线程绑定优先，其次全局）。 */
+    val currentOwner: String get() = scoped.get() ?: owner
+
     /** 当前身份是否已确认（未知身份不注入私人信息）。 */
-    val identityKnown: Boolean get() = owner.isNotBlank()
+    val identityKnown: Boolean get() = currentOwner.isNotBlank()
 
     fun reset() {
         owner = ""
     }
 
-    fun allowedOwners(): List<String> = if (owner.isBlank()) listOf("") else listOf("", owner)
+    fun allowedOwners(): List<String> {
+        val o = currentOwner
+        return if (o.isBlank()) listOf("") else listOf("", o)
+    }
 
-    fun writeOwner(shared: Boolean): String = if (shared || owner.isBlank()) "" else owner
+    fun writeOwner(shared: Boolean): String {
+        val o = currentOwner
+        return if (shared || o.isBlank()) "" else o
+    }
+
+    /** P5.7.1 家庭友好：身份未确认且非共享写入时，先暂存并标记待归属，不丢弃信息。 */
+    fun isPendingWrite(shared: Boolean): Boolean = !shared && currentOwner.isBlank()
 }

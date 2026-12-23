@@ -1,0 +1,21 @@
+{
+ "dry_run": true,
+ "db_copy": "live.db",
+ "generated_at": 1798048135,
+ "min_evidence": 2,
+ "tombstone_count": 0,
+ "active_memories": 9,
+ "profiles": 1,
+ "would_restore_count": 0,
+ "candidates": [],
+ "skipped_count": 1,
+ "skipped_reasons": [
+  {
+   "kind": "姓名",
+   "len": 2,
+   "evidence": 2,
+   "reason": "speaker_unclear"
+  }
+ ],
+ "note": "仅模拟结果，未对任何数据库执行写入；实际恢复需人工确认后另行执行并保留回滚。"
+}

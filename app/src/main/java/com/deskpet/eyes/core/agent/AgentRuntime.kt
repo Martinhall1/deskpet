@@ -79,6 +79,10 @@ class AgentRuntime private constructor(private val ctx: Context) {
         val sched = if (scheduler.isShutdown) newScheduler().also { scheduler = it } else scheduler
         scheduledTask = sched.scheduleWithFixedDelay({ safeCheck("timer") }, 15, CHECK_SEC, TimeUnit.SECONDS)
         MemoryIndexer.backfillAsync(appCtx, rounds = 3)
+        try {
+            com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx).resumePendingAsync()
+        } catch (_: Exception) {
+        }
         Log.i(TAG, "AGENT_ON think_interval=${thinkIntervalMin()}min")
     }
 

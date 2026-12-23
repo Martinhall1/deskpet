@@ -153,6 +153,8 @@ class VoiceSession(
     private val turnLog = ArrayDeque<com.deskpet.eyes.core.household.SpeakerTurn>()
     /** 异步识别未完成时的转录归属：turnId → (消息 uuid, 挂起时间)。 */
     private val pendingAttribution = HashMap<Int, Pair<String, Long>>()
+    /** P5.7.1：当前轮用户消息 uuid（工具保存记忆时绑定来源；声纹迟到后按它自动归属）。 */
+    @Volatile private var lastUserMsgUuid = ""
     /** 等待播放完成的留言投递（打断/完成时回执）。 */
     private val deliveringIds = LinkedHashSet<String>()
     /**
@@ -376,6 +378,19 @@ class VoiceSession(
                 pendingAttribution.remove(id)?.let { (uuid, _) ->
                     if (turn.speakerId != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
                         store.setMessageSpeaker(uuid, turn.speakerId.id)
+                        // P5.7.1：身份迟到 → 把该消息产生的待归属记忆/画像自动归属给成员
+                        val owner = turn.speakerId.id
+                        memExec.execute {
+                            try {
+                                val n = memoryManager.claimPendingBySource(uuid, owner)
+                                if (n > 0) Log.i(TAG, "MEMORY_IDENTITY_LATE_CLAIM count=$n")
+                            } catch (_: Exception) {
+                            }
+                            try {
+                                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx).onSpeakerClaimed(uuid, owner)
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                 }
                 pendingAttribution.entries.removeAll { System.currentTimeMillis() - it.value.second > 60_000L }
@@ -423,14 +438,11 @@ class VoiceSession(
                 ""
             }
             sessionPersonaSuffix = personaSuffix + offerSuffix + householdSuffix
-            sessionCtxSuffix = if (identitySpeaker == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+            // P5.7.1：身份未知时也构建上下文（ContextBuilder 只注入家庭共享/待归属信息，不注入私人历史）
+            sessionCtxSuffix = try {
+                contextBuilder.buildForSession(conversationId, sessionId, 1500)
+            } catch (_: Exception) {
                 ""
-            } else {
-                try {
-                    contextBuilder.buildForSession(conversationId, sessionId, 1500)
-                } catch (_: Exception) {
-                    ""
-                }
             }
             val p = provider
             if (p is QwenOmniProvider) {
@@ -467,6 +479,12 @@ class VoiceSession(
     private fun turnSpeaker(): com.deskpet.eyes.core.household.SpeakerId {
         val done = turnLog.firstOrNull { it.turnId == currentTurnId } ?: return com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         return done.speakerId
+    }
+
+    /** 指定轮次的已确认身份 owner；识别未返回或 UNKNOWN 时返回空（写入待归属，不继承上一人）。 */
+    private fun ownerForTurnId(tid: Int): String {
+        val done = turnLog.firstOrNull { it.turnId == tid } ?: return ""
+        return done.speakerId.id.takeIf { it != "unknown" } ?: ""
     }
 
     /** 留言投递的播放回执（打断=true）。只回执本会话跟踪到的具体 messageId。 */
@@ -1646,7 +1664,14 @@ class VoiceSession(
         // P4.6.3 本地工具：全部在手机本地执行，不依赖服务器配对/连接状态
         if (p is QwenOmniProvider) {
             val executor = com.deskpet.eyes.core.tools.ToolExecutor(appCtx, engine)
-            p.toolHandler = { name, args -> executor.execute(name, args) }
+            executor.sourceRefProvider = { lastUserMsgUuid }
+            p.toolHandler = { name, args ->
+                // 工具调用按当前轮次身份绑定作用域（身份未确认时写入待归属，不沿用上一人）
+                val owner = turnSpeaker().id.takeIf { it != "unknown" } ?: ""
+                com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(owner) {
+                    executor.execute(name, args)
+                }
+            }
             p.extraTools = if (settings.toolsEnabled) com.deskpet.eyes.core.tools.ToolRegistry.tools() else null
             p.onToolExec = { name, ms, ok ->
                 latTool.add(ms)
@@ -1908,12 +1933,24 @@ class VoiceSession(
                         // 不调用模型、不产生费用；用消息 uuid 作为来源引用，会话结束批处理可准确去重。
                         val memText = text
                         val ref = msgUuid.ifBlank { "s${sessionId}_${System.nanoTime()}" }
+                        lastUserMsgUuid = ref
+                        // 按本轮 turnId 绑定说话人身份；识别未返回/UNKNOWN 时写为待归属，迟到后按来源自动回填
+                        val turnIdForMem = if (turnCollecting) turnSeq + 1 else turnSeq
+                        val ownerForMem = ownerForTurnId(turnIdForMem)
                         memExec.execute {
                             try {
-                                val r = memoryManager.processUserMessage(memText, ref)
+                                val r = com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(ownerForMem) {
+                                    memoryManager.processUserMessage(memText, ref)
+                                }
                                 if (r.length() > 0) Log.i(TAG, "MEMORY_TURN $r")
                             } catch (e: Exception) {
                                 Log.w(TAG, "MEMORY_TURN_FAIL ${e.javaClass.simpleName}")
+                            }
+                            // Phase 6.2：本地 0.6B 异步候选提取（独立低优先级线程，不阻塞语音线程）
+                            try {
+                                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx)
+                                    .processTurnAsync(ref, sessionId, turnIdForMem, memText, ownerForMem)
+                            } catch (_: Exception) {
                             }
                         }
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))

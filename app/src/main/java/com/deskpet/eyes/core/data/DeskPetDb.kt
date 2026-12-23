@@ -18,8 +18,8 @@ import java.io.File
  *
  * 迁移原则：只增不删，先备份再迁移（deskpet_chat.db.v1.bak），任何一步失败都不删除旧表。
  */
-class DeskPetDb private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx.applicationContext, DB_NAME, null, DB_VERSION) {
+class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
+    SQLiteOpenHelper(ctx.applicationContext, dbName, null, DB_VERSION) {
 
     private val appCtx: Context = ctx.applicationContext
 
@@ -31,6 +31,8 @@ class DeskPetDb private constructor(ctx: Context) :
         migrateV4toV5(db)
         migrateV5toV6(db)
         migrateV6toV7(db)
+        migrateV7toV8(db)
+        migrateV8toV9(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -41,6 +43,94 @@ class DeskPetDb private constructor(ctx: Context) :
         if (oldVersion < 5) migrateV4toV5(db)
         if (oldVersion < 6) migrateV5toV6(db)
         if (oldVersion < 7) migrateV6toV7(db)
+        if (oldVersion < 8) migrateV7toV8(db)
+        if (oldVersion < 9) migrateV8toV9(db)
+    }
+
+    /**
+     * v9（Phase 6.2）：统一记忆决策生命周期。
+     * - memory_turn_state：每条用户消息的处理状态（排队/本地推理/候选待校验/已写入/跳过/失败重试），
+     *   应用重启后可继续未完成状态；
+     * - memory_candidates：本地 0.6B 抽取的候选记忆（待云端/程序校验，不直接污染长期记忆）；
+     * - memory_decisions：决策审计（只存正文哈希与长度，不落真实记忆正文）。
+     * 只新建表，不删旧数据。
+     */
+    private fun migrateV8toV9(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_turn_state(
+                message_id TEXT PRIMARY KEY,
+                session_id INTEGER NOT NULL DEFAULT -1,
+                turn_id INTEGER NOT NULL DEFAULT -1,
+                owner TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL DEFAULT 'QUEUED',
+                candidate_count INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                local_latency_ms INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mts_state ON memory_turn_state(state, updated_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_candidates(
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                owner TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL DEFAULT 'ADD',
+                category TEXT NOT NULL DEFAULT 'FACT',
+                subject TEXT NOT NULL DEFAULT 'SELF',
+                key TEXT NOT NULL DEFAULT '',
+                value TEXT NOT NULL,
+                importance REAL NOT NULL DEFAULT 0.5,
+                confidence REAL NOT NULL DEFAULT 0.5,
+                status TEXT NOT NULL DEFAULT 'CANDIDATE',
+                origin TEXT NOT NULL DEFAULT 'local',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mcand_msg ON memory_candidates(message_id, status)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_decisions(
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL DEFAULT '',
+                owner TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                subject TEXT NOT NULL DEFAULT '',
+                key TEXT NOT NULL DEFAULT '',
+                value_hash TEXT NOT NULL DEFAULT '',
+                value_len INTEGER NOT NULL DEFAULT 0,
+                origin TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT '',
+                latency_ms INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mdec_msg ON memory_decisions(message_id, created_at)")
+        val now = System.currentTimeMillis()
+        db.execSQL(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (9, $now, 'v9 unified memory decision lifecycle')"
+        )
+        Log.i(TAG, "DB_MIGRATED v9")
+    }
+
+    /**
+     * v8（P5.7.1）：家庭友好记忆归属。
+     * - memories.owner_pending / user_profiles.owner_pending：身份暂未确认（声纹未注册/识别迟到）时
+     *   先暂存事实，标记为待归属；身份确认后按来源（消息 uuid）自动归属到对应成员，不丢信息。
+     * 只加列，不删数据。
+     */
+    private fun migrateV7toV8(db: SQLiteDatabase) {
+        addColumn(db, "memories", "owner_pending INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "user_profiles", "owner_pending INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_msrc_ref ON memory_sources(source_ref)")
+        val now = System.currentTimeMillis()
+        db.execSQL(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (8, $now, 'v8 pending owner attribution for family-friendly memory')"
+        )
+        Log.i(TAG, "DB_MIGRATED v8")
     }
 
     /**
@@ -571,13 +661,74 @@ class DeskPetDb private constructor(ctx: Context) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 7
+        const val DB_VERSION = 9
+
+        const val SANDBOX_NAME = "deskpet_mem6_sandbox.db"
+        const val PREFS_SANDBOX = "deskpet_mem6"
 
         @Volatile private var instance: DeskPetDb? = null
 
+        private fun sandboxOn(ctx: Context): Boolean = try {
+            ctx.applicationContext.getSharedPreferences(PREFS_SANDBOX, Context.MODE_PRIVATE)
+                .getBoolean("sandbox", false)
+        } catch (_: Exception) {
+            false
+        }
+
+        private fun dbNameFor(ctx: Context): String = if (sandboxOn(ctx)) SANDBOX_NAME else DB_NAME
+
         fun get(ctx: Context): DeskPetDb =
             instance ?: synchronized(this) {
-                instance ?: DeskPetDb(ctx).also { instance = it }
+                instance ?: DeskPetDb(ctx, dbNameFor(ctx)).also { instance = it }
             }
+
+        /**
+         * 仅供自动化验收（Phase 6）：切换到隔离沙盒数据库，不读写真实记忆数据。
+         * 选项持久化在 SharedPreferences，应用重启后仍指向沙盒；off 后切回真实数据库。
+         */
+        fun setSandbox(ctx: Context, on: Boolean): Boolean {
+            val app = ctx.applicationContext
+            app.getSharedPreferences(PREFS_SANDBOX, Context.MODE_PRIVATE).edit()
+                .putBoolean("sandbox", on).apply()
+            resetForTest()
+            return try {
+                get(app).writableDatabase
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isSandbox(ctx: Context): Boolean = sandboxOn(ctx)
+
+        /** 仅沙盒模式：清空沙盒记忆相关表（不影响真实数据库）。 */
+        fun clearSandbox(ctx: Context): Boolean {
+            if (!sandboxOn(ctx)) return false
+            return try {
+                val d = get(ctx).writableDatabase
+                for (t in listOf("memories", "memory_sources", "user_profiles", "memory_vectors", "memory_tombstones",
+                    "memory_events", "memory_turn_state", "memory_candidates", "memory_decisions",
+                    "household_messages", "household_receipts", "messages", "sessions", "usage_records", "memory_changes")) {
+                    try {
+                        d.delete(t, null, null)
+                    } catch (_: Exception) {
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        /** 仅供隔离场景自动化测试：关闭并丢弃当前实例，使下一次 get(ctx) 指向测试数据库。 */
+        internal fun resetForTest() {
+            synchronized(this) {
+                try {
+                    instance?.close()
+                } catch (_: Exception) {
+                }
+                instance = null
+            }
+        }
     }
 }

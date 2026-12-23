@@ -34,6 +34,8 @@ interface MemoryRepository {
     fun sources(memoryId: String): List<Pair<String, String>>
     fun touchUsed(ids: List<String>)
     fun statsJson(): String
+    /** P5.7.1：把来源消息（sourceRef=消息 uuid）对应的待归属记忆归属给 owner。 */
+    fun claimPendingBySource(sourceRef: String, owner: String): Int
 }
 
 interface ProfileRepository {
@@ -41,6 +43,10 @@ interface ProfileRepository {
     fun get(key: String, userId: String = DEFAULT_USER_ID): ProfileFact?
     fun put(key: String, value: String, confidence: Float = 1f, sourceMemoryId: String? = null, userId: String = DEFAULT_USER_ID): ProfileFact
     fun remove(key: String, userId: String = DEFAULT_USER_ID): Boolean
+    /** P5.7.1：把来源记忆对应的待归属画像归属给 owner。 */
+    fun claimPendingBySource(sourceRef: String, owner: String): Int
+    /** 跨 owner 清理指定画像键（用于删除姓名/称呼及修复错误记录）。 */
+    fun removeAllOwners(key: String, userId: String = DEFAULT_USER_ID): Int
 }
 
 interface ConversationRepository {

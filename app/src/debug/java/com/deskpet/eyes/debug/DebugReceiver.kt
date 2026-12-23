@@ -1089,6 +1089,224 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"retention_days":${mm.retentionDays()}}"""
             }
 
+            // ---------------- Phase 6.2 统一记忆决策体系调试 ----------------
+            cmd == "mem engine" -> com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).stateJson().toString()
+
+            cmd == "mem model status" -> com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).stateJson()
+                .put("local", com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.load())
+                .toString()
+
+            cmd == "mem model on" || cmd == "mem model off" -> {
+                val on = cmd.endsWith(" on")
+                val e = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context)
+                e.router().setLocalEnabled(on)
+                """{"ok":true,"local_enabled":$on}"""
+            }
+
+            cmd == "mem cloud on" || cmd == "mem cloud off" -> {
+                val on = cmd.endsWith(" on")
+                val e = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context)
+                e.router().setCloudEnabled(on)
+                """{"ok":true,"cloud_enabled":$on}"""
+            }
+
+            cmd == "mem model load" ->
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.load().toString()
+
+            cmd == "mem model release" ->
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.release().toString()
+
+            cmd.startsWith("mem model url ") -> {
+                val url = cmd.removePrefix("mem model url ").trim()
+                val e = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context)
+                e.router().setBaseUrl(url)
+                """{"ok":true,"base_url":"$url"}"""
+            }
+
+            cmd.startsWith("mem model timeout ") -> {
+                val ms = cmd.removePrefix("mem model timeout ").trim().toLongOrNull() ?: 35000L
+                val e = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context)
+                e.router().setTimeoutMs(ms)
+                """{"ok":true,"timeout_ms":${e.router().timeoutMs()}}"""
+            }
+
+            cmd.startsWith("mem decide ") -> {
+                val text = cmd.removePrefix("mem decide ").trim()
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).debugDecide(text).toString()
+            }
+
+            cmd.startsWith("mem decisions ") -> {
+                val mid = cmd.removePrefix("mem decisions ").trim()
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).debugMessage(mid).toString()
+            }
+
+            cmd == "mem resume" -> {
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).resumePendingAsync()
+                """{"ok":true,"scheduled":true}"""
+            }
+
+            // ---------------- Phase 6 隔离沙盒验收（不触碰真实数据库） ----------------
+            cmd == "mem sandbox on" -> {
+                val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+                if (!sp.getBoolean("sb_backup", false)) {
+                    sp.edit()
+                        .putString("sb_backup_tombstone", sp.getString("tombstone_terms", "") ?: "")
+                        .putString("sb_backup_last_mem", sp.getString("last_memory_id", "") ?: "")
+                        .putBoolean("sb_backup", true).commit()
+                }
+                sp.edit().remove("tombstone_terms").remove("last_memory_id").commit()
+                val ok = com.deskpet.eyes.core.data.DeskPetDb.setSandbox(context, true)
+                """{"ok":$ok,"sandbox":true}"""
+            }
+
+            cmd == "mem sandbox off" -> {
+                val ok = com.deskpet.eyes.core.data.DeskPetDb.setSandbox(context, false)
+                try {
+                    val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+                    if (sp.getBoolean("sb_backup", false)) {
+                        val e = sp.edit().remove("tombstone_terms").remove("last_memory_id")
+                        val t = sp.getString("sb_backup_tombstone", "")
+                        if (!t.isNullOrEmpty()) e.putString("tombstone_terms", t)
+                        val lm = sp.getString("sb_backup_last_mem", "")
+                        if (!lm.isNullOrEmpty()) e.putString("last_memory_id", lm)
+                        e.remove("sb_backup").remove("sb_backup_tombstone").remove("sb_backup_last_mem").commit()
+                    }
+                } catch (_: Exception) {
+                }
+                """{"ok":$ok,"sandbox":false}"""
+            }
+
+            cmd == "mem sandbox clear" -> {
+                try {
+                    context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+                        .edit().remove("tombstone_terms").remove("last_memory_id").commit()
+                } catch (_: Exception) {
+                }
+                """{"ok":${com.deskpet.eyes.core.data.DeskPetDb.clearSandbox(context)},"sandbox":${com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)}}"""
+            }
+
+            cmd == "mem tombstones clear" -> {
+                try {
+                    context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+                        .edit().remove("tombstone_terms").remove("last_memory_id").commit()
+                } catch (_: Exception) {
+                }
+                """{"ok":true}"""
+            }
+
+            cmd == "mem sandbox status" ->
+                """{"ok":true,"sandbox":${com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)}}"""
+
+            cmd.startsWith("mem sandbox speaker ") -> {
+                val raw = cmd.removePrefix("mem sandbox speaker ").trim()
+                com.deskpet.eyes.core.household.MemoryScopeContext.owner = if (raw == "unknown" || raw == "none") "" else raw
+                """{"ok":true,"owner":"${com.deskpet.eyes.core.household.MemoryScopeContext.owner}"}"""
+            }
+
+            cmd.startsWith("mem sandbox say ") -> {
+                val text = cmd.removePrefix("mem sandbox say ").trim()
+                val ref = "sb:${System.nanoTime()}"
+                val r = mm.processUserMessage(text, ref)
+                r.put("ref", ref).put("owner", com.deskpet.eyes.core.household.MemoryScopeContext.owner).toString()
+            }
+
+            cmd.startsWith("mem sandbox apply ") -> {
+                val rest = cmd.removePrefix("mem sandbox apply ").trim()
+                val parts = rest.split(" ", limit = 2)
+                val ownerArg = if (parts.size == 2) parts[0].trim() else ""
+                val jsonStr = if (parts.size == 2) parts[1].trim() else parts[0].trim()
+                val arr = try {
+                    if (jsonStr.startsWith("[")) org.json.JSONArray(jsonStr) else org.json.JSONArray().put(org.json.JSONObject(jsonStr))
+                } catch (e: Exception) {
+                    return """{"ok":false,"error":"bad_json"}"""
+                }
+                val r = mm.applyDecisions(arr, "sb:apply:${System.nanoTime()}", "test", ownerArg.ifBlank { null })
+                r.put("owner", ownerArg).toString()
+            }
+
+            cmd.startsWith("mem sandbox claim ") -> {
+                val rest = cmd.removePrefix("mem sandbox claim ").trim()
+                val p = rest.split(" ", limit = 2)
+                val ref = p[0].trim()
+                val owner = if (p.size > 1) p[1].trim() else "owner_male"
+                val n = mm.claimPendingBySource(ref, owner)
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).onSpeakerClaimed(ref, owner)
+                org.json.JSONObject().put("ok", true).put("claimed", n).put("owner", owner).toString()
+            }
+
+            cmd.startsWith("mem sandbox localturn ") -> {
+                val text = cmd.removePrefix("mem sandbox localturn ").trim()
+                val mid = "sb-local-${System.nanoTime()}"
+                val owner = com.deskpet.eyes.core.household.MemoryScopeContext.owner
+                val eng = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context)
+                eng.processTurnAsync(mid, -1L, -1, text, owner)
+                org.json.JSONObject().put("ok", true).put("message_id", mid).toString()
+            }
+
+            cmd.startsWith("mem sandbox forget ") -> {
+                val q = cmd.removePrefix("mem sandbox forget ").trim()
+                val n = mm.forget(q)
+                """{"ok":true,"forgotten":$n}"""
+            }
+
+            cmd.startsWith("mem sandbox forgetid ") -> {
+                val id = cmd.removePrefix("mem sandbox forgetid ").trim()
+                val n = mm.forgetById(id)
+                """{"ok":true,"forgotten":$n}"""
+            }
+
+            cmd.startsWith("mem sandbox ask ") -> {
+                val q = cmd.removePrefix("mem sandbox ask ").trim()
+                val out = org.json.JSONObject().put("ok", true)
+                val profiles = org.json.JSONObject()
+                for (f in repos.profiles.all()) profiles.put(f.key, f.value)
+                out.put("profile", profiles)
+                val hits = org.json.JSONArray()
+                try {
+                    val sr = com.deskpet.eyes.core.memory.MemorySearch2(context).search(q, limit = 6, allowCloudRerank = false)
+                    for (h in sr.hits) hits.put(org.json.JSONObject().put("id", h.memory.id).put("content", h.memory.content).put("type", h.memory.type.name))
+                    out.put("retrieval", sr.retrieval)
+                } catch (_: Exception) {
+                }
+                out.put("hits", hits)
+                val ctx = try {
+                    com.deskpet.eyes.core.memory.ContextBuilder(context).buildForSession("", -1L)
+                } catch (_: Exception) {
+                    ""
+                }
+                out.put("ctx_has_answer", q.isNotEmpty() && ctx.contains(q.replace("？", "").replace("?", "")) || ctx.contains("张三") || ctx.contains("小张"))
+                out.put("ctx", ctx.take(1500))
+                out.toString()
+            }
+
+            cmd == "mem sandbox ctx" -> {
+                val ctx = try {
+                    com.deskpet.eyes.core.memory.ContextBuilder(context).buildForSession("", -1L)
+                } catch (_: Exception) {
+                    ""
+                }
+                org.json.JSONObject().put("ok", true).put("chars", ctx.length)
+                    .put("has_profile", ctx.contains("用户画像"))
+                    .put("has_memories", ctx.contains("长期记忆"))
+                    .put("text", ctx.take(1500)).toString()
+            }
+
+            cmd == "mem sandbox events" -> {
+                val list = com.deskpet.eyes.core.memory.MemoryEventStore(context).openEvents(10)
+                val arr = org.json.JSONArray()
+                for (e in list) arr.put(org.json.JSONObject().put("title", e.title).put("status", e.status.wire).put("summary", e.summary))
+                val suffix = com.deskpet.eyes.core.memory.MemoryEventStore(context).promptSuffix().trim()
+                org.json.JSONObject().put("ok", true).put("open", arr).put("prompt_suffix", suffix.take(600)).toString()
+            }
+
+            cmd == "mem sandbox memorylist" -> {
+                val arr = org.json.JSONArray()
+                for (m in repos.memories.listActive(limit = 60)) {
+                    arr.put(org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("content", m.content))
+                }
+                org.json.JSONObject().put("ok", true).put("count", arr.length()).put("memories", arr).toString()
+            }
+
             else -> """{"ok":false,"error":"unknown_mem_cmd"}"""
         }
     }

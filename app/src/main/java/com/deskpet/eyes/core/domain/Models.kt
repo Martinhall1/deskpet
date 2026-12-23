@@ -19,7 +19,13 @@ enum class MemoryType {
     /** P4.7 物品位置（钥匙放玄关、充电器在书房…） */
     ITEM_LOCATION,
     /** P4.7 临时状态（正在开会/在忙/在加班），带过期时间，不作为长期事实 */
-    TEMPORARY;
+    TEMPORARY,
+
+    /** Phase 6.2.5：带时间线的情景记忆（事件发生过程/结果） */
+    EPISODIC,
+
+    /** Phase 6.2.5：朵朵自身记忆（自我偏好、承诺、身份设定） */
+    SELF_MEMORY;
 
     companion object {
         fun from(raw: String?): MemoryType =

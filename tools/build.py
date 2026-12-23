@@ -68,8 +68,25 @@ def main():
     if code != 0 and RETRY_MARK in out:
         print("检测到 Kotlin 增量缓存路径编码异常，清理守护进程与增量缓存后重试一次...")
         _gradle(root, [str(gradlew), "--stop"], 120)
-        shutil.rmtree(root / "app" / "build" / "kotlin", ignore_errors=True)
-        shutil.rmtree(root / ".gradle" / "kotlin", ignore_errors=True)
+        # 清理 Kotlin 编译守护进程（Gradle --stop 不一定结束它，文件锁会导致删除失败）
+        try:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | "
+                 "Where-Object { $_.CommandLine -match 'KotlinCompileDaemon|kotlin-daemon' } | "
+                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                capture_output=True, timeout=30,
+            )
+        except Exception:
+            pass
+        for _ in range(5):
+            shutil.rmtree(root / "app" / "build" / "kotlin", ignore_errors=True)
+            shutil.rmtree(root / ".gradle" / "kotlin", ignore_errors=True)
+            if not (root / "app" / "build" / "kotlin").exists() and not (root / ".gradle" / "kotlin").exists():
+                break
+            time.sleep(1.0)
+        # 自愈重试强制关闭 Kotlin 增量编译，避免残留缓存再次触发路径编码问题
+        cmd = cmd + ["-Pkotlin.incremental=false"]
         t0 = time.time()
         code, out = _gradle(root, cmd, args.timeout)
 

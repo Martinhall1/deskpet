@@ -25,11 +25,9 @@ class ContextBuilder(ctx: Context) {
             Log.i(TAG, "CTX_BUILD skipped reason=memory_disabled conv=$conversationId")
             return ""
         }
-        // P5.2.1 修复9：身份未确认时不得注入任何私人画像/记忆/历史
-        if (!com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown) {
-            Log.i(TAG, "CTX_BUILD skipped reason=unknown_identity conv=$conversationId")
-            return ""
-        }
+        // P5.7.1 家庭友好：身份未确认时只注入家庭共享/暂存(owner="")的核心画像与记忆，
+        // 不注入任何成员私有的画像、记忆与跨会话历史（recentHistoryScoped 对未知身份返回空）。
+        val identityKnown = com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown
         val sb = StringBuilder()
         val tombstones = try {
             MemoryManager(appCtx).tombstoneTerms()
@@ -37,6 +35,24 @@ class ContextBuilder(ctx: Context) {
             emptyList()
         }
         val profile = repos.profiles.all()
+
+        // P5.7.1 核心画像常驻：姓名/称呼/家庭关系等关键画像不依赖语义检索是否命中，
+        // 每次会话必注入（只在当前身份可见范围内读取：本人 + 家庭共享/待归属）。
+        val coreMems = try {
+            repos.memories.listActive(limit = 1000).filter { m ->
+                m.content.startsWith("用户的名字是") || m.content.startsWith("用户希望被称呼为") ||
+                    m.type == com.deskpet.eyes.core.domain.MemoryType.RELATIONSHIP
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val coreKeys = setOf("姓名", "称呼", "家人", "家庭关系", "昵称")
+        val coreProfiles = profile.filter { it.key in coreKeys }
+        if (coreProfiles.isNotEmpty() || coreMems.isNotEmpty()) {
+            sb.append("核心画像（必读，已记住的家人身份信息，不要反复追问）：\n")
+            for (p in coreProfiles) sb.append("- ").append(p.key).append("：").append(p.value).append('\n')
+            for (m in coreMems.take(8)) sb.append("- ").append(m.content.take(80)).append('\n')
+        }
         if (profile.isNotEmpty()) {
             sb.append("用户画像：")
             sb.append(profile.take(12).joinToString("；") { "${it.key}=${it.value}" })
@@ -44,9 +60,11 @@ class ContextBuilder(ctx: Context) {
         }
 
         // P4.7 短期/临时状态：只在未过期时注入，过期自动失效（不写入长期事实）
+        val nowMs = System.currentTimeMillis()
         val temp = try {
             repos.memories.listActive(limit = 30).filter {
-                it.type == com.deskpet.eyes.core.domain.MemoryType.TEMPORARY
+                it.type == com.deskpet.eyes.core.domain.MemoryType.TEMPORARY &&
+                    (it.expiresAt == null || it.expiresAt > nowMs)
             }
         } catch (_: Exception) {
             emptyList()
@@ -82,7 +100,9 @@ class ContextBuilder(ctx: Context) {
         if (picked.size < 4) {
             for (m in repos.memories.listActive(limit = 5)) picked.putIfAbsent(m.id, m)
         }
-        val mems = picked.values.sortedByDescending { it.importance }.take(8)
+        val mems = picked.values
+            .filter { m -> coreMems.none { it.id == m.id } && (m.expiresAt == null || m.expiresAt > nowMs) }
+            .sortedByDescending { it.importance }.take(8)
         if (mems.isNotEmpty()) {
             sb.append("长期记忆（用户曾明确告诉过你的事实）：\n")
             for (m in mems) sb.append("- ").append(m.content.take(80)).append('\n')
@@ -130,7 +150,11 @@ class ContextBuilder(ctx: Context) {
             append(body)
             append("【历史参考数据结束】")
         }
-        Log.i(TAG, "CTX_BUILD conv=$conversationId session=$currentSessionId profile=${profile.size} memories=${mems.size} history=${history.size} chars=${wrapped.length}")
+        Log.i(
+            TAG,
+            "CTX_BUILD conv=$conversationId session=$currentSessionId identity=$identityKnown profile=${profile.size} " +
+                "core=${coreProfiles.size}/${coreMems.size} memories=${mems.size} history=${history.size} chars=${wrapped.length}",
+        )
         return wrapped
     }
 
@@ -140,7 +164,7 @@ class ContextBuilder(ctx: Context) {
      * 身份未知时返回空（不注入任何私人上下文）。
      */
     private fun recentHistoryScoped(conversationId: String, currentSessionId: Long, limit: Int): List<Pair<String, String>> {
-        val owner = com.deskpet.eyes.core.household.MemoryScopeContext.owner
+        val owner = com.deskpet.eyes.core.household.MemoryScopeContext.currentOwner
         if (owner.isBlank()) return emptyList()
         val out = ArrayList<Pair<String, String>>()
         try {

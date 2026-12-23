@@ -68,6 +68,16 @@ class MemoryConsolidator(private val ctx: Context) {
         }
     }
 
+    private fun speakerOf(messageId: String): String = try {
+        DeskPetDb.get(appCtx).readableDatabase.rawQuery(
+            "SELECT speaker FROM messages WHERE id=?", arrayOf(messageId),
+        ).use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() && it != "unknown" } ?: "" else ""
+        }
+    } catch (_: Exception) {
+        ""
+    }
+
     private fun isNoise(text: String): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return true
@@ -108,9 +118,27 @@ class MemoryConsolidator(private val ctx: Context) {
         }
         val transcript = buildTranscript(window)
         if (transcript.length < 20) return result.put("ok", false).put("reason", "too_short")
+        // Phase 6.2.3：带入本地 0.6B 候选（未验证提示）与历史 PENDING 候选，供云端统一决策核对
+        val engine = try { MemoryDecisionEngine.get(appCtx) } catch (_: Exception) { null }
+        val hints = ArrayList<JSONObject>()
+        try {
+            engine?.candidatesFor(batch.map { it.id })?.let { hints.addAll(it) }
+            engine?.pendingCandidates(6)?.let { hints.addAll(it) }
+        } catch (_: Exception) {
+        }
+        val hintBlock = if (hints.isEmpty()) "" else buildString {
+            append(transcript)
+            append("\n[本地候选（未验证，仅供参考；与对话不符请忽略/输出SKIP，严禁照抄）]\n")
+            for (h in hints.take(10)) {
+                append("- [").append(h.optString("source_msg_id")).append("] ")
+                    .append(h.optString("category")).append(" | ")
+                    .append(h.optString("key")).append(" | ")
+                    .append(h.optString("value").take(80)).append('\n')
+            }
+        }
 
         val t0 = System.currentTimeMillis()
-        val parsed = callModel(transcript)
+        val parsed = callModel(if (hintBlock.isBlank()) transcript else hintBlock)
         val ms = System.currentTimeMillis() - t0
         if (parsed == null) {
             // 失败不推进进度：消息保留待整理
@@ -122,58 +150,72 @@ class MemoryConsolidator(private val ctx: Context) {
         if (toTs > prevUntil) prefs.edit().putLong("consolidated_until_ts", toTs).apply()
         prefs.edit().putLong("consolidate_last_at", System.currentTimeMillis()).apply()
 
+        // 6.0.4/6.2：后台整理按本批消息自身的声纹归属确定 owner；
+        // 本批只有同一位已确认成员时才归属给他，混合/未知一律待归属，绝不沿用最后一位说话人。
+        val batchSpeakers = batch.map { speakerOf(it.id) }.filter { it.isNotBlank() }.toSet()
+        val batchOwner = if (batchSpeakers.size == 1) batchSpeakers.first() else ""
         val tombstones = memory.tombstoneTerms()
-        var kept = 0
-        var rejected = 0
         val saved = JSONArray()
-        val arr = parsed.optJSONArray("facts") ?: JSONArray()
-        for (i in 0 until minOf(arr.length(), MAX_FACTS)) {
-            val o = arr.optJSONObject(i) ?: continue
-            val content = o.optString("content").trim().take(80)
-            val type = runCatching { MemoryType.valueOf(o.optString("type").uppercase()) }.getOrNull()
-                ?: MemoryType.EXPLICIT_MEMORY
-            if (type !in ALLOWED_TYPES) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=type type=${o.optString("type")} len=${content.length}")
-                rejected++
-                continue
-            }
-            if (content.length < 4) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=short len=${content.length}")
-                rejected++
-                continue
-            }
-            if (SENSITIVE.containsMatchIn(content)) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=sensitive len=${content.length}")
-                rejected++
-                continue
-            }
-            if (MemoryRules.isTombstoned(content, tombstones)) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=tombstone len=${content.length}")
-                rejected++
-                continue
-            }
-            val importance = o.optDouble("importance", 0.6).toFloat().coerceIn(0.4f, 0.95f)
-            val fact = ExtractedFact(
-                type = type,
-                content = content,
-                keywords = MemoryRules.keywordsOf(content),
-                importance = importance,
-            )
-            val r = memory.saveExtracted(fact, "consolidate:${fromTs}-$toTs")
-            val op = r.optString("op")
-            if (op == "created" || op == "revived" || op == "updated") {
-                kept++
-                saved.put(JSONObject().put("op", op).put("content", content).put("type", type.name))
-            } else {
-                Log.i(TAG, "MEM_FACT_REJECT reason=save op=$op len=${content.length}")
-                rejected++
+        var eventsSaved = 0
+        var traitsSaved = 0
+        // 统一决策结构：优先 decisions；兼容旧 facts 字段（映射为 ADD 决策，记录程序绑定主体）
+        val decisionsArr = JSONArray()
+        parsed.optJSONArray("decisions")?.let { da ->
+            for (i in 0 until minOf(da.length(), 16)) {
+                da.optJSONObject(i)?.let { decisionsArr.put(it) }
             }
         }
+        if (decisionsArr.length() == 0) {
+            val arr = parsed.optJSONArray("facts") ?: JSONArray()
+            for (i in 0 until minOf(arr.length(), MAX_FACTS)) {
+                val o = arr.optJSONObject(i) ?: continue
+                val content = o.optString("content").trim().take(200)
+                if (content.length < 4) continue
+                val cat = MemoryDecision.mapLegacyCategory(o.optString("type"), "", content)
+                decisionsArr.put(
+                    JSONObject().put("action", "ADD").put("category", cat).put("subject", "SELF")
+                        .put("key", "").put("value", content)
+                        .put("importance", o.optDouble("importance", 0.6)).put("confidence", 0.8)
+                        .put("source_msg_id", "")
+                )
+            }
+        }
+        val applyRes = memory.applyDecisions(decisionsArr, "consolidate:${fromTs}-$toTs", "cloud", batchOwner)
+        val kept = applyRes.optInt("created") + applyRes.optInt("updated")
+        val rejected = applyRes.optInt("failed")
+        for (i in 0 until decisionsArr.length()) {
+            val d = decisionsArr.optJSONObject(i) ?: continue
+            if (d.optString("value").isNotBlank()) {
+                saved.put(
+                    JSONObject().put("op", d.optString("action", "ADD"))
+                        .put("type", d.optString("category", "FACT"))
+                        .put("len", d.optString("value").length)
+                )
+            }
+        }
+        // 候选与生命周期状态收尾：本批消息的本地候选已被云端决策校验
+        try {
+            val ids = batch.map { it.id }
+            engine?.markCandidates(ids, if (applyRes.optInt("created") + applyRes.optInt("updated") > 0) "VALIDATED" else "REJECTED")
+            engine?.resolvePendingCandidates("RESOLVED")
+            for (m in batch) {
+                var used = false
+                for (di in 0 until decisionsArr.length()) {
+                    val dd = decisionsArr.optJSONObject(di) ?: continue
+                    if (dd.optString("source_msg_id") == m.id && dd.optString("action") != "SKIP") {
+                        used = true
+                        break
+                    }
+                }
+                engine?.markTurnState(m.id, if (used && applyRes.optInt("created") + applyRes.optInt("updated") > 0) "WRITTEN" else "SKIPPED")
+            }
+        } catch (_: Exception) {
+        }
+        com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(batchOwner) {
         // ---------------- P5.4 同一次调用里的结构化输出 ----------------
         // 事件时间线：同一系列追加一行进展，保留历史；已解决的状态不会被当成"还没解决"
         val eventStore = MemoryEventStore(appCtx)
         val evArr = parsed.optJSONArray("events") ?: JSONArray()
-        var eventsSaved = 0
         for (i in 0 until minOf(evArr.length(), 6)) {
             val o = evArr.optJSONObject(i) ?: continue
             val title = o.optString("title").trim().take(60)
@@ -198,7 +240,6 @@ class MemoryConsolidator(private val ctx: Context) {
         }
         // 交流偏好：缓慢学习（需要多次证据才落到提示词，单次偶然反馈不会改变长期人格）
         val traitsArr = parsed.optJSONArray("traits") ?: JSONArray()
-        var traitsSaved = 0
         val growth = com.deskpet.eyes.core.persona.PersonaGrowth.get(appCtx)
         for (i in 0 until minOf(traitsArr.length(), 5)) {
             val o = traitsArr.optJSONObject(i) ?: continue
@@ -224,20 +265,19 @@ class MemoryConsolidator(private val ctx: Context) {
                 .apply()
         } catch (_: Exception) {
         }
-        // 画像：只在身份已知时更新，避免串人
+        // 画像：身份未确认时先写为待归属画像，后续身份确认/迟到回填时归属
         val profileArr = parsed.optJSONArray("profile") ?: JSONArray()
-        if (com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown) {
-            for (i in 0 until minOf(profileArr.length(), 5)) {
-                val o = profileArr.optJSONObject(i) ?: continue
-                val k = o.optString("key").trim().take(20)
-                val v = o.optString("value").trim().take(60)
-                if (k.length in 1..20 && v.length in 1..60 && !SENSITIVE.containsMatchIn(v)) {
-                    try {
-                        repos.profiles.put(k, v, 0.8f, null)
-                    } catch (_: Exception) {
-                    }
+        for (i in 0 until minOf(profileArr.length(), 5)) {
+            val o = profileArr.optJSONObject(i) ?: continue
+            val k = o.optString("key").trim().take(20)
+            val v = o.optString("value").trim().take(60)
+            if (k.length in 1..20 && v.length in 1..60 && !SENSITIVE.containsMatchIn(v)) {
+                try {
+                    repos.profiles.put(k, v, 0.8f, null)
+                } catch (_: Exception) {
                 }
             }
+        }
         }
         try {
             com.deskpet.eyes.core.metrics.LatencyRegistry.record("mem_consolidate", ms)
@@ -245,12 +285,13 @@ class MemoryConsolidator(private val ctx: Context) {
         }
         Log.i(
             TAG,
-            "MEM_CONSOLIDATE ok=true users=${batch.size} facts=${arr.length()} kept=$kept rejected=$rejected " +
+            "MEM_CONSOLIDATE ok=true users=${batch.size} decisions=${decisionsArr.length()} kept=$kept rejected=$rejected " +
                 "events=$eventsSaved traits=$traitsSaved ms=$ms model=${model()} pending_left=${pendingUserMessages().size}",
         )
-        return result.put("ok", true).put("users", batch.size).put("facts", arr.length())
+        return result.put("ok", true).put("users", batch.size).put("decisions", decisionsArr.length())
             .put("kept", kept).put("rejected", rejected).put("events", eventsSaved)
             .put("traits", traitsSaved).put("ms", ms).put("model", model())
+            .put("apply", applyRes)
             .put("saved", saved).put("pending_left", pendingUserMessages().size)
             .put("until_ts", consolidatedUntil())
     }
@@ -263,9 +304,17 @@ class MemoryConsolidator(private val ctx: Context) {
         val budget = 3600
         val users = window.filter { it.role == "user" }
         val assistants = window.filter { it.role == "assistant" }
-        fun line(m: com.deskpet.eyes.core.domain.Message, cap: Int): String =
-            (if (m.role == "user") "用户：" else "朵朵：") + m.text.replace('\n', ' ').take(cap) + "\n"
-        var assistantBudget = (budget - users.sumOf { 8 + minOf(160, it.text.length) }).coerceAtLeast(0)
+        fun line(m: com.deskpet.eyes.core.domain.Message, cap: Int): String {
+            if (m.role != "user") return "朵朵：" + m.text.replace('\n', ' ').take(cap) + "\n"
+            val spk = speakerOf(m.id)
+            val who = when (spk) {
+                "owner_male" -> "男主人"
+                "owner_female" -> "女主人"
+                else -> "未知"
+            }
+            return "用户[消息id=${m.id}][说话人=$who]：" + m.text.replace('\n', ' ').take(cap) + "\n"
+        }
+        var assistantBudget = (budget - users.sumOf { 36 + minOf(160, it.text.length) }).coerceAtLeast(0)
         val keptAssistants = HashSet<com.deskpet.eyes.core.domain.Message>()
         for (a in assistants.asReversed()) {
             val cost = 8 + a.text.length
@@ -284,27 +333,26 @@ class MemoryConsolidator(private val ctx: Context) {
 
     private fun callModel(transcript: String): JSONObject? {
         val settings = VoiceStore(appCtx).load()
-        val system = "你是家庭陪伴机器人的记忆整理助手。从对话中提取结构化信息，只输出 JSON，不要解释。\n" +
+        val system = "你是家庭陪伴机器人朵朵的记忆决策助手。从对话中输出统一记忆决策与结构化信息，只输出 JSON，不要解释。\n" +
             "要求：\n" +
-            "1. facts：只提取用户本人的稳定事实（称呼/姓名、稳定偏好、人物关系、物品位置、项目进展、经历、长期习惯、明确计划）。\n" +
-            "   不提取寒暄、临时情绪、助手说的话、一次性的时间安排、密码/验证码/证件/银行卡/密钥等敏感信息。\n" +
-            "   同一主题只输出一条；用第三人称「用户…」描述，每条 6~40 字。\n" +
+            "1. decisions：统一记忆决策，支持一条消息多条、以及空结果。\n" +
+            "   action 只能是 ADD（新增）/UPDATE（纠正或更新旧事实）/MERGE（合并重复）/FORGET（用户要求遗忘）/SKIP（闲聊、提问、假设、客套、无价值）/RESOLVE（已解决事项）/PENDING（信息不完整待补充）。\n" +
+            "   category 只能是 PROFILE（姓名/称呼/身份/住处/工作/生日/健康约束）、CORE（核心画像）、PREFERENCE（喜好/厌恶/习惯）、RELATION（家人朋友宠物及关系）、FACT（物品位置等事实）、PLAN（计划）、EPISODIC（已发生事件）、TEMPORARY（临时状态）、SELF（朵朵自身）。\n" +
+            "   不记录寒暄、感谢、提问、假设、助手自己的话、一次性安排、密码/验证码/证件/银行卡/密钥等敏感信息；同一主题只保留一条最新事实；用第三人称「用户…」或姓名描述，保留否定含义（如不喜欢香菜、对花生过敏）。\n" +
+            "   subject 写说话人或被谈论者姓名，谈自己写 SELF；多人对话必须按“消息id/说话人”区分，不得把甲的偏好写给乙。\n" +
+            "   source_msg_id 必须引用对话中标注的真实消息id；有对应旧记忆时 UPDATE 填 target_memory_id（只能引用系统提供的相关记忆 id）。\n" +
+            "   importance/confidence 为 0~1；expires_at 仅临时状态填写毫秒时间戳或 null。\n" +
             "2. events：值得持续跟踪的事情（正在做的事、计划、遇到的问题），同一件事必须复用同一个 series（稳定的英文短标签）。\n" +
-            "   status 只能是 PLANNED（计划中）/ACTIVE（进行中）/DONE（已完成）/POSTPONED（延期）/CANCELLED（取消）/UNKNOWN。\n" +
-            "   如果用户说某件事已经解决/完成了，对应事件的 status 必须是 DONE，不要继续保持进行中。\n" +
-            "   summary 写这次的新进展（10~30 字）。\n" +
-            "3. traits：用户对交流方式的偏好（回答长度、是否喜欢玩笑、喜欢的话题、什么时间适合关心、什么会打扰他、知识背景）。\n" +
-            "   只在用户明确表达偏好或明显反馈时输出，key 用英文短语（如 answer_length / humor / topics / care_time / annoyance / background），value 用一句话中文。\n" +
-            "4. user_emotion：用户当前情绪（一个词，没有就留空）。\n" +
-            "5. focus：接下来值得关注但还不确定的事项（最多 3 条，没有就空数组）。\n" +
-            "6. profile：可以更新的用户画像键值（没有就空数组）。\n" +
-            "全部字段都可以为空。没有值得记住的内容时输出 {\"facts\":[],\"events\":[],\"traits\":[],\"focus\":[],\"profile\":[]}。\n" +
-            "输出格式：{\"facts\":[{\"type\":\"PREFERENCE\",\"content\":\"用户喜欢喝拿铁\",\"importance\":0.7}]," +
+            "   status 只能是 PLANNED/ACTIVE/DONE/POSTPONED/CANCELLED/UNKNOWN；用户说已解决/完成时 status 必须是 DONE，之后不得再当作未解决追问。\n" +
+            "3. traits：用户对交流方式的偏好（回答长度、幽默、话题、关心时间、忌讳、知识背景），只在明确表达或明显反馈时输出，key 用英文短语。\n" +
+            "4. user_emotion：用户当前情绪（一个词，没有留空）。5. focus：值得关注但不确定的事项（最多 3 条）。\n" +
+            "6. profile：核心画像键值（如 姓名/称呼/城市/职业/生日/过敏，没有就空数组）。\n" +
+            "全部字段可为空。没有值得记的内容时输出 {\"decisions\":[],\"events\":[],\"traits\":[],\"focus\":[],\"profile\":[]}。\n" +
+            "输出格式：{\"decisions\":[{\"action\":\"ADD\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"饮品偏好\",\"value\":\"用户喜欢喝拿铁\",\"target_memory_id\":null,\"importance\":0.7,\"confidence\":0.9,\"expires_at\":null,\"source_msg_id\":\"消息id\"}]," +
             "\"events\":[{\"series\":\"pcie_debug\",\"title\":\"调试PCIe\",\"status\":\"DONE\",\"summary\":\"地址映射问题已修复\"}]," +
             "\"traits\":[{\"key\":\"answer_length\",\"value\":\"用户希望回答尽量短\",\"confidence\":0.7}]," +
             "\"user_emotion\":\"平静\",\"focus\":[\"关注元旦出行计划\"],\"profile\":[{\"key\":\"姓名\",\"value\":\"小李\"}]}\n" +
-            "facts.type 可选：BASIC_INFO, PREFERENCE, RELATIONSHIP, ITEM_LOCATION, PROJECT, GOAL, HABIT, EVENT, INTEREST。\n" +
-            "只根据对话里明确出现的内容输出；不要推测、不要编造。"
+            "只根据对话明确出现的内容输出；不要推测、不要编造；如果输入含“本地候选（未验证）”仅作参考，必须核对对话真实内容，不符则忽略或 SKIP。"
         val r = com.deskpet.eyes.core.ai.LlmGateway.get(appCtx).chat(
             task = com.deskpet.eyes.core.ai.LlmGateway.Tasks.CONSOLIDATE,
             messages = listOf(
@@ -332,7 +380,7 @@ class MemoryConsolidator(private val ctx: Context) {
         if (start >= 0 && end > start) {
             try {
                 val o = JSONObject(text.substring(start, end + 1))
-                if (o.has("facts") || o.has("events") || o.has("traits")) return o
+                if (o.has("decisions") || o.has("facts") || o.has("events") || o.has("traits")) return o
             } catch (_: Exception) {
             }
         }

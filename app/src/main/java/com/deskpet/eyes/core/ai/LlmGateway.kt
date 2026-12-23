@@ -248,6 +248,8 @@ class LlmGateway private constructor(private val ctx: Context) {
         const val REFLECT = "reflect"
         const val RERANK = "rerank"
         const val DIARY = "diary"
+        /** Phase 6.2：统一记忆决策（复杂语义/冲突/本地模型不确定时的云端补充）。 */
+        const val MEMORY_DECIDE = "memory_decide"
     }
 
     /**
@@ -299,6 +301,7 @@ class LlmGateway private constructor(private val ctx: Context) {
             Tasks.REFLECT to "qwen-plus",
             Tasks.RERANK to "qwen-flash",
             Tasks.DIARY to "qwen-flash",
+            Tasks.MEMORY_DECIDE to "qwen-flash",
         )
 
         // P5.7 实测：qwen-turbo 在当前账号返回 404（已从兜底链移除）；

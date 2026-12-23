@@ -1,0 +1,152 @@
+{
+ "device": "10AD141NKB0011G",
+ "passed": 29,
+ "total": 29,
+ "results": [
+  {
+   "name": "0 沙盒开启",
+   "pass": true,
+   "detail": "{'ok': True, 'sandbox': True}"
+  },
+  {
+   "name": "0 沙盒清空",
+   "pass": true,
+   "detail": "{'ok': True, 'sandbox': True}"
+  },
+  {
+   "name": "A1 陈述姓名被处理",
+   "pass": true,
+   "detail": "{'actions': [{'op': 'created', 'id': 'ece21af3-758a-4300-b35e-3437d0054a5b', 'content': '用户的名字是张三'}], 'ref': 'sb:73380496410391', 'owner': 'owner_male'}"
+  },
+  {
+   "name": "A2 画像记住姓名张三",
+   "pass": true,
+   "detail": "{'姓名': '张三'}"
+  },
+  {
+   "name": "A3 上下文/检索可回答",
+   "pass": true,
+   "detail": "用户的名字是张三"
+  },
+  {
+   "name": "A4 重复提问不污染姓名",
+   "pass": true,
+   "detail": "{'profile': {'姓名': '张三'}, 'polluted': False, 'n': 1}"
+  },
+  {
+   "name": "A5 重启后沙盒仍隔离",
+   "pass": true,
+   "detail": "{'ok': True, 'sandbox': True}"
+  },
+  {
+   "name": "A6 重启APP后仍能回答张三",
+   "pass": true,
+   "detail": "{'姓名': '张三'}"
+  },
+  {
+   "name": "B 称呼与真实姓名区分",
+   "pass": true,
+   "detail": "{'apply': {'ok': True, 'created': 1, 'updated': 0, 'forgotten': 0, 'skipped': 0, 'pending': 0, 'failed': 0, 'owner': 'owner_male'}, 'profile': {'称呼': '小张', '姓名': '张三'}}"
+  },
+  {
+   "name": "C1 男主人只看到自己的偏好",
+   "pass": true,
+   "detail": "{'hits': '用户喜欢喝拿铁'}"
+  },
+  {
+   "name": "C2 女主人只看到自己的偏好",
+   "pass": true,
+   "detail": "{'hits': '用户喜欢吃火锅'}"
+  },
+  {
+   "name": "D 人物关系与偏好可检索且主体为李娜",
+   "pass": true,
+   "detail": "李娜喜欢吃火锅 用户的妻子叫李娜 用户喜欢喝拿铁"
+  },
+  {
+   "name": "E 偏好更新为茶且旧偏好失效",
+   "pass": true,
+   "detail": "{'hits': '用户喜欢喝茶，不太喝咖啡 李娜喜欢吃火锅', 'coffee_active': []}"
+  },
+  {
+   "name": "F1 初始位置抽屉",
+   "pass": true,
+   "detail": "用户的钥匙放在抽屉里了"
+  },
+  {
+   "name": "F2 位置更新为背包且不保留旧抽屉为当前事实",
+   "pass": true,
+   "detail": "{'apply': {'ok': True, 'created': 0, 'updated': 1, 'forgotten': 0, 'skipped': 0, 'pending': 0, 'failed': 0, 'owner': 'owner_male'}, 'hits': '钥匙现在放在背包里', 'active': ['钥匙现在放在背包里']}"
+  },
+  {
+   "name": "G1 计划阶段问题处于未完成",
+   "pass": true,
+   "detail": "[{\"title\": \"香港出差\", \"status\": \"PLANNED\", \"summary\": \"用户计划下周三去香港出差\"}]"
+  },
+  {
+   "name": "G2 完成后不再作为未解决事项追问",
+   "pass": true,
+   "detail": "{'open': '[]', 'suffix': '【最近已经解决或取消的事】\\n- 香港出差：已完成（用户已经从香港回来，旅行结束）\\n这些已经结束，不要再当成还没解决的问题去追问。'}"
+  },
+  {
+   "name": "H1 过敏信息已记住",
+   "pass": true,
+   "detail": "用户对花生过敏"
+  },
+  {
+   "name": "H2 遗忘后立即不可检索",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "H3 重新整理/再次提取不能复活",
+   "pass": true,
+   "detail": "{'apply': {'ok': True, 'created': 0, 'updated': 0, 'forgotten': 0, 'skipped': 1, 'pending': 0, 'failed': 0, 'owner': 'owner_male'}, 'hits': '', 'alive': False}"
+  },
+  {
+   "name": "H4 重启APP后仍不复活",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "I1 身份未知时信息暂存待归属",
+   "pass": true,
+   "detail": "{\"姓名\": \"赵六\"}"
+  },
+  {
+   "name": "I2 声纹迟到后按来源回填归属",
+   "pass": true,
+   "detail": "{'claim': {'ok': True, 'claimed': 1, 'owner': 'owner_male'}, 'profile': {'姓名': '赵六', '咖啡偏好': '喝茶，不太喝咖啡', '称呼': '小张'}}"
+  },
+  {
+   "name": "I3 本地模型超时/不可用安全失败",
+   "pass": true,
+   "detail": "{'ok': False, 'error': 'ConnectException', 'model': 'local-0.6b', 'latency_ms': 11, 'wall_ms': 12, 'tokens_in': 0, 'tokens_out': 0, 'decisions': []}"
+  },
+  {
+   "name": "I4 引擎可观测状态完整",
+   "pass": true,
+   "detail": "{'current_model': 'local-0.6b', 'queue_depth': 0, 'local_ok': 0, 'local_fail': 1, 'cloud_ok': 0, 'cloud_fail': 0, 'cloud_downgrades': 0, 'last_latency_ms': 11, 'last_error': 'ConnectException', 'recent_ops': ['local:fail:ConnectException'], 'mode': 'auto', 'local_enabled': True, 'local_available': F"
+  },
+  {
+   "name": "I5 失败后沙盒数据未丢失",
+   "pass": true,
+   "detail": "{'姓名': '赵六', '咖啡偏好': '喝茶，不太喝咖啡', '称呼': '小张'}"
+  },
+  {
+   "name": "J1 本地模型调用不崩溃且有统计",
+   "pass": true,
+   "detail": "{'ok': True, 'error': '', 'model': 'local-0.6b', 'latency_ms': 3953, 'wall_ms': 3953, 'tokens_in': 572, 'tokens_out': 154, 'decisions': [{'action': 'ADD', 'category': 'PROFILE', 'subject': 'SELF', 'key': '用户姓名钱七', 'value': '用户的名字是钱七。', 'target_memory_id': None, 'importance': 0.8500000238418579, 'con"
+  },
+  {
+   "name": "J2 模型工作期间规则记忆写入正常完成",
+   "pass": true,
+   "detail": "{'say_ms': 473.1, 'res': \"{'actions': [{'op': 'created', 'id': '590560bf-6eac-42b2-a5a3-1733e22d6131', 'content': '用户喜欢打篮球'}], 'ref': 'sb:73428824068654', 'owner': 'owner_male'\"}"
+  },
+  {
+   "name": "Z 沙盒关闭恢复真实数据库",
+   "pass": true,
+   "detail": "{'ok': True, 'sandbox': False}"
+  }
+ ]
+}

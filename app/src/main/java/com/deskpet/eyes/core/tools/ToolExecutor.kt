@@ -34,6 +34,9 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
     private val information = InformationProvider(appCtx)
     private val tasks = LocalTaskManager(appCtx)
 
+    /** P5.7.1：当前轮次用户消息 uuid，用于把工具保存的记忆绑定到来源（身份迟到后可精确归属）。 */
+    @Volatile var sourceRefProvider: (() -> String)? = null
+
     fun execute(name: String, args: JSONObject): JSONObject {
         val t0 = SystemClock.elapsedRealtime()
         val res = try {
@@ -365,11 +368,26 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
 
     private fun saveMemory(a: JSONObject): JSONObject {
         val content = a.optString("content").trim()
-        if (content.length !in 1..200) return error("invalid_content")
+        if (content.length !in 1..200) {
+            return JSONObject().put("ok", false).put("error", "invalid_content")
+                .put("message", "保存失败：内容为空或无效，请如实告诉用户没有记住")
+        }
+        val ref = try {
+            sourceRefProvider?.invoke() ?: ""
+        } catch (_: Exception) {
+            ""
+        }
         val r = memory.saveExplicit(
             content, a.optString("type", "EXPLICIT_MEMORY"), shared = a.optBoolean("shared", false),
+            sourceRef = ref,
         )
-        return if (r.optBoolean("ok")) r else error(r.optString("error", "save_failed"))
+        if (r.optBoolean("ok")) return r
+        val err = r.optString("error", "save_failed")
+        // 工具未保存成功：明确要求模型如实告知，不能谎称已记住
+        return JSONObject()
+            .put("ok", false)
+            .put("error", err)
+            .put("message", "保存失败（$err），请如实告诉用户这次没有记住，不要声称已经记住")
     }
 
     private fun searchMemory(a: JSONObject): JSONObject {

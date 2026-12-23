@@ -185,7 +185,7 @@ class QwenOmniProvider : RealtimeProvider {
             try {
                 handleEvent(JSONObject(text))
             } catch (e: Exception) {
-                Log.w(TAG, "EVT_PARSE_FAIL ${e.javaClass.simpleName}: ${text.take(120)}")
+                Log.w(TAG, "EVT_PARSE_FAIL ${e.javaClass.simpleName} len=${text.length}")
             }
         }
 

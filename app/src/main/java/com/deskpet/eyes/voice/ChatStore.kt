@@ -155,6 +155,27 @@ class ChatStore(ctx: Context) {
         "null"
     }
 
+    /** 最近若干会话（含消息数）：自动化校验用，避免只看最后一条时被刚建立的空会话干扰。 */
+    fun recentSessionsJson(limit: Int = 5): String = try {
+        db.rawQuery(
+            "SELECT id, model, turns, end_reason, " +
+                "(SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) FROM sessions s ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString()),
+        ).use { c ->
+            val sb = StringBuilder("[")
+            while (c.moveToNext()) {
+                if (sb.length > 1) sb.append(',')
+                sb.append(
+                    """{"id":${c.getLong(0)},"model":${org.json.JSONObject.quote(c.getString(1) ?: "")},"turns":${c.getInt(2)},"end_reason":${org.json.JSONObject.quote(c.getString(3) ?: "")},"messages":${c.getInt(4)}}"""
+                )
+            }
+            sb.append(']').toString()
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "DB_READ_FAIL ${e.javaClass.simpleName}")
+        "[]"
+    }
+
     /** 最近若干条消息（验收/调试用），每条 text 截断到 200 字。 */
     fun recentMessagesJson(limit: Int = 8): String = try {
         db.rawQuery(

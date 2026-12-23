@@ -75,7 +75,7 @@ class VoiceSession(
     private val repos = SqliteRepositories.get(ctx)
     private val contextBuilder = ContextBuilder(ctx)
     private val memoryManager = MemoryManager(ctx)
-    private val persona = PersonaEngine(ctx)
+    private val persona = com.deskpet.eyes.core.persona.PersonaEngine.get(ctx)
     private val consolidator = MemoryConsolidator(ctx)
     /** 本次会话的人格/主动提议提示词后缀（时间刷新时复用） */
     private var sessionPersonaSuffix = ""
@@ -407,7 +407,7 @@ class VoiceSession(
         provider?.cancelResponse()
         persona.onEvent(PersonaEvent.INTERRUPT)
         setState(State.LISTENING)
-        Log.i(TAG, "STOP_COMMAND text=${text.take(20)} stop_ms=$stopMs")
+        Log.i(TAG, "STOP_COMMAND len=${text.length} stop_ms=$stopMs")
         return JSONObject().put("ok", true).put("stop_ms", stopMs).put("state", state.name)
     }
 
@@ -1640,9 +1640,13 @@ class VoiceSession(
                         } catch (_: Exception) {
                         }
                         // P4.11 打断指令：用户说「停一下 / 等一下 / 别说了」时立即停播并取消当前回答
+                        // P5.2 修复6：停播指令优先且互斥——同句不再进入结束会话判定
+                        // （"别说了/闭嘴/安静一下"同时存在于停播与结束词表，此前停播后仍会触发会话结束）
+                        var stopHandled = false
                         val speakingNow = state == State.SPEAKING || audio.isPlaying || responseActive
                         if (speakingNow && isStopCommand(text)) {
                             triggerStopCommand(text)
+                            stopHandled = true
                         } else if (speakingNow && isEndPhrase(text)) {
                             // 播放中用户明确结束：先停播，再在收尾时结束会话
                             audio.suppressOutput()
@@ -1651,7 +1655,7 @@ class VoiceSession(
                             p.cancelResponse()
                             endRequested = true
                             setState(State.LISTENING)
-                            Log.i(TAG, "USER_END_DURING_SPEAK text=${text.take(20)}")
+                            Log.i(TAG, "USER_END_DURING_SPEAK len=${text.length}")
                         }
                         // P4.7 人格情绪随交互事件变化（本地规则，不调用模型）
                         val ev = persona.classify(text)
@@ -1708,7 +1712,7 @@ class VoiceSession(
                             }
                         }
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))
-                        if (isEndPhrase(text)) {
+                        if (!stopHandled && isEndPhrase(text)) {
                             endRequested = true
                             Log.i(TAG, "USER_END_PHRASE detected")
                         }

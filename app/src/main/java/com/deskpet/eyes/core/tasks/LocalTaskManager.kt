@@ -216,6 +216,22 @@ class LocalTaskManager(private val ctx: Context) {
             triggerAt = nextOccurrence(triggerAt, repeat, now) ?: triggerAt
         }
         if (triggerAt <= now) return error("invalid_time", "新的触发时间已经过去了")
+        // P5.2 修复8：先记住旧调度信息，失败时补偿恢复（此前提前取消旧提醒后，
+        // 存储/调度失败会让任务静默丢失，rescheduleAll 也无法恢复已被取消的旧提醒）
+        val oldTrigger = try {
+            db().rawQuery(
+                "SELECT id,message,trigger_at,repeat_rule FROM reminders WHERE task_id=? AND status='pending' ORDER BY trigger_at DESC LIMIT 1",
+                arrayOf(taskId),
+            ).use { c -> if (c.moveToFirst()) c else null }?.let {
+                JSONObject()
+                    .put("id", it.getString(0))
+                    .put("message", it.getString(1) ?: "")
+                    .put("trigger_at", it.getLong(2))
+                    .put("repeat_rule", it.getString(3) ?: "")
+            }
+        } catch (_: Exception) {
+            null
+        }
         // 取消旧的待触发提醒
         cancelPendingReminders(taskId)
         val triggerId = Ids.newId()
@@ -250,10 +266,20 @@ class LocalTaskManager(private val ctx: Context) {
             }
         } catch (e: Exception) {
             Log.w(TAG, "TASK_UPDATE_FAIL ${e.javaClass.simpleName}")
-            return error("storage_failed", "任务修改失败")
+            // 失败补偿：恢复旧提醒行并重新调度，避免旧提醒被取消后任务静默丢失
+            compensateRestore(oldTrigger, taskId, title)
+            return error("storage_failed", "任务修改失败（已恢复原提醒）")
         }
-        val scheduled = schedule(triggerId, taskId, title, content, taskType, triggerAt, repeat)
-        if (!scheduled) return error("schedule_failed", "系统闹钟调度失败")
+        // 调度失败补偿：立即重试一次；仍失败则保留 pending 行（回前台/重启时 rescheduleAll 兜底恢复）
+        var scheduled = schedule(triggerId, taskId, title, content, taskType, triggerAt, repeat)
+        if (!scheduled) {
+            Thread.sleep(300)
+            scheduled = schedule(triggerId, taskId, title, content, taskType, triggerAt, repeat)
+        }
+        if (!scheduled) {
+            Log.w(TAG, "TASK_SCHEDULE_FAIL_COMPENSATION id=$taskId trigger=$triggerId kept_pending=true")
+            return error("schedule_failed", "系统闹钟调度失败，已保留任务，回到前台后自动恢复")
+        }
         val exact = canScheduleExact()
         Log.i(TAG, "TASK_UPDATED id=$taskId at=${TimeProvider.formatIso(triggerAt)} exact=$exact")
         return JSONObject()
@@ -455,8 +481,27 @@ class LocalTaskManager(private val ctx: Context) {
         }
     }
 
-    private fun cancelPendingReminders(taskId: String) {
+    /** P5.2 修复8：update 失败补偿——按旧提醒信息重建 reminder 行并重新调度。 */
+    private fun compensateRestore(old: JSONObject?, taskId: String, title: String) {
+        if (old == null) return
         try {
+            val rid = old.optString("id")
+            val at = old.optLong("trigger_at")
+            if (rid.isBlank() || at <= 0) return
+            db().update("reminders", ContentValues().apply {
+                put("status", "pending")
+                put("trigger_at", at)
+                put("updated_at", System.currentTimeMillis())
+            }, "id=? AND status='cancelled'", arrayOf(rid))
+            val ok = schedule(rid, taskId, title, old.optString("message").ifBlank { title },
+                "REMINDER", at, parseRule(old.optString("repeat_rule")))
+            Log.i(TAG, "TASK_UPDATE_COMPENSATE id=$taskId rid=$rid restored=$ok at=$at")
+        } catch (e: Exception) {
+            Log.w(TAG, "TASK_UPDATE_COMPENSATE_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun cancelPendingReminders(taskId: String) {        try {
             val ids = ArrayList<String>()
             db().rawQuery("SELECT id FROM reminders WHERE task_id=? AND status='pending'", arrayOf(taskId)).use { c ->
                 while (c.moveToNext()) ids.add(c.getString(0))

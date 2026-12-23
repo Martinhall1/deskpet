@@ -159,9 +159,11 @@ def require_target(target=None, serial=None):
 
     name = (target or "wsa").lower()
     if name == "wsa":
+        # WSA 常以 TCP 方式接入（127.0.0.1:58526）。adb server 重启后该连接会丢失，
+        # 因此每次解析 WSA 都先主动 connect 一次，再轮询（避免拿到已失效的 emulator-xxxx）。
+        run([adb, "connect", WSA_ADB_ADDR], timeout=10)
         _, hits = _poll_device(adb, is_wsa_serial, 6.0)
         if not hits:
-            # 兜底：WSA 开发人员模式常见的固定端口
             run([adb, "connect", WSA_ADB_ADDR], timeout=10)
             _, hits = _poll_device(adb, is_wsa_serial, 5.0)
         if not hits:
@@ -169,9 +171,21 @@ def require_target(target=None, serial=None):
             eprint("  请在 Windows「WSA 设置 → 开发人员」中开启开发人员模式并保持 WSA 运行。")
             eprint("  如确需真机测试，请显式指定 --target vivo。")
             sys.exit(2)
-        if len(hits) > 1:
-            eprint(f"提示：检测到多个 WSA 设备 {hits}，使用 {hits[0]}")
-        return adb, hits[0]
+        # 同一 WSA 可能同时暴露 emulator-xxxx 与 127.0.0.1:58526；其中一个可能已失效，
+        # 逐个用 shell echo 探活，取第一个真正可用的，避免装到失效通道上。
+        alive = []
+        for s in hits:
+            code, out, _ = run([adb, "-s", s, "shell", "echo", "ok"], timeout=15)
+            if code == 0 and "ok" in (out or ""):
+                alive.append(s)
+        if not alive:
+            eprint(f"错误：WSA 设备存在但无响应 {hits}")
+            sys.exit(2)
+        # 优先本地 emulator 通道（比 TCP 连接更稳定）
+        alive.sort(key=lambda s: 0 if s.startswith("emulator-") else 1)
+        if len(alive) > 1:
+            eprint(f"提示：检测到多个可用 WSA 设备 {alive}，使用 {alive[0]}")
+        return adb, alive[0]
 
     if name == "vivo":
         _, hits = _poll_device(adb, lambda s: not is_wsa_serial(s), 3.0)

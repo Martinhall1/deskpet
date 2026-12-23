@@ -46,25 +46,85 @@ def logs(adb, serial):
     return out or ""
 
 
+def _lenient_json(text):
+    """尽量解析：直接解析 → 去掉首尾引号再解析 → 截取首个 {..} 块解析。"""
+    t = (text or "").strip()
+    if not t:
+        return None
+    for candidate in (t, t.strip('"'), ):
+        try:
+            v = json.loads(candidate)
+            if isinstance(v, str):
+                try:
+                    return json.loads(v)
+                except json.JSONDecodeError:
+                    continue
+            return v
+        except json.JSONDecodeError:
+            continue
+    start, end = t.find("{"), t.rfind("}")
+    if 0 <= start < end:
+        try:
+            return json.loads(t[start:end + 1])
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
 def debug_cmd(adb, serial, cmd, wait=3.0, clear=False):
-    """通过 Debug 广播通道发命令，返回结果 JSON。"""
+    """通过 Debug 广播通道发命令，返回结果 JSON。
+
+    结果读取优先 last_result.json 文件通道（稳定），logcat 仅作兜底
+    （WSA 上 logcat 偶发读不到新行，会导致断言假失败）。
+    """
     if clear:
         adb_shell(adb, serial, ["logcat", "-c"], timeout=30)
-    before = len(logs(adb, serial).splitlines())
+    result_file = f"/sdcard/Android/data/{PKG}/files/last_result.json"
+    internal_file = f"files/last_result.json"
+
+    def read_result():
+        """优先外部文件；外部不可写时用 run-as 读应用内部文件（debug 包可读）。"""
+        _, o1, _ = adb_shell(adb, serial, [f"cat {result_file} 2>/dev/null"], timeout=30)
+        o1 = (o1 or "").strip()
+        if o1.startswith("{"):
+            return o1
+        _, o2, _ = adb_shell(adb, serial, [f"run-as {PKG} cat {internal_file} 2>/dev/null"], timeout=30)
+        return (o2 or "").strip()
+
+    # 记录广播前的文件内容，用「内容是否变化」判断新结果（设备时钟与本机可能漂移，不能用时间戳比较）
+    prev = read_result()
     remote = f"am broadcast -a com.deskpet.eyes.CMD -p {PKG} --es cmd '{cmd}'"
     adb_shell(adb, serial, [remote], timeout=30)
-    deadline = time.time() + wait
+    deadline = time.time() + max(wait, 8.0)
+    last_text = ""
+    last_cmd = ""
     while time.time() < deadline:
-        lines = logs(adb, serial).splitlines()
-        fresh = [l for l in lines[before:] if "DBG " in l]
-        if fresh:
-            payload = fresh[-1].split("DBG ", 1)[1].strip()
-            try:
-                return json.loads(payload)
-            except json.JSONDecodeError:
-                return {"ok": False, "raw": payload}
-        time.sleep(0.2)
-    return {"ok": False, "error": "timeout"}
+        text = read_result()
+        last_text = text
+        if text.startswith("{"):
+            wrap = _lenient_json(text)
+            if isinstance(wrap, dict):
+                last_cmd = str(wrap.get("cmd"))
+                if wrap.get("cmd") == cmd and text != prev:
+                    parsed = _lenient_json(wrap.get("result"))
+                    if parsed is not None:
+                        return parsed
+        time.sleep(0.25)
+    # 兜底：文件通道没拿到时才读一次 logcat（历史上的 DBG 通道）。
+    # 只接受结构上像该命令结果的行，避免把上一条其它命令的结果当成当前结果。
+    for line in reversed(logs(adb, serial).splitlines()):
+        if "DBG " not in line:
+            continue
+        parsed = _lenient_json(line.split("DBG ", 1)[1])
+        if not isinstance(parsed, dict):
+            continue
+        if cmd == "db":
+            if "last" in parsed:
+                return parsed
+            continue
+        if "ok" in parsed:
+            return parsed
+    return {"ok": False, "error": "timeout", "diag_cmd": last_cmd, "diag_len": len(last_text)}
 
 
 def wait_top(adb, serial, needle, timeout=10.0):
@@ -169,9 +229,22 @@ def smoke(args):
     released = "SESSION_STOP" in raw_logs and "AUDIO_RELEASED" in raw_logs
     results.append(("会话结束与资源释放", released))
 
-    db = debug_cmd(adb, serial, "db", wait=3.0)
-    last = db.get("last") or {}
-    db_ok = isinstance(last, dict) and (last.get("messages") or 0) >= 2
+    # 以「最近若干会话中是否存在消息数≥2 的会话」为准：
+    # 只看最后一条会被刚建立的空会话（启动即连）干扰，误判为入库失败。
+    db = {}
+    last = {}
+    db_ok = False
+    for attempt in range(3):
+        db = debug_cmd(adb, serial, "db list", wait=6.0)
+        sessions = db.get("sessions") or []
+        if isinstance(sessions, list) and sessions:
+            last = max(sessions, key=lambda s: (s.get("messages") or 0))
+        db_ok = isinstance(last, dict) and (last.get("messages") or 0) >= 2
+        if db_ok:
+            break
+        time.sleep(2.0)
+    if not db_ok:
+        print(f"  SQLite 诊断 -> {db}")
     print(f"  SQLite 最近会话 -> {last}")
     results.append(("SQLite 聊天记录", db_ok))
 

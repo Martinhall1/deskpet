@@ -1,6 +1,31 @@
 # 项目进度
 
-更新时间：2026-12-23（Phase 5.0 双人声纹识别 + 5.1 家庭留言定向投递：实现完成，WSA 功能测试 15/15 PASS，真机待真人验收）
+更新时间：2026-12-23（Phase 5.2 八项可靠性修复完成；WSA：Phase5 功能 15/15 PASS，冒烟 8/9，唯一 FAIL 为历史已知 WSA 触摸注入限制）
+
+## 2026-12-23 Phase 5.2：可靠性修复八项（WSA 验证通过，真机 NOT TESTED）
+
+按交付清单逐项复核后修复（均已确认真实存在于源码，非重复开发）：
+
+1. **PersonaEngine 多实例状态覆盖**：改为进程内单例 `PersonaEngine.get()`，VoiceSession/MainActivity/SettingsActivity/MemoryActivity/DebugReceiver 五处调用点统一（此前各持一份内存状态，写回互相覆盖）。
+2. **MemoryConsolidator 分批遗漏**：批次 40→12 条用户消息；转录构建改为「用户消息全量保留（每条≤160字），超预算只丢弃最早的朵朵回复」，不再 3000 字符截断导致前半段漏整理却推进进度。
+3. **记忆检索范围**：`listActive` 300→1000，覆盖智能检索、偏好替换、相似记忆合并三处，长期使用后旧记忆仍可召回。
+4. **禁止记忆模式**：ContextBuilder 在 memory 关闭时直接不注入画像/记忆/历史；`setMemoryAllowed(true)` 记录开启时间戳，关闭期间产生的消息不进入整理队列。
+5. **日志脱敏**：ToolExecutor 只记 ok/耗时/长度/错误码；MemoryConsolidator、MemoryRules、QwenOmniProvider、ProactiveManager、VoiceSession 中打印用户/记忆正文的日志统一改为长度或计数。
+6. **停播 vs 结束会话关键词重叠**：新增 `stopHandled` 互斥标志，「别说了/闭嘴/安静一下」等只停播，不再同一句又触发结束会话。
+7. **PCM 削波统计**：`captureSamples += n` → `n/2`（16 位采样按样本计），此前削波率被低估一半；打断阈值已在 P4.11.1 改为 raw 电平口径。
+8. **改闹钟失败补偿**：update 前保存旧提醒；事务失败按旧信息重建并重新调度；调度失败重试一次，仍失败则保留 pending 行由 rescheduleAll 兜底，不再静默丢任务。
+
+测试基建加固（本轮暴露并修复的真实工具缺陷）：
+- 部分 WSA 上应用写外部 `last_result.json` 静默失败 → DebugReceiver 同时写内部存储，脚本支持 `run-as` 读取。
+- 脚本用设备时钟与本机时间比较判断新结果，时钟漂移后永远超时 → 改为「文件内容变化」判定。
+- 轮询循环内调用 `logcat -d`（单次可达数秒）吃光等待窗口 → 移出循环，仅作最后兜底并校验结果结构。
+- 冒烟 SQLite 检查只看最后一条会话，被「启动即连的空会话」误判 → 新增 `db list`，改为「最近会话中存在 messages≥2」。
+
+验证：
+- Phase5 功能套件：声纹 5/5 + 留言 10/10 = 15/15 PASS（含 P5.2 修复后重跑）。
+- 标准冒烟：增量编译/安装/启动/截图/Mock 会话事件链/会话结束释放/SQLite/结束截图/停止 = 8/9 PASS；**双击手势 FAIL 为 WSA 无前台窗口时触摸注入被 InputDispatcher 拒绝的历史已知限制**（P4 阶段已记录，非本轮引入）。
+- NOT TESTED：真人语音打断回归、真机削波率、任务调度异常注入、真实模型记忆整理抽样。
+
 
 ## 2026-12-23 Phase 5 启动：5.0 双人声纹识别 + 5.1 家庭留言（WSA 验证通过，真机 NOT TESTED）
 

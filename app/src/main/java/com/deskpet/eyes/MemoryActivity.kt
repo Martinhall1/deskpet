@@ -166,7 +166,7 @@ class MemoryActivity : Activity() {
         // P4.7 人格成长与情绪连续性
         section("人格与情绪（P4.7）")
         try {
-            val pe = com.deskpet.eyes.core.persona.PersonaEngine(this)
+            val pe = com.deskpet.eyes.core.persona.PersonaEngine.get(this)
             val pj = org.json.JSONObject(pe.json())
             content.addView(
                 item(

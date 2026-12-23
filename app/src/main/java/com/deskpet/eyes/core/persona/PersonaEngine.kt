@@ -54,7 +54,13 @@ enum class PersonaEvent {
     USER_SPEAK_START, USER_HAPPY, USER_TIRED, USER_CONFUSED, TASK_DONE,
 }
 
-class PersonaEngine(private val ctx: Context) {
+/**
+ * P5.2 修复1：PersonaEngine 必须进程内唯一实例。
+ * 之前 VoiceSession / MainActivity / SettingsActivity / MemoryActivity 各自 new 一个实例，
+ * 各实例内存状态独立、写回时互相覆盖（情绪/熟悉度漂移丢失）。
+ * 统一通过 [get] 获取单例；构造器保留 internal 仅供本包。
+ */
+class PersonaEngine private constructor(private val ctx: Context) {
 
     private val appCtx = ctx.applicationContext
     private val prefs = appCtx.getSharedPreferences("deskpet_persona", Context.MODE_PRIVATE)
@@ -411,5 +417,11 @@ class PersonaEngine(private val ctx: Context) {
 
     companion object {
         private const val TAG = "DeskPetVoice"
+
+        @Volatile private var instance: PersonaEngine? = null
+        fun get(ctx: Context): PersonaEngine =
+            instance ?: synchronized(this) {
+                instance ?: PersonaEngine(ctx).also { instance = it }
+            }
     }
 }

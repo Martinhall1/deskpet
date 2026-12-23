@@ -68,14 +68,20 @@
 | 5.2.1 | 个人记忆/家庭共享记忆/独立画像/独立称呼/个人任务/共同经历 数据模型 | TODO | | | |
 | 5.2.2 | 会话级身份上下文隔离：换人不泄露上一人私人上下文；未确认身份不注入私人信息 | TODO | | | |
 | 5.2.3 | 历史数据无损迁移，原有记录保留并允许设置归属 | TODO | | | |
-| 5.2.4 | 修复1 PersonaEngine 多实例状态覆盖 → 统一状态管理 | TODO | | | |
-| 5.2.5 | 修复2 MemoryConsolidator 40/60条/3000字符截断遗漏 → 可靠分批 | TODO | | | |
-| 5.2.6 | 修复3 MemoryRules 智能检索仅查前300条 | TODO | | | |
-| 5.2.7 | 修复4 禁止记忆模式下历史/记忆注入与关闭期消息整理 | TODO | | | |
-| 5.2.8 | 修复5 ToolExecutor/QwenOmniProvider/MemoryConsolidator 日志脱敏 | TODO | | | |
-| 5.2.9 | 修复6 VoiceSession 停播与结束会话关键词重叠 | TODO | | | |
-| 5.2.10 | 修复7 AudioEngine 打断阈值与真人口径核对 + PCM 削波按字节判断 16bit 的 bug | TODO | | | |
-| 5.2.11 | 修复8 LocalTaskManager 改闹钟失败补偿 + 周期任务下一调度 + 系统/DB一致性 | TODO | | | |
+| 5.2.4 | 修复1 PersonaEngine 多实例状态覆盖 → 统一单例 get() | PASS | 5 处调用点改单例；构建通过 | 多线程并发写入回归待补 |
+| 5.2.5 | 修复2 MemoryConsolidator 40/60条/3000字符截断遗漏 → 每批 12 条、用户消息不裁剪 | PASS | buildTranscript 用户消息全保留、溢出只丢最早朵朵回复 | 真实模型整理效果待抽样 |
+| 5.2.6 | 修复3 MemoryRules 智能检索仅查前300条 → 1000 条（检索/偏好替换/相似合并同步） | PASS | 三处 listActive 上限提升 | 大数据量耗时待长测 |
+| 5.2.7 | 修复4 禁止记忆模式下历史/记忆注入与关闭期消息整理 | PASS | ContextBuilder 提前返回 + memoryEnabledSince 过滤待整理消息 | |
+| 5.2.8 | 修复5 ToolExecutor/MemoryConsolidator/MemoryRules/QwenOmniProvider/ProactiveManager 日志脱敏 | PASS | 统一改为长度/计数/错误码，不落正文 | |
+| 5.2.9 | 修复6 VoiceSession 停播与结束会话关键词重叠 | PASS | 增加 stopHandled 互斥，停播后不再触发会话结束 | 真机语音回归待做 |
+| 5.2.10 | 修复7 AudioEngine PCM 削波按字节当采样的 bug | PASS | captureSamples += n/2；打断阈值 P4.11.1 已改 raw 口径 | 真机削波率重测待做 |
+| 5.2.11 | 修复8 LocalTaskManager 改闹钟失败补偿 + 调度重试 | PASS | 先存旧提醒→失败补偿恢复；调度失败重试一次并保留 pending 由 rescheduleAll 兜底 | 异常注入未测 |
+
+测试基建修复（本轮一并完成）：
+- debug 结果新增内部存储副本，脚本支持 `run-as` 读取（外部写入在部分 WSA 上静默失败）。
+- debug_cmd 改为「内容变化」判定，不再用设备时钟对比本机时间（时钟漂移会导致永远超时）。
+- 循环内不再调用 logcat（单次可达数秒会吃光等待窗口），logcat 仅作最后兜底且校验结果结构。
+- 新增 `db list` 命令；冒烟改为「最近会话中存在 messages≥2」判定（避免被启动即连的空会话误判）。
 
 注：修复7/8 部分内容在 P4.11.1 真机校准（commit df3eefb）已处理（raw 阈值/AGC 冻结），5.2 先复核现状再补缺。
 
@@ -142,7 +148,8 @@
 | 日期 | Commit | 内容 |
 |------|--------|------|
 | 2026-12-23 | df3eefb | 前置：P4.11.1 真机打断校准 + P4.12 Benchmark 预研（已推送） |
-| 2026-12-23 | （本次） | P5.0 双人声纹识别 + P5.1 家庭留言与定向投递，DB v4/v5，speaker 5/5 + household 10/10 PASS |
+| 2026-12-23 | 2670ee9 | P5.0 双人声纹识别 + P5.1 家庭留言与定向投递，DB v4/v5，WSA 功能测试 15/15 PASS |
+| 2026-12-23 | （本次） | P5.2 八项可靠性修复 + 测试通道加固（内部文件副本/内容变化判定/db list），冒烟 8/9（双击手势为已知 WSA 限制） |
 
 ## 证据位置
 

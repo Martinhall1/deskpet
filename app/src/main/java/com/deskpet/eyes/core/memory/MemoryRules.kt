@@ -372,9 +372,15 @@ class MemoryManager(private val ctx: Context) {
     fun isMemoryAllowed(): Boolean = prefs.getBoolean("memory_enabled", true)
 
     fun setMemoryAllowed(on: Boolean) {
+        val was = prefs.getBoolean("memory_enabled", true)
         prefs.edit().putBoolean("memory_enabled", on).apply()
+        // P5.2 修复4b：记录记忆重新开启的时间点，关闭期间产生的消息不参与后续整理
+        if (!was && on) prefs.edit().putLong("memory_enabled_since", System.currentTimeMillis()).apply()
         Log.i(TAG, "MEMORY_MODE enabled=$on")
     }
+
+    /** 记忆模式重新开启后的时间戳（0=从未关闭过，所有消息均可整理）。 */
+    fun memoryEnabledSince(): Long = prefs.getLong("memory_enabled_since", 0L)
 
     fun retentionDays(): Int = prefs.getInt("retention_days", 0)
 
@@ -417,7 +423,15 @@ class MemoryManager(private val ctx: Context) {
             actions.put(saveFact(f, sourceRef))
         }
         result.put("actions", actions)
-        if (actions.length() > 0) Log.i(TAG, "MEMORY_EXTRACT ${actions.toString().take(240)}")
+        if (actions.length() > 0) {
+            // P5.2 修复5：只记动作类型计数，不落记忆正文
+            val ops = JSONObject()
+            for (i in 0 until actions.length()) {
+                val op = actions.optJSONObject(i)?.optString("op") ?: "?"
+                ops.put(op, ops.optInt(op) + 1)
+            }
+            Log.i(TAG, "MEMORY_EXTRACT ops=$ops")
+        }
         return result
     }
 
@@ -483,8 +497,9 @@ class MemoryManager(private val ctx: Context) {
         val t0 = System.currentTimeMillis()
         if (q.isEmpty()) return SmartSearchResult(repos.memories.listActive(limit = limit), "local", 0, 0, emptyList())
         val terms = expandTerms(q)
+        // P5.2 修复3：候选扫描上限 300 → 1000，长期使用后旧记忆仍可被召回（评分是纯本地字符串运算，成本低）
         val actives = try {
-            repos.memories.listActive(limit = 300)
+            repos.memories.listActive(limit = 1000)
         } catch (_: Exception) {
             emptyList()
         }
@@ -739,7 +754,8 @@ class MemoryManager(private val ctx: Context) {
         if (f.type == MemoryType.PREFERENCE) {
             val domain = MemoryRules.domainOf(f.content)
             val actives = try {
-                repos.memories.listActive(limit = 300)
+                // P5.2 修复3：偏好替换扫描上限同步提升，避免长期使用后旧偏好无法被纠正
+                repos.memories.listActive(limit = 1000)
             } catch (_: Exception) {
                 emptyList()
             }
@@ -948,7 +964,7 @@ class MemoryManager(private val ctx: Context) {
                 }
             }
             EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", id))
-            Log.i(TAG, "MEMORY_UPDATED id=$id content=${content.take(30)}")
+            Log.i(TAG, "MEMORY_UPDATED id=$id len=${content.length}")
             recordChange("updated", content, id)
         }
         return ok
@@ -958,7 +974,7 @@ class MemoryManager(private val ctx: Context) {
     private fun findSimilarActive(f: ExtractedFact): Memory? {
         if (f.type == MemoryType.PREFERENCE) return null
         val actives = try {
-            repos.memories.listActive(limit = 200)
+            repos.memories.listActive(limit = 1000)
         } catch (_: Exception) {
             return null
         }

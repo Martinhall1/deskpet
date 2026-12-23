@@ -76,7 +76,8 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
             error("exception:${e.javaClass.simpleName}")
         }
         val ms = SystemClock.elapsedRealtime() - t0
-        Log.i(TAG, "TOOL_CALL name=$name ok=${res.optBoolean("ok")} exec_ms=$ms result=${res.toString().take(180)}")
+        // P5.2 修复5：结果只记长度与 ok，不落工具参数/返回正文（留言内容、记忆内容属私人数据）
+        Log.i(TAG, "TOOL_CALL name=$name ok=${res.optBoolean("ok")} exec_ms=$ms result_len=${res.toString().length} error=${res.optString("error")}")
         // P4.11 工具执行结果即时驱动情绪/表情（本地规则，无额外模型调用）
         try {
             val persona = com.deskpet.eyes.EngineHolder.persona

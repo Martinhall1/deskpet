@@ -574,7 +574,7 @@ class SettingsActivity : Activity() {
             semanticMemoryModel = semanticModelField.text.toString().trim().ifBlank { "qwen-flash" },
         )
         store.save(settings)
-        com.deskpet.eyes.core.persona.PersonaEngine(this).setEnabled(settings.personaEnabled)
+        com.deskpet.eyes.core.persona.PersonaEngine.get(this).setEnabled(settings.personaEnabled)
         com.deskpet.eyes.core.memory.MemoryConsolidator(this).setEnabled(settings.memoryConsolidateEnabled)
         getSharedPreferences("deskpet_info", MODE_PRIVATE).edit()
             .putString("search_model", settings.searchModel.trim().ifBlank { "qwen-flash" }).apply()

@@ -20,6 +20,11 @@ class ContextBuilder(ctx: Context) {
     private val repos = SqliteRepositories.get(appCtx)
 
     fun buildForSession(conversationId: String, currentSessionId: Long, budgetChars: Int = 1800): String {
+        // P5.2 修复4a：禁止记忆模式下不注入任何画像/记忆/历史，也不触发记忆检索
+        if (!MemoryManager(appCtx).isMemoryAllowed()) {
+            Log.i(TAG, "CTX_BUILD skipped reason=memory_disabled conv=$conversationId")
+            return ""
+        }
         val sb = StringBuilder()
         val tombstones = try {
             MemoryManager(appCtx).tombstoneTerms()

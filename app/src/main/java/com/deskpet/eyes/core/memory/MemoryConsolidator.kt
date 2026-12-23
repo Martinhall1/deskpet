@@ -50,12 +50,18 @@ class MemoryConsolidator(private val ctx: Context) {
 
     fun consolidatedUntil(): Long = prefs.getLong("consolidated_until_ts", 0L)
 
-    /** 未整理的用户消息（跨会话、跨重启累计，过滤调试/测试消息）。 */
+    /** 未整理的用户消息（跨会话、跨重启累计，过滤调试/测试消息；P5.2：排除记忆关闭期间产生的消息）。 */
     fun pendingUserMessages(): List<com.deskpet.eyes.core.domain.Message> {
         val until = consolidatedUntil()
+        val enabledSince = try {
+            MemoryManager(appCtx).memoryEnabledSince()
+        } catch (_: Exception) {
+            0L
+        }
         return try {
             repos.messages.recent(400, null).filter {
-                it.role == "user" && it.createdAt > until && !isNoise(it.text)
+                it.role == "user" && it.createdAt > until && !isNoise(it.text) &&
+                    (enabledSince <= 0L || it.createdAt >= enabledSince)
             }
         } catch (_: Exception) {
             emptyList()
@@ -86,25 +92,21 @@ class MemoryConsolidator(private val ctx: Context) {
         if (pending.isEmpty()) {
             return result.put("ok", false).put("reason", "no_pending").put("pending", 0)
         }
+        // P5.2 修复2：每批最多 12 条用户消息（此前 40 条 + takeLast(60)/3000 字符截断，
+        // 会遗漏前半部分内容却推进整理进度，导致漏整理）。窗口内消息全量进入转录，
+        // 超预算时只裁剪最早的朵朵回复，用户消息不丢。
         val batch = pending.take(MAX_BATCH_USERS)
         val fromTs = batch.first().createdAt
         val toTs = batch.last().createdAt
         // 上下文只取这一批消息窗口内的对话（不发送全部聊天历史）
         val window = try {
-            repos.messages.recent(300, null).filter {
+            repos.messages.recent(400, null).filter {
                 it.createdAt in fromTs..toTs && (it.role == "user" || it.role == "assistant") && !isNoise(it.text)
             }
         } catch (_: Exception) {
             batch
         }
-        val fullTranscript = buildString {
-            for (m in window.takeLast(60)) {
-                append(if (m.role == "user") "用户：" else "朵朵：")
-                append(m.text.replace('\n', ' ').take(160)).append('\n')
-            }
-        }
-        // 超长时保留最近的内容（而不是最早的内容）
-        val transcript = if (fullTranscript.length > 3000) fullTranscript.takeLast(3000) else fullTranscript
+        val transcript = buildTranscript(window)
         if (transcript.length < 20) return result.put("ok", false).put("reason", "too_short")
 
         val t0 = System.currentTimeMillis()
@@ -131,22 +133,22 @@ class MemoryConsolidator(private val ctx: Context) {
             val type = runCatching { MemoryType.valueOf(o.optString("type").uppercase()) }.getOrNull()
                 ?: MemoryType.EXPLICIT_MEMORY
             if (type !in ALLOWED_TYPES) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=type type=${o.optString("type")} content=${content.take(24)}")
+                Log.i(TAG, "MEM_FACT_REJECT reason=type type=${o.optString("type")} len=${content.length}")
                 rejected++
                 continue
             }
             if (content.length < 4) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=short content=${content.take(24)}")
+                Log.i(TAG, "MEM_FACT_REJECT reason=short len=${content.length}")
                 rejected++
                 continue
             }
             if (SENSITIVE.containsMatchIn(content)) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=sensitive content=${content.take(24)}")
+                Log.i(TAG, "MEM_FACT_REJECT reason=sensitive len=${content.length}")
                 rejected++
                 continue
             }
             if (MemoryRules.isTombstoned(content, tombstones)) {
-                Log.i(TAG, "MEM_FACT_REJECT reason=tombstone content=${content.take(24)}")
+                Log.i(TAG, "MEM_FACT_REJECT reason=tombstone len=${content.length}")
                 rejected++
                 continue
             }
@@ -163,7 +165,7 @@ class MemoryConsolidator(private val ctx: Context) {
                 kept++
                 saved.put(JSONObject().put("op", op).put("content", content).put("type", type.name))
             } else {
-                Log.i(TAG, "MEM_FACT_REJECT reason=save op=$op content=${content.take(24)}")
+                Log.i(TAG, "MEM_FACT_REJECT reason=save op=$op len=${content.length}")
                 rejected++
             }
         }
@@ -180,6 +182,33 @@ class MemoryConsolidator(private val ctx: Context) {
             .put("kept", kept).put("rejected", rejected).put("ms", ms).put("model", model())
             .put("saved", saved).put("pending_left", pendingUserMessages().size)
             .put("until_ts", consolidatedUntil())
+    }
+
+    /**
+     * P5.2 修复2：转录构建——全部用户消息保留（每条最多 160 字），超出字符预算时
+     * 从最早的朵朵回复开始丢弃；仍超预算时再收紧更早的用户消息长度。
+     */
+    private fun buildTranscript(window: List<com.deskpet.eyes.core.domain.Message>): String {
+        val budget = 3600
+        val users = window.filter { it.role == "user" }
+        val assistants = window.filter { it.role == "assistant" }
+        fun line(m: com.deskpet.eyes.core.domain.Message, cap: Int): String =
+            (if (m.role == "user") "用户：" else "朵朵：") + m.text.replace('\n', ' ').take(cap) + "\n"
+        var assistantBudget = (budget - users.sumOf { 8 + minOf(160, it.text.length) }).coerceAtLeast(0)
+        val keptAssistants = HashSet<com.deskpet.eyes.core.domain.Message>()
+        for (a in assistants.asReversed()) {
+            val cost = 8 + a.text.length
+            if (cost <= assistantBudget) {
+                keptAssistants.add(a)
+                assistantBudget -= cost
+            }
+        }
+        return buildString {
+            for (m in window) {
+                if (m.role == "user") append(line(m, 160))
+                else if (m in keptAssistants) append(line(m, 120))
+            }
+        }
     }
 
     private fun callModel(transcript: String): JSONObject? {
@@ -301,7 +330,7 @@ class MemoryConsolidator(private val ctx: Context) {
         private const val TAG = "DeskPetVoice"
         private const val DEFAULT_MODEL = "qwen-flash"
         private const val MIN_USER_MSGS = 4
-        private const val MAX_BATCH_USERS = 40
+        private const val MAX_BATCH_USERS = 12
         private const val MAX_FACTS = 8
         private val ALLOWED_TYPES = setOf(
             MemoryType.BASIC_INFO, MemoryType.PREFERENCE, MemoryType.RELATIONSHIP,

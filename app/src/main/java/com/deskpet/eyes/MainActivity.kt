@@ -109,7 +109,7 @@ class MainActivity : Activity() {
         EngineHolder.voice = session
 
         // P4.7/P4.8 人格成长 + 主动关怀（全部本地，低频，不轮询云端）
-        val pe = com.deskpet.eyes.core.persona.PersonaEngine(this)
+        val pe = com.deskpet.eyes.core.persona.PersonaEngine.get(this)
         persona = pe
         EngineHolder.persona = pe
         val pr = com.deskpet.eyes.core.proactive.ProactiveManager(this, eyeView.engine, pe)

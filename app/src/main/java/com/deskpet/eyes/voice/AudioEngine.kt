@@ -402,7 +402,8 @@ class AudioEngine(private val ctx: Context) {
                 val rawPeak = updateInputLevel(buf, n)
                 lastRawPeak = rawPeak
                 if (rawPeak > peakHold) peakHold = rawPeak
-                captureSamples += n
+                // P5.2 修复7：n 是字节数，16 位采样计数应为 n/2（此前削波率被低估一半）
+                captureSamples += n / 2L
 
                 // ---- 播放期间本地双讲（用户插话）检测：回声基线自适应 + 连续确认 + 冷却 ----
                 val playingNow = isPlaying && !outputMuted

@@ -29,25 +29,39 @@ OTHER = "artifacts/phase4_12/audio/asr/cmd_weather_now.wav"  # 异样本（另�
 UNKNOWN = "artifacts/phase4_12/audio/t0.wav"
 
 
+def _read_result(adb, serial):
+    """读结果文件：优先外部目录，不可写时用 run-as 读应用内部目录（debug 包）。"""
+    _, out, _ = run([adb, "-s", serial, "shell",
+                     f"cat /sdcard/Android/data/{PKG}/files/last_result.json 2>/dev/null"], timeout=30)
+    out = (out or "").strip()
+    if out.startswith("{"):
+        return out
+    _, out2, _ = run([adb, "-s", serial, "shell",
+                      f"run-as {PKG} cat files/last_result.json 2>/dev/null"], timeout=30)
+    return (out2 or "").strip()
+
+
 def debug_cmd(adb, serial, cmd, wait=8.0):
-    """发送 debug 广播并等待结果（优先读外部 last_result.json 文件通道，避开 logcat 抖动）。"""
-    run([adb, "-s", serial, "shell", "logcat", "-c"], timeout=30)
-    before_ms = int(time.time() * 1000)
+    """发送 debug 广播并等待结果。
+
+    只轮询结果文件（外部/内部双通道）：logcat -d 在 WSA 上单次可能耗时数秒，
+    放进轮询循环会吃光等待窗口；内容变化判定也不依赖设备时钟。
+    """
+    prev = _read_result(adb, serial)
     run([adb, "-s", serial, "shell",
          f"am broadcast -a com.deskpet.eyes.CMD -p {PKG} --es cmd '{cmd}'"], timeout=30)
-    remote_file = f"/sdcard/Android/data/{PKG}/files/last_result.json"
     deadline = time.time() + wait
     while time.time() < deadline:
-        _, out, _ = run([adb, "-s", serial, "shell", f"cat {remote_file} 2>/dev/null"], timeout=30)
-        out = (out or "").strip()
-        if out.startswith("{"):
+        out = _read_result(adb, serial)
+        if out.startswith("{") and out != prev:
             try:
                 wrap = json.loads(out)
-                if wrap.get("cmd") == cmd and wrap.get("ts", 0) >= before_ms - 5000:
-                    return json.loads(wrap["result"])
-            except (json.JSONDecodeError, KeyError):
+                if wrap.get("cmd") == cmd:
+                    res = wrap.get("result")
+                    return json.loads(res) if isinstance(res, str) else res
+            except (json.JSONDecodeError, TypeError):
                 pass
-        time.sleep(0.3)
+        time.sleep(0.25)
     return {"ok": False, "error": "timeout", "cmd": cmd}
 
 

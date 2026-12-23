@@ -51,18 +51,20 @@ class DebugReceiver : BroadcastReceiver() {
         } catch (_: Exception) {
         }
         Log.i(TAG, "DBG $result")
-        // 结果同时写入应用外部目录：自动化脚本用文件读取代替 logcat 解析，避免并发日志错行/超时
+        // 结果同时落盘：外部目录（默认）+ 内部目录（外部写入失败时自动化脚本用 run-as 读取）
+        val payload = org.json.JSONObject()
+            .put("cmd", cmd)
+            .put("ts", System.currentTimeMillis())
+            .put("result", result)
+            .toString()
+        try {
+            java.io.File(context.filesDir, "last_result.json").writeText(payload)
+        } catch (_: Exception) {
+        }
         try {
             val dir = context.getExternalFilesDir(null)
             if (dir != null) {
-                val f = java.io.File(dir, "last_result.json")
-                f.writeText(
-                    org.json.JSONObject()
-                        .put("cmd", cmd)
-                        .put("ts", System.currentTimeMillis())
-                        .put("result", result)
-                        .toString()
-                )
+                java.io.File(dir, "last_result.json").writeText(payload)
             }
         } catch (_: Exception) {
         }
@@ -83,6 +85,8 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "usage" -> com.deskpet.eyes.voice.ChatStore(context).usageSummaryJson()
 
             cmd == "db" -> """{"ok":true,"last":${ChatStore(context).lastSessionJson()}}"""
+
+            cmd == "db list" -> """{"ok":true,"sessions":${ChatStore(context).recentSessionsJson(5)}}"""
 
             // Phase 3 架构自检：迁移 / Repository / 墓碑 / 事件去重 / 同步契约
             cmd == "selftest" -> com.deskpet.eyes.core.CoreBootstrap.selfTest(context)
@@ -730,7 +734,7 @@ class DebugReceiver : BroadcastReceiver() {
     // ---------------- P4.7 ~ P4.10 调试入口 ----------------
 
     private fun personaResult(context: Context, cmd: String): String {
-        val pe = com.deskpet.eyes.core.persona.PersonaEngine(context)
+        val pe = com.deskpet.eyes.core.persona.PersonaEngine.get(context)
         return when {
             cmd == "persona reset" -> {
                 pe.reset()

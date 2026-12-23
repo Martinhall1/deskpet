@@ -695,7 +695,7 @@ class ProactiveManager(
                 val msg = o.optString("message")
                 if (trigger.isNotEmpty() && shouldTrigger(text, trigger)) {
                     out.add("系统提示：用户刚说到了「$trigger」。你之前答应过要在这种时候提醒他：$msg。请自然地提醒他。")
-                    Log.i(TAG, "PROACTIVE_CONDITION_HIT trigger=$trigger text=${text.take(20)}")
+                    Log.i(TAG, "PROACTIVE_CONDITION_HIT trigger=$trigger len=${text.length}")
                 } else {
                     remain.put(o)
                 }

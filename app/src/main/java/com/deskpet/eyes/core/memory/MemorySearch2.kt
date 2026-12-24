@@ -212,6 +212,13 @@ class MemorySearch2(private val ctx: Context) {
             "MEM2_SEARCH q_chars=${query.length} actives=${actives.size} vec=$vecHits hits=${result.size} " +
                 "retrieval=$retrieval ms=$ms",
         )
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "mem_search", ms = ms,
+                meta = org.json.JSONObject().put("retrieval", retrieval).put("hits", result.size).put("cloud", cloud),
+            )
+        } catch (_: Exception) {
+        }
         return Result(result, retrieval, ms, actives.size, vecHits, cloud, openMemories.size)
     }
 

@@ -297,7 +297,11 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
 
     fun baseUrl(): String = prefs.getString("local_base_url", "http://127.0.0.1:8080") ?: "http://127.0.0.1:8080"
 
-    fun enabled(): Boolean = prefs.getBoolean("local_enabled", true)
+    /**
+     * Phase 7.4：默认关闭本地 0.6B 重复候选推理（6.5 评测显示精确率/延迟/内存均无明确收益），
+     * 权威整理统一交云端 Flash；保留 JNI 能力，可用 `mem model on` 手动打开。
+     */
+    fun enabled(): Boolean = prefs.getBoolean("local_enabled", false)
 
     /** 模型文件独立存放目录（应用外部私有目录，覆盖安装不丢；不打包 APK）。 */
     fun modelDir(): String = try {
@@ -797,8 +801,16 @@ class MemoryInferenceRouter(private val ctx: Context) {
         }
     }
 
-    fun localEnabled(): Boolean = local.enabled()
-    fun setLocalEnabled(on: Boolean) = prefs.edit().putBoolean("local_enabled", on).apply()
+    fun localEnabled(): Boolean {
+        // 一次性迁移：旧安装未显式配置过时，默认关闭本地重复候选推理（2026-12 Phase 7.4）
+        if (!prefs.getBoolean("local_default_off_v1", false)) {
+            prefs.edit().putBoolean("local_enabled", false).putBoolean("local_default_off_v1", true).apply()
+        }
+        return local.enabled()
+    }
+    fun setLocalEnabled(on: Boolean) {
+        prefs.edit().putBoolean("local_enabled", on).putBoolean("local_default_off_v1", true).apply()
+    }
     fun setCloudEnabled(on: Boolean) = prefs.edit().putBoolean("cloud_enabled", on).apply()
     fun mode(): String = prefs.getString("mode", "auto") ?: "auto"
     fun setMode(m: String) = prefs.edit().putString("mode", m.trim().lowercase()).apply()
@@ -876,7 +888,7 @@ class MemoryInferenceRouter(private val ctx: Context) {
 
     fun stateJson(): JSONObject = stats.json()
         .put("mode", mode())
-        .put("local_enabled", local.enabled())
+        .put("local_enabled", localEnabled())
         .put("local_available", local.available())
         .put("local_backend", if (local.prefersJni()) "jni" else "http")
         .put("local_model_dir", local.modelDir())
@@ -931,9 +943,14 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
             upsertState(messageId, sessionId, turnId, owner, "SKIPPED", 0, 0, "already_saved", 0)
             return
         }
+        // Phase 7.4：默认不启用本地 0.6B 重复候选推理 → 直接标记等待云端整理，不加载模型、不计为降级
+        if (!router.localEnabled()) {
+            upsertState(messageId, sessionId, turnId, owner, "WAIT_CLOUD", 0, 0, "local_disabled", 0)
+            return
+        }
         ensureLocalServer()
-        if (!router.localEnabled() || !router.local.available()) {
-            // 本地模型不可用：交给后台云端整理（累计 4 条统一决策），不阻塞、不逐句调用云端
+        if (!router.local.available()) {
+            // 手动启用了本地模型但不可用：交给后台云端整理（累计 4 条统一决策），不阻塞、不逐句调用云端
             upsertState(messageId, sessionId, turnId, owner, "WAIT_CLOUD", 0, 0, "", 0)
             router.noteDowngrade()
             return

@@ -63,6 +63,11 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "update_memory" -> updateMemory(args)
                 "forget_memory", "memory.forget" -> forgetMemory(args)
                 "create_conditional_reminder" -> createConditionalReminder(args)
+                // Phase 7.8 自然语言管理
+                "manage_preferences" -> managePreferences(args)
+                "schedule_chat" -> scheduleChat(args)
+                "explain_reminder" -> explainReminder(args)
+                "get_pending_items" -> getPendingItems(args)
                 // P5.1 家庭留言
                 "leave_message" -> leaveMessage(args)
                 "reply_message" -> replyMessage(args)
@@ -468,6 +473,133 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
             else -> return error("missing_id_or_query")
         }
         return ok().put("forgotten", n).put("message", if (n > 0) "已遗忘 $n 条记忆" else "没有找到对应的记忆")
+    }
+
+    // ---------------- Phase 7.8 自然语言管理 ----------------
+
+    private fun managePreferences(a: JSONObject): JSONObject {
+        val prefs = com.deskpet.eyes.core.prefs.UserPreferences
+        val action = a.optString("action", "set").trim().lowercase().ifBlank { "set" }
+        val owner = try {
+            com.deskpet.eyes.core.household.MemoryScopeContext.owner.ifBlank {
+                currentSpeaker().id.takeIf { it != "unknown" } ?: ""
+            }
+        } catch (_: Exception) {
+            ""
+        }
+        if (action == "list") {
+            val r = prefs.list(appCtx, owner)
+            return r.put("speaker", owner.ifBlank { "unknown" })
+                .put("available_keys", JSONArray(prefs.KEYS.keys.toList()))
+        }
+        val key = a.optString("key", "address_name").trim().lowercase()
+        if (!prefs.KEYS.containsKey(key)) {
+            return error("unknown_key").put("message", "不支持的设置项：$key")
+        }
+        val scopeIn = a.optString("scope", "auto").trim().lowercase()
+        // 身份未知（尚未声纹确认）时，auto/personal 自动归为家庭共同设置，避免偏好丢失；可后续再分人
+        val (scope, scopeOwner) = prefs.resolveScope(key, scopeIn, owner)
+            ?: if (scopeIn == "household") prefs.SCOPE_HOUSEHOLD to ""
+            else prefs.SCOPE_HOUSEHOLD to ""
+        if (action == "get") {
+            val v = prefs.get(appCtx, key, scope, scopeOwner)
+            return JSONObject().put("ok", true).put("key", key).put("scope", scope)
+                .put("value", v?.optString("value") ?: JSONObject.NULL)
+        }
+        if (action == "reset") {
+            return prefs.reset(appCtx, key, scope, scopeOwner)
+        }
+        val value = a.optString("value").trim()
+        if (value.isEmpty()) return error("missing_value").put("message", "需要提供新的设置值")
+        val r = prefs.set(appCtx, key, value, scope, scopeOwner, by = owner.ifBlank { "unknown" })
+        if (!r.optBoolean("ok")) return r
+        // 立即生效/同步副作用
+        when (key) {
+            "volume" -> {
+                val v = r.optString("value").toFloatOrNull() ?: 1f
+                try {
+                    com.deskpet.eyes.EngineHolder.voice?.setOutputGainNow(v)
+                } catch (_: Exception) {
+                }
+                r.put("effect", "volume_applied=$v（家庭音量，立即生效于语音播报）")
+            }
+            "proactive_paused_until" -> {
+                r.put("effect", "已暂停主动打扰至 ${com.deskpet.eyes.core.assistant.TimeProvider.formatIso(r.optString("value").toLongOrNull() ?: 0L)}")
+            }
+            "address_name" -> {
+                try {
+                    memory.saveExplicit("用户希望被称呼为$value", "BASIC_INFO", shared = false, sourceRef = sourceRefProvider?.invoke() ?: "")
+                } catch (_: Exception) {
+                }
+                r.put("effect", "之后会称呼用户为「$value」")
+            }
+            "answer_length", "humor", "followup_freq" -> r.put("effect", "之后的回答风格会按此调整")
+        }
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event("pref_set", meta = JSONObject().put("key", key).put("scope", scope))
+        } catch (_: Exception) {
+        }
+        return r.put("ok", true)
+    }
+
+    private fun scheduleChat(a: JSONObject): JSONObject {
+        val min = a.optDouble("after_minutes", Double.NaN)
+        if (min.isNaN() || min < 1 || min > 24 * 60) {
+            return error("invalid_after_minutes").put("message", "需要 1~1440 分钟之后")
+        }
+        val pr = com.deskpet.eyes.EngineHolder.proactive
+            ?: return error("proactive_unavailable").put("message", "主动提醒暂不可用")
+        return pr.scheduleChat(min.toInt(), a.optString("message", ""))
+    }
+
+    private fun explainReminder(a: JSONObject): JSONObject {
+        val limit = a.optInt("limit", 3).coerceIn(1, 10)
+        val pr = com.deskpet.eyes.EngineHolder.proactive
+        val log = pr?.recentDecisionLog() ?: JSONArray()
+        val recent = JSONArray()
+        val start = (log.length() - limit).coerceAtLeast(0)
+        for (i in log.length() - 1 downTo start) {
+            log.optJSONObject(i)?.let { recent.put(it) }
+        }
+        return ok().put("recent_proactive", recent)
+            .put("paused_until", com.deskpet.eyes.core.prefs.UserPreferences.proactivePausedUntil(appCtx))
+            .put("proactive_state", pr?.let { JSONObject(it.stateJson()) } ?: JSONObject())
+            .put("note", "这是本地记录的真实决策来源；按这些信息诚实解释，不要编造")
+    }
+
+    private fun getPendingItems(a: JSONObject): JSONObject {
+        val limit = a.optInt("limit", 10).coerceIn(1, 30)
+        val tasksRes = try {
+            tasks.list(JSONObject().put("status", "active").put("limit", limit)).optJSONArray("tasks") ?: JSONArray()
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val goals = JSONArray()
+        try {
+            for (g in com.deskpet.eyes.core.agent.AgentStore(appCtx).activeGoals(limit)) goals.put(g.toJson())
+        } catch (_: Exception) {
+        }
+        val messages = try {
+            val spk = currentSpeaker()
+            if (spk == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) JSONArray()
+            else household.listMessages("all", "", limit, spk)
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val conditions = try {
+            JSONArray(com.deskpet.eyes.EngineHolder.proactive?.conditionsJson() ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val chats = try {
+            com.deskpet.eyes.EngineHolder.proactive?.scheduledChatsJson() ?: JSONArray()
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        return ok().put("tasks", tasksRes).put("goals", goals).put("messages", messages)
+            .put("conditions", conditions).put("scheduled_chats", chats)
+            .put("counts", JSONObject().put("tasks", tasksRes.length()).put("goals", goals.length())
+                .put("messages", messages.length()).put("conditions", conditions.length()).put("scheduled_chats", chats.length()))
     }
 
     private fun deviceList(): JSONObject {

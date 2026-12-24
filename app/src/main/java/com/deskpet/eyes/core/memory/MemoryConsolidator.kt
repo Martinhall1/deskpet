@@ -123,6 +123,10 @@ class MemoryConsolidator(private val ctx: Context) {
         val ms = System.currentTimeMillis() - t0
         if (parsed == null) {
             Log.i(TAG, "MEM_CONSOLIDATE_FAIL ms=$ms pending=${pending.size}")
+            try {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event("mem_fail", ms = ms, meta = org.json.JSONObject().put("where", "consolidate").put("reason", "model_failed"))
+            } catch (_: Exception) {
+            }
             return result.put("ok", false).put("reason", "model_failed").put("ms", ms).put("pending", pending.size)
         }
         // 统一决策 v2：decisions；兼容旧 facts 字段
@@ -345,6 +349,18 @@ class MemoryConsolidator(private val ctx: Context) {
             "MEM_CONSOLIDATE ok=true users=${batch.size} decisions=${decisionsArr.length()} kept=$kept rejected=$rejected " +
                 "events=$eventsSaved traits=$traitsSaved ms=$ms model=${model()} pending_left=${pendingUserMessages().size}",
         )
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "mem_consolidate", ms = ms,
+                meta = org.json.JSONObject().put("users", batch.size).put("decisions", decisionsArr.length())
+                    .put("kept", kept).put("rejected", rejected).put("events", eventsSaved),
+            )
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "model_call", ms = ms, source = com.deskpet.eyes.core.metrics.RuntimeStats.SRC_AUTO,
+                meta = org.json.JSONObject().put("kind", "memory_decide").put("task", "memory_decide").put("model", model()).put("ok", true),
+            )
+        } catch (_: Exception) {
+        }
         return result.put("ok", true).put("users", batch.size).put("decisions", decisionsArr.length())
             .put("kept", kept).put("rejected", rejected).put("events", eventsSaved)
             .put("traits", traitsSaved).put("ms", ms).put("model", model())

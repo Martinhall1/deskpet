@@ -475,6 +475,14 @@ class MemoryManager(private val ctx: Context) {
         )
         val r = saveFact(fact, sourceRef, allowRevive = true, shared = shared)
         val op = r.optString("op")
+        try {
+            if (op == "insert_failed" || op == "blocked_tombstone") {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event("mem_fail", meta = JSONObject().put("where", "save_explicit").put("op", op))
+            } else {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event("mem_write", meta = JSONObject().put("op", op).put("type", fact.type.name).put("shared", shared))
+            }
+        } catch (_: Exception) {
+        }
         val pendingNow = !shared && !com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown
         // Phase 6.5.3：未知身份自然介绍姓名 → 建立临时成员档案（后续有效声纹可完善/归属）
         if (pendingNow && fact.profileKey == "姓名" && !fact.profileValue.isNullOrBlank()) {
@@ -518,7 +526,20 @@ class MemoryManager(private val ctx: Context) {
         allowedMessageIds: Set<String>? = null,
         autoEvents: Boolean = true,
     ): JSONObject {
-        return MemoryDecisionWriter(appCtx).apply(decisions, defaultSourceRef, origin, defaultOwner, allowedMessageIds, autoEvents)
+        val res = MemoryDecisionWriter(appCtx).apply(decisions, defaultSourceRef, origin, defaultOwner, allowedMessageIds, autoEvents)
+        try {
+            val created = res.optInt("created") + res.optInt("updated")
+            val failed = res.optInt("failed")
+            val r = com.deskpet.eyes.core.metrics.RuntimeStats
+            if (created > 0) {
+                r.event("mem_write", meta = JSONObject().put("origin", origin).put("created", res.optInt("created")).put("updated", res.optInt("updated")))
+                if (res.optInt("updated") > 0) r.event("mem_correct", meta = JSONObject().put("origin", origin).put("updated", res.optInt("updated")))
+            }
+            if (res.optInt("deleted") > 0) r.event("mem_forget", meta = JSONObject().put("origin", origin).put("deleted", res.optInt("deleted")))
+            if (failed > 0) r.event("mem_fail", meta = JSONObject().put("origin", origin).put("failed", failed))
+        } catch (_: Exception) {
+        }
+        return res
     }
 
     internal fun decisionType(category: String, key: String, value: String): MemoryType = when (category) {
@@ -1138,6 +1159,10 @@ class MemoryManager(private val ctx: Context) {
             }
         }
         if (n > 0) Log.i(TAG, "MEMORY_FORGET qlen=${q.length} count=$n")
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event("mem_forget", meta = JSONObject().put("by", "query").put("count", n))
+        } catch (_: Exception) {
+        }
         return n
     }
 
@@ -1226,6 +1251,10 @@ class MemoryManager(private val ctx: Context) {
         if (m.status != MemoryStatus.ACTIVE) return 0
         if (!forgetCascade(m, "forget", "")) return 0
         Log.i(TAG, "MEMORY_FORGET_BY_ID id=$id")
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event("mem_forget", meta = JSONObject().put("by", "id").put("count", 1))
+        } catch (_: Exception) {
+        }
         return 1
     }
 

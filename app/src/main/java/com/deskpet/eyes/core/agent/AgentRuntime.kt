@@ -197,6 +197,12 @@ class AgentRuntime private constructor(private val ctx: Context) {
             lastSkippedReason = "model_fail"
             lastResult = JSONObject().put("ok", false).put("error", "model_fail")
             lastCheckMs = System.currentTimeMillis() - t0
+            try {
+                val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+                rs.event("agent_think", ms = lastCheckMs, source = rs.SRC_AUTO, meta = JSONObject().put("reason", reason).put("ok", false))
+                rs.event("error", source = rs.SRC_AUTO, meta = JSONObject().put("where", "agent_think"))
+            } catch (_: Exception) {
+            }
             maybeReflect(now)
             return
         }
@@ -205,6 +211,12 @@ class AgentRuntime private constructor(private val ctx: Context) {
             .put("reason", decision.optString("reason").take(80))
         lastSkippedReason = ""
         lastCheckMs = System.currentTimeMillis() - t0
+        try {
+            val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+            rs.event("agent_think", ms = lastCheckMs, source = rs.SRC_AUTO, meta = JSONObject().put("reason", reason).put("ok", true).put("action", decision.optString("action")))
+            rs.event("agent_action", source = rs.SRC_AUTO, meta = JSONObject().put("action", decision.optString("action")).put("ok", result.optBoolean("ok")).put("detail", result.optString("detail").take(40)))
+        } catch (_: Exception) {
+        }
         Log.i(
             TAG,
             "AGENT_TICK reason=$reason action=${decision.optString("action")} ok=${result.optBoolean("ok")} " +

@@ -151,9 +151,20 @@ class LlmGateway private constructor(private val ctx: Context) {
                 "LLM_OK task=$task model=$model tokens=$tin/$tout ms=$ms cost=$cost " +
                     "fallback=${idx > 0} out_chars=${text.length}",
             )
+            try {
+                val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+                rs.event("model_call", ms = ms, source = rs.SRC_AUTO, meta = JSONObject().put("kind", "text").put("task", task).put("model", model).put("tokens", total).put("ok", true))
+                rs.event("meta:cost", source = rs.SRC_AUTO, meta = JSONObject().put("cny", cost).put("model", model).put("task", task))
+            } catch (_: Exception) {
+            }
             return LlmResult(true, text, model, tin, tout, ms, fallback = idx > 0)
         }
         Log.w(TAG, "LLM_FAIL task=$task err=$lastError")
+        try {
+            val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+            rs.event("model_call", source = rs.SRC_AUTO, meta = JSONObject().put("kind", "text").put("task", task).put("ok", false).put("err", lastError.take(40)))
+        } catch (_: Exception) {
+        }
         return LlmResult(false, error = lastError.ifBlank { "unknown" })
     }
 

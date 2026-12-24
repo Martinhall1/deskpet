@@ -115,14 +115,21 @@ class ActionExecutor(private val ctx: Context, private val store: AgentStore) {
             } catch (_: Exception) {
             }
         }
-        if (action == "FOLLOW_UP") {
+        if (action == "FOLLOW_UP" || action == "SPEAK") {
             // 跟进的往往是某个目标：记一次检查，避免同一天反复追问
             val title = decision.optJSONObject("goal")?.optString("title", "") ?: ""
-            if (title.isNotBlank()) {
-                store.activeGoals(20).firstOrNull { it.title.contains(title.take(8)) }?.let { g ->
-                    store.updateGoal(g, progress = "已跟进：${text.take(40)}", addCheck = true,
-                        nextCheckAt = DevClock.now() + 20 * 3_600_000L)
-                }
+            val gid = decision.optJSONObject("goal")?.optString("id", "") ?: ""
+            val g = when {
+                title.isBlank() -> null
+                else -> store.activeGoals(20).firstOrNull { it.title.contains(title.take(8)) }
+            } ?: gid.takeIf { it.isNotBlank() }?.let { store.getGoal(it) }
+            if (g != null) {
+                store.updateGoal(
+                    g,
+                    progress = "已${if (action == "FOLLOW_UP") "跟进" else "主动建议"}：${text.take(40)}",
+                    addCheck = true,
+                    nextCheckAt = DevClock.now() + 20 * 3_600_000L,
+                )
             }
         }
         return JSONObject().put("ok", true).put("detail", "submitted")
@@ -139,6 +146,8 @@ class ActionExecutor(private val ctx: Context, private val store: AgentStore) {
         }
         if (!settings.proactiveEnabled || !settings.proactiveVoice) return false
         if (inQuietHours(settings.proactiveQuietStart, settings.proactiveQuietEnd)) return false
+        // Phase 7.8：用户说“今天别主动打扰我/半小时内别说话”期间不主动开口
+        if (com.deskpet.eyes.core.prefs.UserPreferences.isProactivePaused(appCtx, DevClock.now())) return false
         // 自主说话频次上限：每小时最多 2 次（用户明确委托的留言走投递队列，不受此限）
         val hourAgo = DevClock.now() - 3_600_000L
         val recent = store.recentActions(30).count {
@@ -181,9 +190,26 @@ class ActionExecutor(private val ctx: Context, private val store: AgentStore) {
             val r = InformationProvider(appCtx).search(q)
             val summary = r.optString("summary", r.optString("answer", "")).take(120)
             if (summary.isNotBlank()) store.putKv("next_topic", "查到 $q：$summary")
+            // Phase 7.6：查询结果写回关联计划进度并安排稍后复查（后续可据结果继续规划/主动建议）
+            val goalRef = decision.optJSONObject("goal")?.optString("id", "")?.ifBlank { null }
+                ?: decision.optString("goal_id", "").takeIf { it.isNotBlank() }
+            var goalUpdated = false
+            if (goalRef != null) {
+                val g = store.getGoal(goalRef)
+                    ?: store.activeGoals(20).firstOrNull { it.title.contains(goalRef.take(8)) }
+                if (g != null && summary.isNotBlank()) {
+                    store.updateGoal(
+                        g,
+                        progress = "查询「$q」：${summary.take(60)}",
+                        nextCheckAt = DevClock.now() + 15 * 60_000L,
+                        addCheck = true,
+                    )
+                    goalUpdated = true
+                }
+            }
             JSONObject().put("ok", r.optBoolean("ok", true))
                 .put("detail", "queried").put("summary_chars", summary.length)
-                .put("summary", summary.take(80))
+                .put("summary", summary.take(80)).put("goal_updated", goalUpdated)
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
         }
@@ -219,7 +245,23 @@ class ActionExecutor(private val ctx: Context, private val store: AgentStore) {
             nextCheckAt = DevClock.now() + nextMin * 60_000L,
             dedupeKey = "goal|" + title.take(30),
         ) ?: return JSONObject().put("ok", false).put("error", "duplicate_or_failed")
+        // Phase 7.6：新计划替代旧计划（用户改主意）时，按 goal.supersedes 自动中止旧计划，避免旧任务继续执行
+        val superseded = org.json.JSONArray()
+        val sup = g.optJSONArray("supersedes") ?: g.optJSONArray("cancel_ids")
+        if (sup != null) {
+            for (i in 0 until sup.length()) {
+                val ref = sup.optString(i).trim()
+                if (ref.isBlank() || ref == goal.id) continue
+                val old = store.getGoal(ref)
+                    ?: store.activeGoals(30).firstOrNull { it.id == ref || it.title.contains(ref.take(8)) }
+                if (old != null && old.id != goal.id && old.status == GoalStatus.ACTIVE) {
+                    store.finishGoal(old.id, GoalStatus.CANCELLED, "被新计划替代：${title.take(30)}")
+                    superseded.put(old.id)
+                }
+            }
+        }
         return JSONObject().put("ok", true).put("detail", "goal_created").put("goal_id", goal.id)
+            .put("superseded", superseded)
     }
 
     private fun updateGoal(decision: JSONObject): JSONObject {

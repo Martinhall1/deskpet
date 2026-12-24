@@ -105,23 +105,23 @@ object ToolRegistry {
         .put(
             fn(
                 "update_task",
-                "修改已有任务的时间、标题、内容或重复规则。",
+                "修改已有任务的时间、标题、内容或重复规则。用户接着说“改成八点/再晚十分钟/提前半小时”等对同一任务的连续修改时，用 task_id='latest' 或刚才的 task_id，不要新建任务；只改时间的顺延/提前用 shift_minutes。",
                 JSONObject()
-                    .put("task_id", p("string", "任务 ID，可先 list_tasks"))
+                    .put("task_id", p("string", "任务 ID；可先 list_tasks；连续修改刚创建/刚改的任务可传 latest"))
                     .put("title", p("string", "新标题"))
                     .put("content", p("string", "新内容"))
                     .put("trigger_time", p("string", "新触发时间"))
                     .put("in_minutes", p("number", "多少分钟后"))
+                    .put("shift_minutes", p("integer", "在原触发时间上顺延(正)或提前(负)的分钟数，如再晚十分钟=10"))
                     .put("repeat_rule", p("string", "新的重复规则")),
-                listOf("task_id"),
             )
         )
         .put(
             fn(
                 "cancel_task",
-                "取消指定任务；取消全部必须 task_id='all' 且 confirm=true，并先征得用户明确确认。",
+                "取消指定任务；用户说“算了/不用了/取消了”指刚创建或刚修改的任务时可传 task_id='latest'；取消全部必须 task_id='all' 且 confirm=true，并先征得用户明确确认。",
                 JSONObject()
-                    .put("task_id", p("string", "任务 ID 或 all"))
+                    .put("task_id", p("string", "任务 ID、latest 或 all"))
                     .put("confirm", p("boolean", "批量取消已确认")),
             )
         )
@@ -179,6 +179,42 @@ object ToolRegistry {
                 JSONObject()
                     .put("id", p("string", "记忆 ID"))
                     .put("query", p("string", "要遗忘的内容关键词")),
+            )
+        )
+        // ---- Phase 7.8 自然语言管理 ----
+        .put(
+            fn(
+                "manage_preferences",
+                "管理用户偏好设置（区分个人与家庭）。用户说“以后回答短一点/详细点/少开玩笑/别老追问/以后叫我安德/声音小一点/今天别主动打扰我/还是恢复原来吧”时使用。key：address_name(称呼) / answer_length(short|normal|long) / humor(low|normal|high) / followup_freq(low|normal|high) / volume(0.3~1.5 家庭音量) / proactive_paused_until(免打扰截止时间，value 可传 today 或 ISO 时间)。action：set/get/list/reset(撤销上一次设置)。scope：auto(默认按 key 自动归属)/personal/household。",
+                JSONObject()
+                    .put("action", enum("string", listOf("set", "get", "list", "reset"), "默认 set"))
+                    .put("key", enum("string", listOf("address_name", "answer_length", "humor", "followup_freq", "volume", "proactive_paused_until"), "偏好项"))
+                    .put("value", p("string", "新值；reset 时不需要"))
+                    .put("scope", enum("string", listOf("auto", "personal", "household"), "作用域，默认 auto")),
+            )
+        )
+        .put(
+            fn(
+                "schedule_chat",
+                "预约稍后主动来找用户聊天（用户说“半小时之后再和我聊/待会再来找我”）。",
+                JSONObject()
+                    .put("after_minutes", p("number", "多少分钟后，如 30"))
+                    .put("message", p("string", "可选：到时要主动说的话")),
+                listOf("after_minutes"),
+            )
+        )
+        .put(
+            fn(
+                "explain_reminder",
+                "解释刚才为什么提醒/主动说话（用户问“你刚才为什么提醒我/刚才怎么突然说话”）。返回最近几次主动提醒的级别、来源类型、原因与短文本。",
+                JSONObject().put("limit", p("integer", "返回最近几条，默认 3")),
+            )
+        )
+        .put(
+            fn(
+                "get_pending_items",
+                "汇总当前还没完成的事项：未到期的闹钟/提醒任务、待转达的家庭留言、进行中的自主计划、预约聊天、条件提醒。用户问“你今天还有什么事情没完成/还有什么安排”时使用。",
+                JSONObject().put("limit", p("integer", "每类数量上限，默认 10")),
             )
         )
         .put(

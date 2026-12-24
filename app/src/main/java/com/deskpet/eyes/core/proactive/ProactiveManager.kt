@@ -67,7 +67,17 @@ class ProactiveManager(
             val voice = EngineHolder.voice
             persona.tick(engine, voice == null || !voice.isActive)
             // 每 5 分钟评估一次是否需要主动交流（本地计算，无云端轮询）
-            if (tickCount % 10 == 0) evaluateAsync("timer")
+            if (tickCount % 10 == 0) {
+                evaluateAsync("timer")
+                // Phase 7.0：每 5 分钟记录一次资源快照（PSS/可用内存）
+                try {
+                    com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                        "meta:resource", source = com.deskpet.eyes.core.metrics.RuntimeStats.SRC_AUTO,
+                        meta = com.deskpet.eyes.core.metrics.RuntimeStats.sampleResource(),
+                    )
+                } catch (_: Exception) {
+                }
+            }
             main.postDelayed(this, 30_000L)
         }
     }
@@ -124,6 +134,10 @@ class ProactiveManager(
         val hour = nowCal.get(Calendar.HOUR_OF_DAY)
         val scoreDebug = JSONArray()
         if (!settings.proactiveEnabled) return result("silent", "disabled", null, scoreDebug)
+        // Phase 7.8：用户明确说“今天别主动打扰我/先别说话”期间保持安静
+        if (com.deskpet.eyes.core.prefs.UserPreferences.isProactivePaused(appCtx, now)) {
+            return result("silent", "user_paused", null, scoreDebug)
+        }
 
         val quiet = inQuietHours(nowCal, settings.proactiveQuietStart, settings.proactiveQuietEnd)
         val sinceVoiceMin = (now - prefs.getLong("last_voice_at", 0L)) / 60_000L
@@ -154,6 +168,24 @@ class ProactiveManager(
                     importance = 0.9f, relevance = 0.95f, novelty = 0.9f,
                 )
             )
+        }
+
+        // 1.5) Phase 7.8：用户预约的聊天（“半小时之后再和我聊”）——用户发起，不占 C 类额度
+        try {
+            val chats = JSONArray(prefs.getString("scheduled_chats", "[]"))
+            for (i in 0 until chats.length()) {
+                val c = chats.optJSONObject(i) ?: continue
+                val at = c.optLong("at", 0L)
+                if (at <= 0L || at > now) continue
+                val text = c.optString("text").ifBlank { "到时间啦，我来陪你聊会儿天" }
+                candidates.add(
+                    Candidate(
+                        id = "chat:$at", kind = "USER_SCHEDULED_CHAT", text = text.take(80),
+                        importance = 0.9f, relevance = 0.95f, novelty = 0.9f,
+                    )
+                )
+            }
+        } catch (_: Exception) {
         }
 
         // 2) 临近的本地提醒
@@ -317,7 +349,7 @@ class ProactiveManager(
 
     /** A/B 类：用户明确要求的任务、用户发起的后台任务结果（不计入自主关怀额度）。 */
     private fun isUserInitiated(kind: String): Boolean =
-        kind == "ASYNC_RESULT" || kind == "TASK_DUE"
+        kind == "ASYNC_RESULT" || kind == "TASK_DUE" || kind == "USER_SCHEDULED_CHAT"
 
     private fun apply(decision: JSONObject) {
         if (!running) return
@@ -326,6 +358,29 @@ class ProactiveManager(
         val kind = cand.optString("kind")
         val text = cand.optString("text")
         val id = cand.optString("id")
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "proactive_decision", source = com.deskpet.eyes.core.metrics.RuntimeStats.SRC_AUTO,
+                meta = JSONObject().put("level", level).put("kind", kind).put("score", decision.optDouble("score", 0.0)),
+            )
+        } catch (_: Exception) {
+        }
+        // Phase 7.8：记录最近一次主动提醒的来源/原因，供「你刚才为什么提醒我」解释（只存内部标识与短文本）；
+        // 只记录真正表达（口头或表情）的决策，silent 不写入，避免解释时只看到「保持安静」
+        if (level == "silent") return
+        try {
+            val logArr = JSONArray(prefs.getString("decision_log", "[]"))
+            logArr.put(
+                JSONObject().put("at", System.currentTimeMillis()).put("level", level).put("kind", kind)
+                    .put("reason", decision.optString("reason")).put("score", decision.optDouble("score", 0.0))
+                    .put("text", text.take(60)),
+            )
+            val keep = JSONArray()
+            val start = (logArr.length() - 10).coerceAtLeast(0)
+            for (i in start until logArr.length()) keep.put(logArr.get(i))
+            prefs.edit().putString("decision_log", keep.toString()).apply()
+        } catch (_: Exception) {
+        }
         if (level == "silent") {
             Log.i(TAG, "PROACTIVE_SILENT kind=$kind score=${decision.optDouble("score")}")
             return
@@ -382,6 +437,14 @@ class ProactiveManager(
             markSeen(id)
             // 异步查询结果已口头送达：从待投递队列移除，避免下次再播
             if (kind == "ASYNC_RESULT") AsyncTaskCenter.markDelivered(id.removePrefix("async:"))
+            // 预约聊天已说出口：移除，避免重复
+            if (kind == "USER_SCHEDULED_CHAT") {
+                try {
+                    val at = id.removePrefix("chat:").toLongOrNull() ?: 0L
+                    removeScheduledChat(at)
+                } catch (_: Exception) {
+                }
+            }
             // 智能体准备的话题已说出口：清掉，避免重复
             if (kind == "AGENT_TOPIC") {
                 try {
@@ -393,6 +456,13 @@ class ProactiveManager(
                 TAG,
                 "PROACTIVE_VOICE kind=$kind class=${if (cType) "C" else "A/B"} score=${decision.optDouble("score")} text=${speakText.take(40)}",
             )
+            try {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                    "proactive_voice", source = com.deskpet.eyes.core.metrics.RuntimeStats.SRC_AUTO,
+                    meta = JSONObject().put("kind", kind).put("class", if (cType) "C" else "A/B"),
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -416,6 +486,10 @@ class ProactiveManager(
             out.add(kind)
             val trimmed = out.takeLast(14)
             prefs.edit().putString("outcomes", JSONArray(trimmed).toString()).apply()
+            try {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event("proactive_feedback_$kind", source = com.deskpet.eyes.core.metrics.RuntimeStats.SRC_AUTO)
+            } catch (_: Exception) {
+            }
         } catch (_: Exception) {
         }
     }
@@ -453,11 +527,21 @@ class ProactiveManager(
     /** 主动播报；返回 false 表示本机 TTS 不可用（调用方退化为表情互动）。需在主线程调用。 */
     fun speak(text: String, recordAsAssistant: Boolean): Boolean {
         if (text.isBlank()) return false
+        // Phase 7.2：多音源互斥——语音会话进行中/闹钟响铃时不允许 TTS 同时播报
+        if (EngineHolder.voice?.isActive == true || EngineHolder.alarm?.hasActive() == true) {
+            Log.i(TAG, "PROACTIVE_SPEAK_SKIP busy")
+            return false
+        }
         ensureTts()
         val t = tts ?: return false
         val utteranceId = "proactive-${System.currentTimeMillis()}"
         val ok = try {
-            t.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            // Phase 7.8：家庭音量偏好（0.3~1.5）作用于 TTS 播报（KEY_PARAM_VOLUME 0..1）
+            val vol = com.deskpet.eyes.core.prefs.UserPreferences.volume(appCtx).coerceIn(0.3f, 1f)
+            val params = android.os.Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol)
+            }
+            t.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         } catch (_: Exception) {
             TextToSpeech.ERROR
         }
@@ -840,12 +924,60 @@ class ProactiveManager(
 
     // ---------------- 工具/调试 ----------------
 
+    /** Phase 7.8：预约一次主动聊天（“半小时之后再和我聊”）。用户发起，不占 C 类额度。 */
+    fun scheduleChat(afterMinutes: Int, text: String): JSONObject {
+        val min = afterMinutes.coerceIn(1, 24 * 60)
+        val at = System.currentTimeMillis() + min * 60_000L
+        val body = text.trim().take(120).ifBlank { "到时间啦，我来陪你聊会儿天" }
+        return try {
+            val arr = JSONArray(prefs.getString("scheduled_chats", "[]"))
+            arr.put(JSONObject().put("at", at).put("text", body))
+            val trimmed = JSONArray()
+            val start = (arr.length() - 8).coerceAtLeast(0)
+            for (i in start until arr.length()) trimmed.put(arr.get(i))
+            prefs.edit().putString("scheduled_chats", trimmed.toString()).apply()
+            Log.i(TAG, "PROACTIVE_CHAT_SCHEDULED min=$min")
+            JSONObject().put("ok", true).put("at", at).put("after_minutes", min).put("text", body)
+                .put("message", "已预约 ${min} 分钟后再聊")
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", "storage_failed")
+        }
+    }
+
+    private fun removeScheduledChat(at: Long) {
+        try {
+            val arr = JSONArray(prefs.getString("scheduled_chats", "[]"))
+            val out = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optLong("at", 0L) != at) out.put(o)
+            }
+            prefs.edit().putString("scheduled_chats", out.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun scheduledChatsJson(): JSONArray = try {
+        JSONArray(prefs.getString("scheduled_chats", "[]"))
+    } catch (_: Exception) {
+        JSONArray()
+    }
+
+    /** Phase 7.8：“你刚才为什么提醒我”——返回最近 10 次主动决策记录（时间/级别/类型/分数/短文本）。 */
+    fun recentDecisionLog(): JSONArray = try {
+        JSONArray(prefs.getString("decision_log", "[]"))
+    } catch (_: Exception) {
+        JSONArray()
+    }
+
     fun stateJson(): String {
         val now = System.currentTimeMillis()
         val settings = VoiceStore(appCtx).load()
         return JSONObject()
             .put("running", running)
             .put("enabled", settings.proactiveEnabled)
+            .put("user_paused_until", com.deskpet.eyes.core.prefs.UserPreferences.proactivePausedUntil(appCtx))
+            .put("scheduled_chats", scheduledChatsJson())
             .put("voice_allowed", settings.proactiveVoice)
             .put("expression_allowed", settings.proactiveExpression)
             .put("quiet", "${settings.proactiveQuietStart}-${settings.proactiveQuietEnd}")

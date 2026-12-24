@@ -152,6 +152,44 @@ class PersonaEngine private constructor(private val ctx: Context) {
         Log.i(TAG, "PERSONA_ENABLED $on")
     }
 
+    // ---------------- Phase 7.7 分成员交流习惯（长度/幽默/追问） ----------------
+
+    private fun styleMap(): JSONObject = try {
+        JSONObject(prefs.getString("style_by_speaker", "{}") ?: "{}")
+    } catch (_: Exception) {
+        JSONObject()
+    }
+
+    /** 当前说话人自己的交流风格 [长度偏好(-1..1), 幽默(0..1), 追问(0..1)]；未学习过返回 null。 */
+    private fun currentSpeakerStyle(): Triple<Float, Float, Float>? {
+        val key = speakerKey()
+        if (key.isBlank()) return null
+        val o = styleMap().optJSONObject(key) ?: return null
+        return Triple(
+            o.optDouble("length_pref", 0.0).toFloat().coerceIn(-1f, 1f),
+            o.optDouble("humor", 0.4).toFloat().coerceIn(0f, 1f),
+            o.optDouble("follow_up", 0.35).toFloat().coerceIn(0f, 1f),
+        )
+    }
+
+    private fun updateSpeakerStyle(dLength: Float = 0f, dHumor: Float = 0f, dFollow: Float = 0f) {
+        val key = speakerKey()
+        if (key.isBlank()) return
+        try {
+            val map = styleMap()
+            val o = map.optJSONObject(key) ?: JSONObject()
+                .put("length_pref", state.lengthPref.toDouble())
+                .put("humor", state.humor.toDouble())
+                .put("follow_up", state.followUp.toDouble())
+            o.put("length_pref", (o.optDouble("length_pref", state.lengthPref.toDouble()) + dLength).toFloat().coerceIn(-1f, 1f).toDouble())
+            o.put("humor", (o.optDouble("humor", state.humor.toDouble()) + dHumor).toFloat().coerceIn(0f, 1f).toDouble())
+            o.put("follow_up", (o.optDouble("follow_up", state.followUp.toDouble()) + dFollow).toFloat().coerceIn(0f, 1f).toDouble())
+            map.put(key, o)
+            prefs.edit().putString("style_by_speaker", map.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
     // ---------------- 情绪衰减 ----------------
 
     /** 指数衰减到基线：v = base + (v - base) * 0.5^(elapsed/halfLife)。 */
@@ -236,6 +274,8 @@ class PersonaEngine private constructor(private val ctx: Context) {
                 state.lengthPref = (state.lengthPref - 0.08f).coerceIn(-1f, 1f)
                 state.followUp = bump(state.followUp, -0.05f)
                 state.arousal = bump(state.arousal, 0.04f)
+                // Phase 7.7：打断反馈只作用于当前这位家人的风格，避免把 A 的习惯强加给 B
+                updateSpeakerStyle(dLength = -0.08f, dFollow = -0.05f)
             }
             PersonaEvent.TOOL_FAIL -> state.pleasure = bump(state.pleasure, -0.03f)
             PersonaEvent.PROACTIVE_ACCEPTED -> {
@@ -298,16 +338,20 @@ class PersonaEngine private constructor(private val ctx: Context) {
         if (Regex("(别啰嗦|说重点|太长了|简短点|别废话)").containsMatchIn(t)) {
             state.lengthPref = (state.lengthPref - 0.12f).coerceIn(-1f, 1f)
             state.followUp = (state.followUp - 0.05f).coerceIn(0f, 1f)
+            updateSpeakerStyle(dLength = -0.12f, dFollow = -0.05f)
         }
         if (Regex("(多说点|详细说|展开说|讲详细)").containsMatchIn(t)) {
             state.lengthPref = (state.lengthPref + 0.10f).coerceIn(-1f, 1f)
+            updateSpeakerStyle(dLength = 0.10f)
         }
         if (Regex("(别问了|不用问|别老问)").containsMatchIn(t)) {
             state.followUp = (state.followUp - 0.12f).coerceIn(0f, 1f)
+            updateSpeakerStyle(dFollow = -0.12f)
         }
         if (Regex("哈哈|嘿嘿|笑死|真逗|有意思").containsMatchIn(t)) {
             state.humor = (state.humor + 0.04f).coerceIn(0f, 1f)
             state.pleasure = (state.pleasure + 0.03f).coerceIn(0f, 1f)
+            updateSpeakerStyle(dHumor = 0.03f)
         }
     }
 
@@ -357,8 +401,14 @@ class PersonaEngine private constructor(private val ctx: Context) {
 
     // ---------------- 提示词后缀 ----------------
 
-    /** 称呼：优先用户画像里的「称呼」，其次「姓名」。 */
+    /** 称呼：优先「用户明确设置的称呼」，其次用户画像里的「称呼」，再次「姓名」。 */
     fun petName(): String {
+        try {
+            // Phase 7.8：自然语言「以后叫我安德」的个人称呼优先
+            val pref = com.deskpet.eyes.core.prefs.UserPreferences.addressName(appCtx)
+            if (pref.isNotBlank()) return pref
+        } catch (_: Exception) {
+        }
         return try {
             val all = SqliteRepositories.get(appCtx).profiles.all()
             all.firstOrNull { it.key == "称呼" }?.value?.takeIf { it.isNotBlank() }
@@ -384,18 +434,23 @@ class PersonaEngine private constructor(private val ctx: Context) {
             if (s.care > 0.65f) append("，很关心用户")
             append("。")
         }
+        // Phase 7.7：优先使用当前说话人自己的风格偏好（分成员适应），否则用全局状态
+        val sp = currentSpeakerStyle()
+        val effLen = sp?.first ?: s.lengthPref
+        val effHumor = sp?.second ?: s.humor
+        val effFollow = sp?.third ?: s.followUp
         val style = buildString {
             if (name.isNotEmpty()) append("称呼用户为「$name」。")
             when {
-                s.lengthPref < -0.25f -> append("回答尽量一句话，别啰嗦。")
-                s.lengthPref > 0.3f -> append("可以稍微多说两句。")
+                effLen < -0.25f -> append("回答尽量一句话，别啰嗦。")
+                effLen > 0.3f -> append("可以稍微多说两句。")
                 else -> append("回答保持简短口语。")
             }
             when {
-                s.humor > 0.65f -> append("可以适当开个玩笑。")
-                s.humor < 0.2f -> append("这次别开玩笑。")
+                effHumor > 0.65f -> append("可以适当开个玩笑。")
+                effHumor < 0.2f -> append("这次别开玩笑。")
             }
-            if (s.followUp < 0.2f) append("少反问少追问。") else if (s.followUp > 0.6f) append("可以自然地关心一句。")
+            if (effFollow < 0.2f) append("少反问少追问。") else if (effFollow > 0.6f) append("可以自然地关心一句。")
             if (familiarityForCurrent() > 0.6f) append("你们已经很熟了，说话可以更随意亲近。")
         }
         // P5.6 长期性格偏好（来自模型对真实反馈的理解，缓慢成长，分成员）
@@ -404,7 +459,13 @@ class PersonaEngine private constructor(private val ctx: Context) {
         } catch (_: Exception) {
             ""
         }
-        return "\n\n【当前人格状态】\n$mood$style\n（这些只影响语气和长度，不改变你的身份和规则）$growth"
+        // Phase 7.8：用户用自然语言明确设置过的个人交流偏好（称呼/长短/幽默/追问）
+        val userPrefs = try {
+            com.deskpet.eyes.core.prefs.UserPreferences.promptSuffix(appCtx, speakerKey())
+        } catch (_: Exception) {
+            ""
+        }
+        return "\n\n【当前人格状态】\n$mood$style$userPrefs\n（这些只影响语气和长度，不改变你的身份和规则）$growth"
     }
 
     @Synchronized

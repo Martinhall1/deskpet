@@ -199,7 +199,11 @@ class LocalTaskManager(private val ctx: Context) {
     }
 
     fun update(args: JSONObject): JSONObject {
-        val taskId = args.optString("task_id").trim()
+        var taskId = args.optString("task_id").trim()
+        // Phase 7.5：连续修改（改成八点/再晚十分钟）没带 id 时，默认指向最近创建/修改的进行中任务
+        if (taskId.isEmpty() || taskId.equals("latest", true) || taskId == "刚才那个" || taskId == "上一个") {
+            taskId = latestOpenTaskId()
+        }
         if (taskId.isEmpty()) return error("missing_task_id", "需要 task_id，可先调用 list_tasks 查询")
         val existing = findTask(taskId) ?: return error("task_not_found", "找不到任务：$taskId")
         if (existing.status != "open") return error("task_not_open", "任务已结束或已取消")
@@ -211,6 +215,11 @@ class LocalTaskManager(private val ctx: Context) {
         val hasNewTime = args.has("trigger_time") || args.has("in_minutes") || args.has("in_seconds")
         if (hasNewTime) {
             triggerAt = resolveTrigger(args, now) ?: return error("invalid_time", "无法识别新的触发时间")
+        }
+        // Phase 7.5：「再晚十分钟 / 提前一点」= 在原触发时间上顺延/提前 N 分钟（可叠加在 trigger_time 之后）
+        val shiftMin = args.optInt("shift_minutes", 0)
+        if (shiftMin != 0) {
+            triggerAt += shiftMin.coerceIn(-7 * 24 * 60, 7 * 24 * 60) * 60_000L
         }
         if (repeat.isNotEmpty() && triggerAt <= now) {
             triggerAt = nextOccurrence(triggerAt, repeat, now) ?: triggerAt
@@ -326,17 +335,19 @@ class LocalTaskManager(private val ctx: Context) {
             return JSONObject().put("ok", true).put("cancelled", n).put("message", "已取消 $n 个任务")
         }
         if (taskId.isEmpty()) return error("missing_task_id", "需要 task_id；取消全部请用 task_id=all 且 confirm=true")
-        val existing = findTask(taskId) ?: return error("task_not_found", "找不到任务：$taskId")
-        cancelPendingReminders(taskId)
+        val resolvedId = if (taskId.equals("latest", true) || taskId == "刚才那个" || taskId == "上一个") latestOpenTaskId() else taskId
+        if (resolvedId.isEmpty()) return error("task_not_found", "没有可取消的任务")
+        val existing = findTask(resolvedId) ?: return error("task_not_found", "找不到任务：$taskId")
+        cancelPendingReminders(resolvedId)
         try {
             db().update("tasks", ContentValues().apply {
                 put("status", "cancelled"); put("updated_at", now)
-            }, "id=?", arrayOf(taskId))
+            }, "id=?", arrayOf(resolvedId))
         } catch (_: Exception) {
             return error("storage_failed", "取消任务失败")
         }
-        Log.i(TAG, "TASK_CANCELLED id=$taskId title=${existing.title}")
-        return JSONObject().put("ok", true).put("cancelled", 1).put("task_id", taskId)
+        Log.i(TAG, "TASK_CANCELLED id=$resolvedId title=${existing.title}")
+        return JSONObject().put("ok", true).put("cancelled", 1).put("task_id", resolvedId)
             .put("title", existing.title).put("message", "已取消：${existing.title}")
     }
 
@@ -596,6 +607,16 @@ class LocalTaskManager(private val ctx: Context) {
         val status: String, val dueAt: Long?, val repeatRule: String, val triggerId: String, val triggerAt: Long,
         val version: Int,
     )
+
+    /** Phase 7.5：最近创建/修改的进行中任务（连续修改/取消 "刚才那个" 时使用）。 */
+    fun latestOpenTaskId(): String = try {
+        db().rawQuery(
+            "SELECT id FROM tasks WHERE status='open' AND deleted_at IS NULL ORDER BY updated_at DESC, created_at DESC LIMIT 1",
+            null,
+        ).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
+    } catch (_: Exception) {
+        ""
+    }
 
     private fun findTask(taskId: String): FullTask? = try {
         db().rawQuery(

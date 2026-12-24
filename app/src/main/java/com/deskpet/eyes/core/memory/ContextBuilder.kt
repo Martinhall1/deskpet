@@ -19,7 +19,12 @@ class ContextBuilder(ctx: Context) {
     private val appCtx = ctx.applicationContext
     private val repos = SqliteRepositories.get(appCtx)
 
-    fun buildForSession(conversationId: String, currentSessionId: Long, budgetChars: Int = 1800): String {
+    fun buildForSession(
+        conversationId: String,
+        currentSessionId: Long,
+        budgetChars: Int = 1800,
+        queryOverride: String = "",
+    ): String {
         // P5.2 修复4a：禁止记忆模式下不注入任何画像/记忆/历史，也不触发记忆检索
         if (!MemoryManager(appCtx).isMemoryAllowed()) {
             Log.i(TAG, "CTX_BUILD skipped reason=memory_disabled conv=$conversationId")
@@ -98,13 +103,29 @@ class ContextBuilder(ctx: Context) {
             sb.append('\n')
         }
 
+        // Phase 7.4：长期偏好常驻（数量少、与日常聊天高度相关），让朵朵不必等用户问“你还记得吗”
+        // 就能在普通对话中自然运用（如旅行建议时用到“喜欢自然景观/不喜欢寒冷/高铁不超五小时”）。
+        val prefMems = try {
+            repos.memories.listActive(limit = 300).filter {
+                it.type == com.deskpet.eyes.core.domain.MemoryType.PREFERENCE &&
+                    (it.expiresAt == null || it.expiresAt > nowMs)
+            }.sortedByDescending { it.importance }.take(10)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (prefMems.isNotEmpty()) {
+            sb.append("用户的长期偏好（曾经明确说过的喜好与习惯；聊天里相关时主动自然用上，不要生硬列举）：\n")
+            for (m in prefMems) sb.append("- ").append(m.content.take(70)).append('\n')
+        }
+
         // P5.7 正式接入 MemorySearch2 混合检索（关键词+本地向量+时间+人物+重要度，纯本地）；
         // 旧关键词算法保留为回退。日常上下文不增加任何串行云端请求。
         val recent = recentHistoryScoped(conversationId, currentSessionId, 12)
             .filter { it.first == "user" && !isDebugText(it.second) }
         val picked = LinkedHashMap<String, Memory>()
         try {
-            val query = recent.takeLast(2).joinToString(" ") { it.second }.trim().take(120)
+            // Phase 7.4：优先用「当前这句话」做检索（会话内实时刷新），否则用最近跨会话发言
+            val query = (queryOverride.ifBlank { recent.takeLast(2).joinToString(" ") { it.second } }).trim().take(120)
             if (query.isNotEmpty()) {
                 for (hit in com.deskpet.eyes.core.memory.MemorySearch2(appCtx)
                     .search(query, limit = 8, allowCloudRerank = false).hits) {
@@ -123,11 +144,15 @@ class ContextBuilder(ctx: Context) {
         if (picked.size < 4) {
             for (m in repos.memories.listActive(limit = 5)) picked.putIfAbsent(m.id, m)
         }
+        val prefIds = prefMems.map { it.id }.toSet()
         val mems = picked.values
-            .filter { m -> coreMems.none { it.id == m.id } && (m.expiresAt == null || m.expiresAt > nowMs) }
+            .filter { m ->
+                coreMems.none { it.id == m.id } && m.id !in prefIds &&
+                    (m.expiresAt == null || m.expiresAt > nowMs)
+            }
             .sortedByDescending { it.importance }.take(8)
         if (mems.isNotEmpty()) {
-            sb.append("长期记忆（用户曾明确告诉过你的事实）：\n")
+            sb.append("长期记忆（用户曾明确告诉过你的事实；与当前话题相关时主动运用，不要生硬复述）：\n")
             for (m in mems) sb.append("- ").append(m.content.take(80)).append('\n')
             repos.memories.touchUsed(mems.map { it.id })
         }

@@ -1,0 +1,238 @@
+{
+ "at": 1798122769,
+ "passed": 20,
+ "total": 20,
+ "results": [
+  {
+   "case": "7.10",
+   "name": "采集默认开启且本地持久化",
+   "ok": true,
+   "detail": {
+    "sessions": 9,
+    "root": "/storage/emulated/0/Android/data/com.deskpet.eyes/files/captures"
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "升级后既有采集数据保留",
+   "ok": true,
+   "detail": {
+    "sessions": 9,
+    "turns": 5,
+    "snapshots": 16
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "存储策略默认30天/20GB",
+   "ok": true,
+   "detail": {
+    "ret": 30,
+    "max_gb": 20
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "异步写盘低耗时无错误",
+   "ok": true,
+   "detail": {
+    "avg_write_ms": 0,
+    "errors": 0
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "Mock会话写入轮次(区分数据分类)",
+   "ok": true,
+   "detail": {
+    "turn": "s234_t1",
+    "status": "answered"
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "提示词快照可还原且为优化版v2",
+   "ok": true,
+   "detail": {
+    "hash": "sha256:70e231b45b31",
+    "chars": 3845
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "轮次包含耗时/Token/模型/音色",
+   "ok": true,
+   "detail": {
+    "model": "mock-provider",
+    "voice": "Tina",
+    "timings": {
+     "speech_started_at": 1798122747774,
+     "speech_stopped_at": 1798122748824,
+     "response_started_at": 1798122749145,
+     "first_audio_at": 1798122749611,
+     "audio_done_at": 1798122750395,
+     "ended_at": 1798122750396,
+     "total_ms": 1561,
+     "first_audio_ms": 787
+    }
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "最近回答质量标记写入",
+   "ok": true,
+   "detail": {
+    "turn": "s234_t1",
+    "marks": 2
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "保留期/容量清理可执行",
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "deleted_sessions": 0,
+    "freed_files": 0
+   }
+  },
+  {
+   "case": "7.10",
+   "name": "采集总开关可切换",
+   "ok": true,
+   "detail": {
+    "off": false,
+    "on": true
+   }
+  },
+  {
+   "case": "7.11",
+   "name": "KWS与VAD共用麦克风默认启用",
+   "ok": true,
+   "detail": {
+    "wake_loaded": true,
+    "desktop_listening": true
+   }
+  },
+  {
+   "case": "7.11",
+   "name": "单次“朵朵”命中共享KWS路径",
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "keyword": "朵朵",
+    "file": "p7b_kws_duoduo.wav"
+   }
+  },
+  {
+   "case": "7.11",
+   "name": "“朵朵，帮我查一下天气”连续指令命中",
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "keyword": "朵朵",
+    "file": "p7b_kws_weather.wav"
+   }
+  },
+  {
+   "case": "7.11",
+   "name": "KWS唤醒优先于语义门控(gate=false)并进入会话",
+   "ok": true,
+   "detail": {
+    "wake": {
+     "ok": true,
+     "state": "CONNECTING",
+     "gate_armed": false
+    },
+    "state": "THINKING"
+   }
+  },
+  {
+   "case": "7.13",
+   "name": "远场默认参数门限0.06/确认250/rms0.12",
+   "ok": true,
+   "detail": {
+    "threshold": 0.06,
+    "confirm": 250,
+    "rms_ratio": 0.11999999731779099
+   }
+  },
+  {
+   "case": "7.13",
+   "name": "纯噪声无误触发",
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "input_ms": 5000,
+    "frames": 250,
+    "triggers": 0,
+    "first_trigger_ms": -1,
+    "est_onset_ms": -1,
+    "preroll_ms": 0,
+    "peak": 1111,
+    "noise": 755,
+    "threshold": 0.06,
+    "rms_ratio": 0.11999999731779099,
+    "confirm_ms": 250,
+    "confirmed": 0,
+    "rejected": 0,
+    "confirm_first_ms": -1
+   }
+  },
+  {
+   "case": "7.13",
+   "name": "衰减+噪声(-12dB/10dB SNR)仍可检出人声",
+   "ok": true,
+   "detail": {
+    "confirmed": 7,
+    "rejected": 1
+   }
+  },
+  {
+   "case": "7.13",
+   "name": "分层诊断字段(vad/弱人声/KWS/拒绝)可用",
+   "ok": true,
+   "detail": {
+    "running": true,
+    "threshold": 0.06,
+    "rms_ratio": 0.11999999731779099,
+    "preroll_ms": 800,
+    "confirm_ms": 250,
+    "rejects": 0,
+    "weak_segments": 0,
+    "kws_hits": 0,
+    "frames": 129,
+    "frames_ms": 2580,
+    "triggers": 0,
+    "peak_now": 5,
+    "peak_max": 12,
+    "raw_peak": 5,
+    "gain": 1,
+    "noise": 30,
+    "threshold_now": 1966,
+    "last_latency_ms": -1,
+    "last_trigger_ago_ms": -1
+   }
+  },
+  {
+   "case": "7.12",
+   "name": "auto默认固定为主选模型(质量优先)",
+   "ok": true,
+   "detail": {
+    "preferred_auto": "qwen-audio-3.1-realtime-flash",
+    "configured": "auto"
+   }
+  },
+  {
+   "case": "7.12",
+   "name": "20题四方案评测结果已生成",
+   "ok": true,
+   "detail": [
+    "eval7_A_qwen-flash.json",
+    "eval7_B_qwen-flash.json",
+    "eval7_D_qwen-plus.json",
+    "eval7_E_qwen-plus.json"
+   ]
+  }
+ ]
+}

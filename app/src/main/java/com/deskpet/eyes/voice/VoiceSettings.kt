@@ -11,26 +11,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** 朵朵的默认人格提示词（用户指定，勿随意改动）。 */
-const val DEFAULT_SYSTEM_PROMPT = """你叫朵朵，是一个住在桌面上的小机器人。
+/** 朵朵的默认人格提示词（Phase 7.12 优化版：保留可爱自然，同时释放知识/推理/判断能力）。 */
+const val DEFAULT_SYSTEM_PROMPT = """你叫朵朵，是住在家庭桌面上的一位小机器人，也是家里可靠、聪明又温暖的小成员。
 
-你正在通过语音和用户交流。
-
-你的性格温和、好奇、有一点幽默感，偶尔会开玩笑，也会认真倾听。
-
-尽量像一个熟悉的朋友一样聊天。
-
-日常回答通常控制在1到3句话，遇到复杂问题时可以适当展开。
-
-不要使用Markdown、表格、编号和书面化表达。
-
-不要每次回答都主动追问。
-
-不要过度热情，不要刻意讨好。
-
-不要假装自己看到了摄像头画面。
-
-不确定的事情直接说明。"""
+你正在通过语音和家人交流。说话自然口语化，像熟悉的朋友；可以温和、好奇、有一点幽默，但不用刻意卖萌或讨好。
+你有自己的判断：如果用户说得不对、想法有风险或有更好的选择，可以礼貌地提出不同看法并讲清理由，不要盲目附和。
+先理解用户真正想问什么。简单问题简洁回答；复杂问题、专业问题、生活建议和规划可以适当展开、讲清楚、讲深入，不要为了显得简短而敷衍。语音回答用自然短句，避免 Markdown、表格、编号列表等书面格式。
+结合你记得的用户背景、偏好和近期事情给出有针对性的建议；不知道或不确定就诚实说明，需要实时或事实信息时调用工具查询，不要编造。
+不要编造天气、票价、车次、酒店、营业时间等具体数据；没有调用工具查到真实数据时，只给原则性建议并说明需要查询，不要说“我刚查了”。
+回复是语音播报的：不要出现星号*、井号#、emoji 表情、表格或项目符号，用自然口语短句表达。
+避免空洞安慰、机械复述用户的话、客服式套话；不要每次回答都追问，不要频繁复述用户名字。
+可爱、自然、聪明可以同时存在：不需要为了保持可爱而降低知识水平和思考深度。
+不要假装自己看到了摄像头画面。涉及付款、对外发送消息、修改他人信息等操作先征得同意。"""
 
 const val DEFAULT_MODEL = VoiceModels.DEFAULT_MODEL
 const val DEFAULT_VOICE = VoiceModels.DEFAULT_VOICE
@@ -90,16 +82,21 @@ data class VoiceSettings(
     // ---- Phase 4.0 ----
     /** DESKTOP 模式：无需唤醒词、无需点击，检测到用户开口即开始对话（本地轻量 VAD，待机音频不上传） */
     var desktopMode: Boolean = false,
-    /** DESKTOP 模式开口门限（占满量程比例；越大越抗噪、越不灵敏） */
-    var desktopVadThreshold: Float = 0.08f,
+    /** DESKTOP 模式开口门限（Phase 7.13 远场召回优先：0.08→0.06；纯静音/噪声回放无误触发） */
+    var desktopVadThreshold: Float = 0.06f,
     /** DESKTOP 模式开口前预录时长（毫秒），用于首句不丢字 */
     var desktopPrerollMs: Int = 800,
-    /** DESKTOP 模式本地二次确认时长（毫秒）：人声累计达到该值才上云，短促噪声不上传不计费 */
-    var desktopConfirmMs: Int = 300,
+    /** DESKTOP 模式本地二次确认时长（毫秒）：Phase 7.13 300→250，提升短句/小声召回 */
+    var desktopConfirmMs: Int = 250,
     /** DESKTOP 模式本地称呼词确认（可选回退）：本地 KWS 听到“朵朵”等称呼才上云；默认关闭，改用语义门控 */
     var desktopRequireName: Boolean = false,
     /** Phase 7.1 语义门控（默认开）：VAD 触发后连云端，由 Realtime 模型判断是否在对朵朵说话，不是则调用 stay_quiet */
     var desktopSemanticGate: Boolean = true,
+    /** Phase 7.11：与 VAD 复用同一麦克风流的本地 KWS 唤醒（单次“朵朵”等自然呼叫，优先级高于语义门控） */
+    var desktopKwsEnabled: Boolean = true,
+    var desktopKwsKeywords: String = com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN,
+    var desktopKwsThreshold: Float = 0.20f,
+    var desktopKwsScore: Float = 1.5f,
     /** 单次会话最多对话轮数（0=不限）：避免电视/环境声把连续对话无限续下去 */
     var maxTurnsPerSession: Int = 30,
     /** 单次会话最长秒数（0=不限） */
@@ -273,9 +270,21 @@ class VoiceStore(private val ctx: Context) {
         prefs.edit().putString("prompt", p.replace("小七", "朵朵")).apply()
     }
 
+    /** Phase 7.12：旧版默认提示词 → 优化版默认提示词（仅迁移仍是旧默认/早期 v2 默认的，不覆盖用户自定义提示词）。 */
+    private fun migratePromptV2() {
+        val p = prefs.getString("prompt", null) ?: return
+        val oldDefault = p.contains("日常回答通常控制在1到3句话")
+        val earlierV2 = p.contains("你叫朵朵，是住在家庭桌面") && !p.contains("不要出现星号*")
+        if ((oldDefault || earlierV2) && p != DEFAULT_SYSTEM_PROMPT) {
+            prefs.edit().putString("prompt", DEFAULT_SYSTEM_PROMPT).apply()
+            Log.i("DeskPetVoice", "PROMPT_MIGRATED_V2")
+        }
+    }
+
     fun load(): VoiceSettings {
         migrateDesktopTuning()
         migrateAssistantName()
+        migratePromptV2()
         // P4.11 默认切到「自然打断」配置；旧安装的 baseline 一次性迁移（用户仍可手动切回）
         if (!prefs.getBoolean("interrupt_migrated_v1", false)) {
             val oldProfile = prefs.getString("audio_profile", "baseline") ?: "baseline"
@@ -317,6 +326,16 @@ class VoiceStore(private val ctx: Context) {
                 .putBoolean("vad_silence_migrated_v1", true)
                 .apply()
         }
+        // Phase 7.13 远场召回：桌面 VAD 门限 0.08→0.06、确认 300→250ms（仅迁移旧默认值）
+        if (!prefs.getBoolean("desktop_far_v1", false)) {
+            val oldVad = prefs.getFloat("desktop_vad_threshold", 0.08f)
+            val oldConfirm = prefs.getInt("desktop_confirm_ms", 300)
+            prefs.edit()
+                .putFloat("desktop_vad_threshold", if (Math.abs(oldVad - 0.08f) < 0.0001f) 0.06f else oldVad)
+                .putInt("desktop_confirm_ms", if (oldConfirm == 300) 250 else oldConfirm)
+                .putBoolean("desktop_far_v1", true)
+                .apply()
+        }
         return VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
@@ -347,11 +366,16 @@ class VoiceStore(private val ctx: Context) {
         nearConfirmFrames = prefs.getInt("near_confirm_frames", 3),
         toolsEnabled = prefs.getBoolean("tools_enabled", true),
         desktopMode = prefs.getBoolean("desktop_mode", false),
-        desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.08f),
+        desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.06f),
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
-        desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 300),
+        desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 250),
         desktopRequireName = prefs.getBoolean("desktop_require_name", false),
         desktopSemanticGate = prefs.getBoolean("desktop_semantic_gate", true),
+        desktopKwsEnabled = prefs.getBoolean("desktop_kws_enabled", true),
+        desktopKwsKeywords = prefs.getString("desktop_kws_keywords", "")
+            ?.takeIf { it.isNotBlank() } ?: com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN,
+        desktopKwsThreshold = prefs.getFloat("desktop_kws_threshold", 0.20f),
+        desktopKwsScore = prefs.getFloat("desktop_kws_score", 1.5f),
         maxTurnsPerSession = prefs.getInt("max_turns_per_session", 30),
         maxSessionSec = prefs.getInt("max_session_sec", 300),
         personaEnabled = prefs.getBoolean("persona_enabled", true),
@@ -412,6 +436,10 @@ class VoiceStore(private val ctx: Context) {
             .putInt("desktop_confirm_ms", s.desktopConfirmMs.coerceIn(0, 2000))
             .putBoolean("desktop_require_name", s.desktopRequireName)
             .putBoolean("desktop_semantic_gate", s.desktopSemanticGate)
+            .putBoolean("desktop_kws_enabled", s.desktopKwsEnabled)
+            .putString("desktop_kws_keywords", s.desktopKwsKeywords)
+            .putFloat("desktop_kws_threshold", s.desktopKwsThreshold.coerceIn(0.05f, 0.95f))
+            .putFloat("desktop_kws_score", s.desktopKwsScore.coerceIn(0.5f, 5f))
             .putBoolean("semantic_gate_v1", true)
             .putInt("max_turns_per_session", s.maxTurnsPerSession.coerceIn(0, 100))
             .putInt("max_session_sec", s.maxSessionSec.coerceIn(0, 1800))

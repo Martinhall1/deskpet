@@ -38,6 +38,8 @@ class AudioEngine(private val ctx: Context) {
 
     /** 采集到一帧 16k PCM16（回调在采集线程，禁止阻塞）。 */
     var onInput: ((ByteArray, Int) -> Unit)? = null
+    /** Phase 7.10：原始麦克风帧（软件增益前，回调在采集线程，调用方必须快速拷贝/入队，禁止阻塞）。 */
+    @Volatile var onRawFrame: ((ByteArray, Int) -> Unit)? = null
 
     /** P4.11 播放期间本地双讲检测到用户开口（回调在采集线程，调用方自行切主线程）。 */
     @Volatile var onLocalBargeIn: ((Int, Int) -> Unit)? = null
@@ -134,6 +136,8 @@ class AudioEngine(private val ctx: Context) {
     @Volatile private var lastBargeAt = 0L
     /** 上行软件增益（自适应，1.0 表示不放大）。 */
     @Volatile private var agcGain = 1f
+    /** Phase 7.13：上行原始噪声底（仅高于底噪的帧才放大，避免环境噪声被一起放大）。 */
+    private var upRawFloor = 0.0
 
     fun start(): Boolean {
         if (running) return true
@@ -250,6 +254,8 @@ class AudioEngine(private val ctx: Context) {
         staleDropped = 0
         localBargeCount = 0
         writtenBytes = 0L
+        upRawFloor = 0.0
+        agcGain = 1f
         startCapture(rec, frameBytes)
         startPlayer(trk)
         return true
@@ -412,6 +418,11 @@ class AudioEngine(private val ctx: Context) {
                 // 0 表示硬件/隐私开关层面就是静音，非 0 但服务端不响应则是格式或灵敏度问题。
                 val rawPeak = updateInputLevel(buf, n)
                 lastRawPeak = rawPeak
+                // Phase 7.10：先记录增益前原始帧（供采集/远场分析），不影响后续处理
+                try {
+                    onRawFrame?.invoke(buf.copyOf(n), n)
+                } catch (_: Exception) {
+                }
                 if (rawPeak > peakHold) peakHold = rawPeak
                 // P5.2 修复7：n 是字节数，16 位采样计数应为 n/2（此前削波率被低估一半）
                 captureSamples += n / 2L
@@ -474,7 +485,14 @@ class AudioEngine(private val ctx: Context) {
                 val agcTarget = profile.agcTarget
                 // 播放期间冻结 AGC：避免把扬声器回声一起放大，导致回声基线与门限被抬高
                 if (!playingNow) {
-                    val want = if (rawPeak in 150..6000) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
+                    // Phase 7.13：只放大显著高于原始底噪的帧（远场小声 raw 50~150 也能被放大；安静/噪声环境不抬高底噪）
+                    if (upRawFloor <= 0.0) upRawFloor = maxOf(rawPeak.toDouble(), 8.0)
+                    val speechLike = rawPeak > maxOf(40.0, upRawFloor * 2.2) && rawPeak <= 6000
+                    val want = if (speechLike) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
+                    if (!speechLike) {
+                        upRawFloor = if (rawPeak < upRawFloor) upRawFloor * 0.9 + rawPeak * 0.1 else upRawFloor * 0.995 + rawPeak * 0.005
+                        if (upRawFloor < 8.0) upRawFloor = 8.0
+                    }
                     agcGain += (want - agcGain) * 0.25f
                 }
                 captureGain = agcGain

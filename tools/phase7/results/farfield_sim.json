@@ -1,0 +1,829 @@
+{
+ "generated_at": 1798120141,
+ "vad": [
+  {
+   "file": "chat_work",
+   "cond": "orig",
+   "new_default": {
+    "confirmed": 7,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 7,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 7,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_work",
+   "cond": "att-6",
+   "new_default": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_work",
+   "cond": "att-12",
+   "new_default": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 8,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_work",
+   "cond": "att-18",
+   "new_default": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 8,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_work",
+   "cond": "att-24",
+   "new_default": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 7,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 7,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_work",
+   "cond": "att-12+snr10",
+   "new_default": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 19372,
+    "noise": 610
+   },
+   "old_rms022": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 19372,
+    "noise": 610
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 2,
+    "peak": 19372,
+    "noise": 609
+   },
+   "recall_t005_c250": {
+    "confirmed": 8,
+    "rejected": 0,
+    "peak": 19372,
+    "noise": 608
+   }
+  },
+  {
+   "file": "ask_time",
+   "cond": "orig",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 2,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "ask_time",
+   "cond": "att-6",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 2,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "ask_time",
+   "cond": "att-12",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 2,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "ask_time",
+   "cond": "att-18",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 2,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "ask_time",
+   "cond": "att-24",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 31010,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 31010,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 31010,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 31010,
+    "noise": 30
+   }
+  },
+  {
+   "file": "ask_time",
+   "cond": "att-12+snr10",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 19682,
+    "noise": 483
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 19682,
+    "noise": 483
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 19682,
+    "noise": 478
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 1,
+    "peak": 19682,
+    "noise": 469
+   }
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "orig",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-6",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-12",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-18",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 31198,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 31198,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 31198,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 31198,
+    "noise": 30
+   }
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-24",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21260,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21260,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21260,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21260,
+    "noise": 30
+   }
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-12+snr10",
+   "new_default": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21903,
+    "noise": 301
+   },
+   "old_rms022": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21903,
+    "noise": 301
+   },
+   "recall_t006": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21903,
+    "noise": 291
+   },
+   "recall_t005_c250": {
+    "confirmed": 1,
+    "rejected": 0,
+    "peak": 21903,
+    "noise": 291
+   }
+  },
+  {
+   "file": "chat_breakfast",
+   "cond": "orig",
+   "new_default": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_breakfast",
+   "cond": "att-6",
+   "new_default": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_breakfast",
+   "cond": "att-12",
+   "new_default": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_breakfast",
+   "cond": "att-18",
+   "new_default": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_breakfast",
+   "cond": "att-24",
+   "new_default": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "old_rms022": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 32768,
+    "noise": 30
+   },
+   "recall_t005_c250": {
+    "confirmed": 6,
+    "rejected": 1,
+    "peak": 32768,
+    "noise": 30
+   }
+  },
+  {
+   "file": "chat_breakfast",
+   "cond": "att-12+snr10",
+   "new_default": {
+    "confirmed": 5,
+    "rejected": 1,
+    "peak": 25649,
+    "noise": 553
+   },
+   "old_rms022": {
+    "confirmed": 5,
+    "rejected": 1,
+    "peak": 25649,
+    "noise": 553
+   },
+   "recall_t006": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 25649,
+    "noise": 550
+   },
+   "recall_t005_c250": {
+    "confirmed": 6,
+    "rejected": 0,
+    "peak": 25649,
+    "noise": 546
+   }
+  }
+ ],
+ "kws": [
+  {
+   "file": "kws_duoduo",
+   "cond": "orig",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-6",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-12",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-18",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-12+agc",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_duoduo",
+   "cond": "att-12+snr10+agc",
+   "keyword": ""
+  },
+  {
+   "file": "kws_duoduo2",
+   "cond": "orig",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_duoduo2",
+   "cond": "att-6",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_duoduo2",
+   "cond": "att-12",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_duoduo2",
+   "cond": "att-18",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_duoduo2",
+   "cond": "att-12+agc",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_duoduo2",
+   "cond": "att-12+snr10+agc",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_nihao",
+   "cond": "orig",
+   "keyword": "你好朵朵"
+  },
+  {
+   "file": "kws_nihao",
+   "cond": "att-6",
+   "keyword": "你好朵朵"
+  },
+  {
+   "file": "kws_nihao",
+   "cond": "att-12",
+   "keyword": "你好朵朵"
+  },
+  {
+   "file": "kws_nihao",
+   "cond": "att-18",
+   "keyword": "你好朵朵"
+  },
+  {
+   "file": "kws_nihao",
+   "cond": "att-12+agc",
+   "keyword": "你好朵朵"
+  },
+  {
+   "file": "kws_nihao",
+   "cond": "att-12+snr10+agc",
+   "keyword": "你好朵朵"
+  },
+  {
+   "file": "kws_zaima",
+   "cond": "orig",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_zaima",
+   "cond": "att-6",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_zaima",
+   "cond": "att-12",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_zaima",
+   "cond": "att-18",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_zaima",
+   "cond": "att-12+agc",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_zaima",
+   "cond": "att-12+snr10+agc",
+   "keyword": "朵朵在吗"
+  },
+  {
+   "file": "kws_weather",
+   "cond": "orig",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_weather",
+   "cond": "att-6",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_weather",
+   "cond": "att-12",
+   "keyword": "喂朵朵"
+  },
+  {
+   "file": "kws_weather",
+   "cond": "att-18",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_weather",
+   "cond": "att-12+agc",
+   "keyword": "朵朵"
+  },
+  {
+   "file": "kws_weather",
+   "cond": "att-12+snr10+agc",
+   "keyword": "朵朵帮我"
+  }
+ ]
+}

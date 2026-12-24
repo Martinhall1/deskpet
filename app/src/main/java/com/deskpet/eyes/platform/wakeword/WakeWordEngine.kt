@@ -388,6 +388,7 @@ class WakeWordEngine(private val ctx: Context) {
     /** 释放模型（退出 APP 时调用）。 */
     fun release() {
         stop()
+        releaseShared()
         try {
             spotter?.release()
         } catch (_: Exception) {
@@ -623,6 +624,102 @@ class WakeWordEngine(private val ctx: Context) {
         }
     }
 
+    // ---------------- Phase 7.11：与 DesktopListener 共享同一麦克风流的 KWS ----------------
+
+    private var sharedSpotter: KeywordSpotter? = null
+    private var sharedStream: com.k2fsa.sherpa.onnx.OnlineStream? = null
+    private var sharedLastHitAt = 0L
+    @Volatile private var sharedReady = false
+
+    /**
+     * 准备共享 KWS（不单独占用麦克风，由 DesktopListener 逐帧喂入已做软件增益的 16k PCM16）。
+     * 返回是否可用。关键词/阈值/得分动态变更时会重新创建 spotter。
+     */
+    @Synchronized
+    fun prepareShared(keywords: String, threshold: Float, score: Float): Boolean {
+        try {
+            val sameConfig = sharedSpotter != null && keywordsPinyin == keywords && this.threshold == threshold && this.score == score
+            this.keywordsPinyin = keywords
+            this.threshold = threshold
+            this.score = score
+            if (!sameConfig) {
+                try { sharedStream?.let { sharedSpotter?.reset(it) } } catch (_: Exception) {}
+                sharedStream = null
+                try { sharedSpotter?.release() } catch (_: Exception) {}
+                sharedSpotter = null
+                try { spotter?.release() } catch (_: Exception) {}
+                spotter = null
+            }
+            val kws = sharedSpotter ?: ensureSpotter()?.also { sharedSpotter = it }
+            if (kws == null) return false
+            val st = kws.createStream(keywords)
+            if (st.ptr == 0L) {
+                Log.w(TAG, "WAKE_SHARED stream_failed words=${keywords.take(50)}")
+                return false
+            }
+            sharedStream = st
+            sharedLastHitAt = 0L
+            sharedReady = true
+            Log.i(TAG, "WAKE_SHARED_READY threshold=$threshold score=$score kw_count=${keywords.split('/').size}")
+            return true
+        } catch (e: Throwable) {
+            Log.e(TAG, "WAKE_SHARED_PREPARE_FAIL ${e.javaClass.simpleName}: ${e.message}")
+            sharedReady = false
+            return false
+        }
+    }
+
+    /** 喂入一帧 16k PCM16（任意长度，建议 100ms），命中返回关键词文本，否则 null。 */
+    fun feedShared(pcm16: ByteArray, len: Int): String? {
+        val kws = sharedSpotter ?: return null
+        val st = sharedStream ?: return null
+        if (!sharedReady || len < 2) return null
+        val n = len / 2
+        val floats = FloatArray(n) { i ->
+            val lo = pcm16[i * 2].toInt() and 0xFF
+            val hi = pcm16[i * 2 + 1].toInt()
+            (((hi shl 8) or lo).toShort().toInt() / 32768f).coerceIn(-1f, 1f)
+        }
+        return try {
+            st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
+            var hit = ""
+            while (kws.isReady(st)) {
+                kws.decode(st)
+                val res = kws.getResult(st)
+                val kw = res.keyword
+                if (kw.isNotBlank()) {
+                    kws.reset(st)
+                    hit = kw
+                    break
+                }
+            }
+            if (hit.isNotBlank()) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - sharedLastHitAt >= 700L) {
+                    sharedLastHitAt = now
+                    hit
+                } else null
+            } else null
+        } catch (e: Throwable) {
+            Log.e(TAG, "WAKE_SHARED_FEED_FAIL ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    @Synchronized
+    fun releaseShared() {
+        sharedReady = false
+        try { sharedStream?.let { sharedSpotter?.reset(it) } } catch (_: Exception) {}
+        sharedStream = null
+        try { sharedSpotter?.release() } catch (_: Exception) {}
+        sharedSpotter = null
+        if (spotter === sharedSpotter || spotter != null) {
+            // 共享模式下 spotter 由本方法统一管理；停止时一并释放
+            try { spotter?.release() } catch (_: Exception) {}
+            spotter = null
+        }
+    }
+
     /**
      * Debug / 自动化：把本地 WAV/PCM 文件喂给同一个 KWS 模型，返回检测到的关键词。
      * 仅用于验证模型加载与关键词识别，不经过麦克风。
@@ -697,9 +794,9 @@ class WakeWordEngine(private val ctx: Context) {
          *   “多多关照/云朵很多”等近音词误触发，或在 arm64 真机上干扰英文 hello 前缀场景。
          */
         const val DEFAULT_KEYWORDS_PINYIN =
-            // 两字“朵朵”加 #0.58 阈值：TTS 回归中自然说法全部命中，“多多关照/云朵很多/一朵花/躲起来”等误触发被拒；
+            // 两字“朵朵”加 #0.48 阈值（Phase 7.11 提高单次呼唤召回，允许初期少量误唤醒，后续用采集数据优化）；
             // 其他完整短语仍走全局 0.25 阈值，兼顾远场召回。
-            "d uǒ d uǒ @朵朵 #0.58/" +
+            "d uǒ d uǒ @朵朵 #0.48/" +
             "d uó d uǒ @朵朵变调/" +
             "x iǎo d uǒ @小朵/" +
             "n ǐ h ǎo d uǒ d uǒ @你好朵朵/" +

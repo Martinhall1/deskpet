@@ -56,9 +56,13 @@ class SqliteRepositories(private val ctx: Context) {
 
     internal fun db(): SQLiteDatabase = db
 
-    /** 同一事务内写业务数据 + sync_outbox，保证本地变更与同步记录一致。 */
+    /** 同一事务内写业务数据 + sync_outbox，保证本地变更与同步记录一致。已在外层事务中时复用外层事务。 */
     internal fun inTx(block: (SQLiteDatabase) -> Unit) {
         val d = db
+        if (d.inTransaction()) {
+            block(d)
+            return
+        }
         d.beginTransaction()
         try {
             block(d)
@@ -267,11 +271,17 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
             val n = d.update(
                 "memories",
                 ContentValues().apply {
-                    put("status", "DELETED"); put("deleted_at", now); put("updated_at", now); put("version", 1)
+                    put("status", "DELETED"); put("deleted_at", now); put("updated_at", now)
                 },
                 "id=?",
                 arrayOf(id),
             )
+            if (n > 0) {
+                try {
+                    d.execSQL("UPDATE memories SET version=version+1 WHERE id=?", arrayOf(id))
+                } catch (_: Exception) {
+                }
+            }
             ok = n > 0
             if (ok) repos.outbox(d, "memory", id, "delete", 0, "{\"deleted_at\":$now}")
         }
@@ -394,12 +404,23 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
         // 已确认身份不会覆盖/带走其他成员的待归属画像；未知身份只更新自己的待归属画像。
         val existing = try {
             if (!scope.identityKnown) {
-                db.rawQuery(
-                    "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
-                        "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND owner='' AND owner_pending=1 " +
-                        "ORDER BY updated_at DESC LIMIT 1",
-                    arrayOf(userId, key),
-                ).use { c -> if (c.moveToFirst()) map(c) else null }
+                // Phase 6.5.3：未知身份暂存画像按来源记忆隔离，不同未知说话人/不同来源的同名画像不互相覆盖，
+                // 声纹迟到时各自按来源精确归属，避免混入另一成员的核心画像或丢失信息。
+                if (!sourceMemoryId.isNullOrBlank()) {
+                    db.rawQuery(
+                        "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
+                            "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND owner='' AND owner_pending=1 " +
+                            "AND source_memory_id=? ORDER BY updated_at DESC LIMIT 1",
+                        arrayOf(userId, key, sourceMemoryId),
+                    ).use { c -> if (c.moveToFirst()) map(c) else null }
+                } else {
+                    db.rawQuery(
+                        "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
+                            "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND owner='' AND owner_pending=1 " +
+                            "AND (source_memory_id IS NULL OR source_memory_id='') ORDER BY updated_at DESC LIMIT 1",
+                        arrayOf(userId, key),
+                    ).use { c -> if (c.moveToFirst()) map(c) else null }
+                }
             } else {
                 db.rawQuery(
                     "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +

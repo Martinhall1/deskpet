@@ -1,0 +1,31 @@
+{
+ "readonly": true,
+ "repairable_count": 0,
+ "pending_owner_inconsistent": {},
+ "consistency": {
+  "ok": true,
+  "active_memory_deleted_at": 0,
+  "deleted_memory_active_profile": 0,
+  "deleted_memory_active_relation": 0,
+  "active_relation_missing_entity": 0,
+  "active_alias_missing_entity": 0,
+  "active_relation_orphan_memory": 0,
+  "active_self_relation": 0,
+  "duplicate_functional_predicate": 0,
+  "merge_state_mismatch": 0,
+  "unconfirmed_inference_merged_entity": 0,
+  "orphan_memory_source": 0,
+  "deleted_memory_vector": 0,
+  "total": 0
+ },
+ "polluted_profiles": 0,
+ "duplicate_profile_groups": 0,
+ "duplicate_profiles": 0,
+ "expired_active_memories": 0,
+ "expired_active_relations": 0,
+ "profiles_of_inactive_memory": 0,
+ "stale_vectors": 0,
+ "same_name_entities": 0,
+ "dry_run_planned": 0,
+ "dry_run": true
+}

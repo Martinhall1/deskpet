@@ -81,6 +81,139 @@ class SpeakerProfileStore(private val ctx: Context) {
         return sb.toString().trimEnd()
     }
 
+    // ---------------- 临时成员档案（Phase 6.5.3） ----------------
+
+    /**
+     * 自然介绍姓名后建立的临时成员档案：先保存姓名与来源消息，不强行占用成员槽位；
+     * 后续通过有效声纹（自助绑定/迟到回填/高置信自动学习）逐步完善为正式成员身份。
+     */
+    data class TempMember(
+        val id: String,
+        val name: String,
+        val sourceMsgIds: List<String> = emptyList(),
+        val linkedOwner: String = "",
+        val createdAt: Long = 0L,
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("id", id).put("name", name)
+            .put("source_msg_ids", JSONArray(sourceMsgIds))
+            .put("linked_owner", linkedOwner).put("created_at", createdAt)
+    }
+
+    fun tempMembers(): List<TempMember> {
+        val out = ArrayList<TempMember>()
+        try {
+            val arr = JSONArray(prefs.getString("temp_members", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name").trim()
+                if (name.isEmpty()) continue
+                val ids = ArrayList<String>()
+                o.optJSONArray("source_msg_ids")?.let { a -> for (j in 0 until a.length()) a.optString(j).takeIf { it.isNotBlank() }?.let { ids.add(it) } }
+                out.add(
+                    TempMember(
+                        id = o.optString("id").ifBlank { "temp:" + name },
+                        name = name, sourceMsgIds = ids,
+                        linkedOwner = o.optString("linked_owner"),
+                        createdAt = o.optLong("created_at", 0L),
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun saveTempMembers(list: List<TempMember>) {
+        try {
+            val arr = JSONArray()
+            for (t in list.takeLast(10)) arr.put(t.toJson())
+            prefs.edit().putString("temp_members", arr.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun tempMemberByName(nameRaw: String): TempMember? {
+        val n = nameRaw.trim()
+        if (n.isEmpty()) return null
+        return tempMembers().firstOrNull { it.name == n && it.linkedOwner.isBlank() }
+            ?: tempMembers().firstOrNull { it.name == n }
+    }
+
+    /** 记录一次自然自我介绍；同一姓名合并来源消息，不产生重复档案。 */
+    fun ensureTempMember(nameRaw: String, sourceMsgId: String = ""): TempMember? {
+        val name = nameRaw.trim().take(20)
+        if (name.isEmpty()) return null
+        val list = tempMembers().toMutableList()
+        val idx = list.indexOfFirst { it.name == name }
+        if (idx >= 0) {
+            val cur = list[idx]
+            val ids = LinkedHashSet(cur.sourceMsgIds)
+            if (sourceMsgId.isNotBlank()) ids.add(sourceMsgId)
+            val upd = cur.copy(sourceMsgIds = ids.toList().takeLast(6))
+            list[idx] = upd
+            saveTempMembers(list)
+            return upd
+        }
+        val t = TempMember(
+            id = "temp:" + java.util.UUID.randomUUID().toString(),
+            name = name,
+            sourceMsgIds = listOfNotNull(sourceMsgId.takeIf { it.isNotBlank() }),
+            linkedOwner = "", createdAt = System.currentTimeMillis(),
+        )
+        list.add(t)
+        saveTempMembers(list)
+        Log.i(TAG, "TEMP_MEMBER_ADD len=${name.length}")
+        return t
+    }
+
+    private fun fillMemberNameIfBlank(sid: SpeakerId, name: String) {
+        val o = memberJson(sid)
+        if (o.optString("name").isBlank() && o.optString("nickname").isBlank() && o.optString("call_name").isBlank()) {
+            updateMember(sid, name, null, null)
+        }
+    }
+
+    /** 临时成员绑定到正式成员槽位（自然命名 + 有效声纹后调用）。 */
+    fun linkTempMemberToOwner(tempId: String, owner: String): TempMember? {
+        if (tempId.isBlank() || owner.isBlank()) return null
+        val sid = SpeakerId.from(owner)
+        if (sid == SpeakerId.UNKNOWN) return null
+        val list = tempMembers().toMutableList()
+        val idx = list.indexOfFirst { it.id == tempId }
+        if (idx < 0) return null
+        val upd = list[idx].copy(linkedOwner = owner)
+        list[idx] = upd
+        saveTempMembers(list)
+        fillMemberNameIfBlank(sid, upd.name)
+        Log.i(TAG, "TEMP_MEMBER_LINKED owner=$owner")
+        return upd
+    }
+
+    /** 来源消息声纹确认后，把对应临时成员档案归属给该成员（不覆盖其已有姓名/昵称配置）。 */
+    fun linkTempMemberBySource(sourceRef: String, owner: String): TempMember? {
+        if (sourceRef.isBlank() || owner.isBlank()) return null
+        val sid = SpeakerId.from(owner)
+        if (sid == SpeakerId.UNKNOWN) return null
+        val list = tempMembers().toMutableList()
+        val idx = list.indexOfFirst { it.linkedOwner.isBlank() && it.sourceMsgIds.contains(sourceRef) }
+        if (idx < 0) return null
+        val upd = list[idx].copy(linkedOwner = owner)
+        list[idx] = upd
+        saveTempMembers(list)
+        fillMemberNameIfBlank(sid, upd.name)
+        Log.i(TAG, "TEMP_MEMBER_CLAIMED_BY_SOURCE owner=$owner")
+        return upd
+    }
+
+    /** 清理测试/调试用：清空临时成员档案（仅隔离沙盒调用）。 */
+    fun clearTempMembers() {
+        try {
+            prefs.edit().remove("temp_members").apply()
+        } catch (_: Exception) {
+        }
+    }
+
     // ---------------- 加密声纹段 ----------------
 
     /** 追加一段声纹特征；返回当前总段数。embedding 只在内存中短暂存在。 */

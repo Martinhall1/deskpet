@@ -53,7 +53,8 @@ class MemoryConsolidator(private val ctx: Context) {
         return try {
             repos.messages.recent(400, null).filter {
                 it.role == "user" && it.createdAt > until && !isNoise(it.text) &&
-                    (enabledSince <= 0L || it.createdAt >= enabledSince)
+                    (enabledSince <= 0L || it.createdAt >= enabledSince) &&
+                    !PendingRecall.hasDeletedSource(appCtx, it.id)
             }
         } catch (_: Exception) {
             emptyList()
@@ -275,9 +276,10 @@ class MemoryConsolidator(private val ctx: Context) {
                 .putLong("focus_at", System.currentTimeMillis()).apply()
         } catch (_: Exception) {
         }
-        // 画像：仅本批只有单一说话人（或全部未知）时同步，避免多人对话把某人画像串给另一人
+        // 画像：仅本批只有单一已确认说话人时同步（未知身份的画像由逐条决策按来源写入待归属，可被声纹迟到精确归属，
+        // 避免无来源的画像数组在未知身份下无法归属或混入他人核心画像）
         try {
-            if (batchSpeakers.size <= 1) {
+            if (batchSpeakers.size == 1 && batchOwner.isNotBlank()) {
                 val profileArr = parsed.optJSONArray("profile") ?: JSONArray()
                 val tmpTomb = try { memory.tombstoneTerms() } catch (_: Exception) { emptyList() }
                 MemoryScopeContext.withScopedOwner(batchOwner) {
@@ -484,7 +486,8 @@ class MemoryConsolidator(private val ctx: Context) {
                 "owner_female" -> "女主人"
                 else -> "未知说话人"
             }
-            return "用户[消息id=${m.id}][说话人=$who][时间=${ts(m.createdAt)}]：" + m.text.replace('\n', ' ').take(cap) + "\n"
+            val savedTag = if (PendingRecall.hasActiveSource(appCtx, m.id)) " [已通过工具即时保存过相关信息，请避免重复提取已有事实，只提取尚未保存的新信息]" else ""
+            return "用户[消息id=${m.id}][说话人=$who][时间=${ts(m.createdAt)}]：" + m.text.replace('\n', ' ').take(cap) + savedTag + "\n"
         }
         var assistantBudget = (budget - users.sumOf { 48 + minOf(160, it.text.length) }).coerceAtLeast(0)
         val keptAssistants = HashSet<com.deskpet.eyes.core.domain.Message>()

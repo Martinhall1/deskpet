@@ -1,6 +1,36 @@
 # 项目进度
 
-更新时间：2026-12-24（Phase 6.4：模型驱动的记忆理解与推论）
+更新时间：2026-12-24（Phase 6.5：可靠记忆、双人身份、应用内 JNI 本地 0.6B 与协作收益）
+
+## 2026-12-24 Phase 6.5：可靠记忆 + 双人身份 + 本地模型独立运行（vivo 真机，详见 docs/PHASE6_TODO.md）
+
+**P0 确定性缺陷与一致性（6.5.1，PASS）**
+- MemoryRules 取消语义正则直接改删记忆：`processUserMessage` 仅敏感拒绝+`model_required`；移除“说错了/记错了”自动遗忘；疑问句守卫；`saveExplicit` 拒绝疑问/忘掉语句并解析画像/偏好/关系/位置；Realtime 工具提示明确“询问/质疑只检索不保存”，纠正先 search_memory 并澄清。
+- VoiceSession：只有 `turnId > lastAppliedSpeakerTurnId` 才 applyIdentity + household.onSpeakerTurn，过期声纹只回填历史消息 speaker/待归属（真实音频待真人）。
+- resolveQuery 重写为关系链解析：锚点（本人或先于关系词提到的人）、起点/终点/方向（含对称/互逆反向）、ACTIVE/ENDED 时间、当前成员可见范围、历史标记仅作用于紧邻关系跳；支持自己/配偶/朋友/朋友配偶、前女友/前妻历史、老婆以前属性、不混合同类型其他实体。
+- 一致性：DB v11（merge 记录记忆/关系/推论方向与新增别名）；每条写决策单 SQLite 事务+提交后副作用（索引/缓存/最近变更）；forget 原子级联（memories/profiles/relations/versions/sync_outbox）+ 墓碑/缓存；updateMemory 事务；合并迁移动态引用/别名/推论并结束自环/重复关系、回滚精确还原；`consistencyReport` 12 项检查；8 线程并发写同一单值谓词最终仅 1 ACTIVE。
+- 证据：verify65_651 46/46 PASS。
+
+**即时/持续记忆与身份关系（6.5.2/6.5.3，PASS）**
+- `ContextBuilder` 新增待整理原始消息临时回忆块（真实原始消息依据、身份作用域、墓碑/删除/敏感过滤、与已确认冲突以当前事实为准、不落长期事实、不增加逐句云调用）；消息最终转录即时持久化；工具即时保存并更新画像；已工具保存来源标注避免重复提取；已遗忘来源不再参与整理/临时回忆；显式纠正后同主体旧未确认推论 DISMISSED。
+- 临时成员档案（SpeakerProfileStore.tempMembers）+ `SpeakerEngine.noteSelfIntro` 自然姓名绑定/空白槽位首段声纹；未知身份画像按来源记忆隔离不覆盖；待归属身份不能改写/删除他人来源暂存事实；声纹迟到 claim 按来源归属并联动临时档案、回填消息 speaker、把 self:shared 改写为该成员稳定 self 实体；未知 identity 不再写无来源画像数组。
+- 证据：verify65_652_653 27/27 PASS（单条姓名未整理跨会话/重启真实回答；女友姓名/物品位置/计划；工具即时保存/疑问拒绝；整理不重复；模型失败保留待处理并恢复；双未知说话人临时档案/迟到归属隔离/双人偏好隔离/家庭共享）。
+
+**本地 0.6B 脱离 ADB 独立运行（6.5.4，PASS）**
+- 安装 NDK 26.1.10909125 + CMake 3.22.1；构建 llama.cpp b13665 精简 JNI：KleidiAI ON + armv8.2-a+dotprod、静态链接、单个 strip 后 7.25MB `libllama_jni.so` 入 jniLibs；模型 396MB 独立外部目录，不入 APK（APK 94MB）；不再执行 /data/local/tmp。
+- `LocalLlama.kt` 提供加载/复用/释放/超时取消/串行队列/错误恢复；LocalModelInference 优先 JNI(source=jni)，HTTP 仅显式回退；App 按需异步加载；MemoryInferenceResult 增加 source；debug `mem local ...`。
+- 证据：verify65_654 23/23 PASS（停 ADB llama-server + 强杀重开后独立加载 GGUF、真实中文提取 source=jni、释放重载、坏路径恢复、取消恢复、后台推理期间声纹/Sherpa 可响应、再次重开独立推理；资源 VmRSS≈1.44GB）。
+
+**推理性能（6.5.5，PARTIAL：大幅优化，目标受设备负载影响未稳定达标）**
+- 同源 12 条：A 基线暖 P50 7.826/P95 10.292s → D 最终（固定前缀 KV 复用命中 ~552/568 + memory list 闭合即停）**P50 3.525/P95 5.923s**（轻载暖样本 1.96~3.20s，P50≈2.5s）；prompt 2850→214ms，输出 tokens 142→72。4 线程最佳（6/8 线程慢 2-3 倍）；应用内耗时：load≈0.8s、prompt 暖≈0.2s、gen≈1.8-5.5s、解析+写入百毫秒级、history≈250ms。
+- 评估未采用：提示词精简约束（召回下降已回退）、GBNF 紧凑语法（0.6B 输出空列表，默认关闭）、批量（实时逐轮到达收益低）、空闲释放（丢 KV 缓存+下次加载/前缀重建，保留显式 release）；30 条 JNI 评测：结构 100%、召回 92.9%、用例通过 80%、禁止项 0%，本地仅作未确认候选。
+
+**模型协作收益与默认路由（6.5.6，PASS）**
+- 16 条真实对比：A Flash 直接（召回 78.6%/精确 91.7%/通过 81.25%/空误写 0/17 calls/¥0.0131/P50 2.83s）；B 本地候选→Flash 审核（78.6%/84.6%/81.25%/0/16 calls/¥0.0134）；C 混合本地直写（85.7%/83.3%/81.25%/**空误写 25%**/5 calls/¥0.0041/schema 93.75%）。结论：不采用本地直写确认事实；默认云端 Flash 权威决策 + 本地 0.6B 异步候选辅助；Realtime 工具已保存的消息跳过本地重复理解；微型分类器评估为不必要（成本极低、风险更高）。
+
+**历史一致性与生产验收（6.5.7/6.5.8，PASS）**
+- `MemoryAudit.kt`：只读审计 7 类明确证据问题、VACUUM INTO 备份、dry-run、事务应用+undo 回滚；verify65_657 9/9 PASS；真实库先备份后只读审计+模拟修复：0 问题，未改真实记忆。
+- `accept65.py` 总入口 8/8 步骤 PASS（verify65_651 46/46、verify65_652_653 27/27、verify65_654 23/23、verify65_657 9/9、L1 声纹/留言/记忆/人格只读回归全 PASS）；覆盖 A-K 自动化可测项；真人最小测试集合（声纹乱序/双人交替拾音、语音对话中并发体验、原语音/闹钟/动画目视）单列 NOT TESTED。
 
 ## 2026-12-24 Phase 6.4：模型驱动记忆理解与推论（vivo 真机，真实云端 Flash，详见 docs/PHASE6_TODO.md）
 

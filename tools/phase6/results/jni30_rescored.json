@@ -1,0 +1,18 @@
+{
+ "source": "jni30.json",
+ "cases": 30,
+ "enum_note": "接受中文枚举 用户记忆/长期记忆 等价于 UserMemory/LongTermMemory",
+ "struct_success_rate": 1.0,
+ "recall": 0.0,
+ "fact_precision": 0.0,
+ "subject_judgement_accuracy": 0.0,
+ "subject_expect_count": 0,
+ "wrong_write_rate_empty_cases": 1.0,
+ "empty_cases": 30,
+ "forbid_violation_rate": 0.0,
+ "case_pass_rate": 0.0,
+ "latency_warm_p50_s": 3.386,
+ "latency_warm_p95_s": 7.442,
+ "latency_warm_mean_s": 3.562,
+ "total_wall_s": 107.1
+}

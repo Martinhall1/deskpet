@@ -258,6 +258,70 @@ class SpeakerEngine(private val ctx: Context) {
         }
     }
 
+    data class SelfIntroResult(
+        val name: String,
+        val tempId: String,
+        val boundOwner: String,
+        val sourceMsgIds: List<String>,
+        val voiceprintBound: Boolean,
+    )
+
+    /**
+     * Phase 6.5.3：自然自我介绍入口（身份未知时调用）。
+     * - 解析“我叫X / 我是X / 叫我X / 这里是X”，建立/更新临时成员档案（保存来源消息）；
+     * - 若 15s 内存在有效未知语音 embedding：
+     *   a) 花名册里已有同名未注册成员 → 绑定为其第一段声纹；
+     *   b) 否则存在完全空白的未注册成员槽位 → 以该姓名建立成员档案并写入第一段声纹；
+     *   c) 没有可用槽位 → 仅保留临时档案，不强行绑定。
+     * 不把任何人的声纹或姓名硬塞给已有配置的其它成员。
+     */
+    fun noteSelfIntro(text: String, sourceMsgUuid: String = ""): SelfIntroResult? {
+        try {
+            if (!DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)) return null
+            val t = text.trim()
+            if (t.length !in 2..30) return null
+            if (t.contains("你是") || t.contains("他说") || t.contains("她说") || t.startsWith("我是说")) return null
+            if (!Regex("(我是|我叫|叫我|这里是)").containsMatchIn(t)) return null
+            val cand = Regex("(?:我是|我叫|叫我|这里是)\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,10})").find(t)
+                ?.groupValues?.get(1)?.trim()?.trimEnd('。', '，', ',', '！', '!') ?: return null
+            if (cand.isEmpty() || cand in setOf("谁", "什么", "我")) return null
+            val temp = store.ensureTempMember(cand, sourceMsgUuid) ?: return null
+            var boundOwner = temp.linkedOwner
+            var voiceBound = boundOwner.isNotBlank()
+            if (boundOwner.isBlank()) {
+                val boot = pendingBootstrap
+                val bootOk = boot != null && System.currentTimeMillis() - boot.second <= 15_000L
+                if (bootOk) {
+                    val emb = boot!!.first
+                    val members = store.members()
+                    var target = members.firstOrNull { m ->
+                        !m.registered && listOfNotNull(m.name, m.nickname, m.callName)
+                            .any { it.isNotBlank() && (it == cand || cand.contains(it) || it.contains(cand)) }
+                    }?.speakerId
+                    if (target == null) {
+                        // 仅占用完全空白且未注册的槽位，绝不覆盖已配置姓名的成员
+                        target = members.firstOrNull { m ->
+                            !m.registered && m.name.isBlank() && m.nickname.isBlank() && m.callName.isBlank()
+                        }?.speakerId
+                        if (target != null) store.updateMember(target, cand, null, null)
+                    }
+                    if (target != null) {
+                        val n = store.appendEmbedding(target, emb)
+                        pendingBootstrap = null
+                        store.linkTempMemberToOwner(temp.id, target.id)
+                        boundOwner = target.id
+                        voiceBound = true
+                        Log.i(TAG, "SPEAKER_SELFINTRO_BIND member=${target.id} segments=$n")
+                    }
+                }
+            }
+            return SelfIntroResult(cand, temp.id, boundOwner, temp.sourceMsgIds, voiceBound)
+        } catch (e: Exception) {
+            Log.w(TAG, "SPEAKER_SELFINTRO_FAIL ${e.javaClass.simpleName}")
+            return null
+        }
+    }
+
     /** 测试识别（管理界面/调试）：返回带判定的结果，不落任何音频。 */
     fun testIdentify(pcm16k: ShortArray): SpeakerTurn =
         identifySync(turnCounter.incrementAndGet(), pcm16k, pcm16k.size / 32L, 0L, 0L)

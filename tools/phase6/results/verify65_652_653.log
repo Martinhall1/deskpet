@@ -1,0 +1,29 @@
+﻿PASS A1 user msg persisted with uuid
+PASS A2 pending recall ctx has raw msg (no consolidate)
+PASS A3 pending msg not confirmed as long-term fact
+PASS A4 reopen answer name 安德
+PASS A5 after restart pending recall still available
+PASS A6 after restart answer name 安德
+PASS A7 girlfriend name recall
+PASS A8 item location recall
+PASS A9 recent plan recall
+PASS A10 tool save explicit self-intro immediate
+PASS A11 tool saved updates profile
+PASS A12 tool rejects question as fact
+PASS A13 seed saved-from-source memory
+PASS A14 consolidate no duplicate extraction
+PASS A15 model failure keeps pending
+PASS A16 recovery consolidates pending
+PASS B1 two unknown speakers create two temp profiles
+PASS B2 late voiceprint claims to corresponding members
+PASS B3 owner_male profile only 安德
+PASS B4 owner_male self entity rewritten (not self:shared)
+PASS B5 owner_female profile only 小丽
+PASS B6 consistency after two-member claim
+PASS B7 two-person decisions written
+PASS B8 personal preference isolated
+PASS B9 shared memory visible to both
+PASS B10 shared memory retrievable
+PASS B11 consistency after alternating chat
+
+=== verify65_652_653: 27/27 PASS ===

@@ -6,6 +6,98 @@
 
 ---
 
+# Phase 6.5：可靠记忆、双人归属、本地独立推理与协作收益（基线 0b458eb）
+
+## 硬约束
+- 实际使用体验优先；模型负责语义理解，程序负责可靠执行；禁止为特定验收句子写专项逻辑。
+- 复用已有实现与成熟开源组件；不引入重型依赖、服务器、NAS；保留真实数据/配置/API Key/语音能力。
+- 优先 vivo 真机；WSA 非开发依赖；独立任务并行推进。
+- 验收不得用强制身份/force=true/注入决策/DB关键词/云端降级/串行冒充满分条件；真人项单独列出不阻塞。
+
+## 6.5.1 修复确定性缺陷 P0
+| # | 任务 | 状态 | 证据 |
+|---|------|------|------|
+| 1 | MemoryRules：取消语义正则直接改删记忆；明确/纠正走 Realtime 工具或模型决策；质疑不删最近记忆；纠正绑定具体事实 | PASS | processUserMessage 仅敏感拒绝+model_required；移除 CORRECTION 自动遗忘；REMEMBER 疑问句守卫；saveExplicit 拒绝疑问/忘掉语句并解析画像/偏好/关系/位置；Tool prompt 与工具描述明确“询问/质疑只检索不保存”，纠正先 search_memory 并澄清；verify65_651 A1-A3 PASS |
+| 2 | VoiceSession/Household：过期声纹只回填历史消息，不改当前身份/工具权限/主动行为/留言状态 | PASS（代码） / 真人音频 NOT TESTED | 仅 `id > lastAppliedSpeakerTurnId` 时 applyIdentity + household.onSpeakerTurn；过期分支只回填消息 speaker/待归属记忆；双人交替/迟到归属由 verify65_652_653 B1-B11 证明；真实音频声道/乱序待真人 |
+| 3 | MemoryEntityStore.resolveQuery：修复关系起点/终点/方向/时间/当前成员范围；支持自己/配偶/朋友/朋友配偶；不混合同类型多实体 | PASS | 关系链解析（锚点=本人或先于关系词提到的人；有向+对称/互逆反向；ACTIVE/ENDED 时间校验；历史标记仅作用于紧邻关系跳；当前成员 ownerClause 可见范围）；verify65_651 B1-B11 全 PASS（我女朋友只 小雨、阿强女朋友只 小丽、大伟老婆只 小芳、朋友老婆多跳、女友→老婆历史、老婆以前属性、反向老公） |
+| 4 | 记忆更新一致性：事实/画像/关系/别名/事件/索引/缓存/来源在修改、删除、合并、回滚、并发、进程退出时一致；独立 SQLite 验证 | PASS | DB v11（merges 记录方向/推论/新增别名）；inTx 复用外层事务；每条写决策单 SQLite 事务+提交后副作用；forget 原子级联（memories/profiles/relations/versions/outbox）+ 墓碑缓存；updateMemory 事务；合并迁移动态方向/推论/别名、结束自环/重复关系、回滚精确还原；consistencyReport 12 项检查；verify65_651 C1-C20（含 8 线程并发单值谓词仅 1 ACTIVE）PASS |
+
+## 6.5.2 即时记忆与持续记忆 P0
+状态：PASS（本地+真实云端 Flash；真人语音 NOT TESTED）
+- 复用既有状态：原始 messages / consolidated_until_ts 待整理 / memory_candidates 候选 / memories ACTIVE 已确认 / memory_inferences UNCONFIRMED / SUPERSEDED 历史 / DELETED+墓碑遗忘。
+- 最终转录 `ChatStore.addMessage` 同步落库；`ContextBuilder` 新增「待整理原始消息」临时回忆块（真实原始消息依据、按当前身份作用域、过滤墓碑/删除/敏感、与已确认冲突以当前事实为准）；不写长期事实、不增加逐句云请求。
+- Realtime 工具 save_memory 即时解析并保存自我画像/偏好（“我叫安德”更新 profile 姓名）；拒绝疑问/忘掉语句；旧工具已存来源在整理转录中标注“已工具保存，避免重复提取”；已遗忘来源消息不再参与整理/临时回忆；明确纠正后同主体+谓词旧未确认推论标记 DISMISSED。
+- 证据：`tools/phase6/results/verify65_652_653.log` A1-A16 全 PASS（单条姓名未整理跨会话+重启真实回答、女友姓名/物品位置/近期计划、候选不落长期事实、工具即时保存+疑问拒绝、整理不重复、模型失败保留待处理并恢复）；实现任务 6.5.2 状态 PASS。
+
+## 6.5.3 身份与实体关系 P0
+状态：PASS（逻辑/沙盒/真实模型；声音声纹绑定真人 NOT TESTED）
+- 临时成员档案（SpeakerProfileStore.tempMembers）记录自然姓名与来源消息；`SpeakerEngine.noteSelfIntro` 解析“我叫/我是/叫我/这里是X”，有有效未知语音 embedding 时绑定同名未注册成员或空白槽位并写首段声纹，否则仅保留临时档案；内存决策/工具写入待归属姓名时也建立临时档案；声纹迟到 claim 按来源归属并联动临时档案、回填消息说话人、把 self:shared 引用改写为该成员稳定 self 实体。
+- 未知身份暂存画像按来源记忆隔离（不同未知说话人同名画像不互相覆盖/丢失）；待归属身份不能按主体+谓词改写/删除他人来源的暂存事实；未知身份不再写无来源画像数组；成员槽位仅在完全空白且未注册时自然填充。
+- 证据：`tools/phase6/results/verify65_652_653.log` B1-B11 全 PASS（双未知说话人临时档案与隔离、分别声纹迟到归属与成员命名、self 实体改写、个人偏好隔离、家庭共享跨成员可见可检索、双人交替一致性）；6.5.1 B 覆盖关系历史/多跳/双向；6.4 accept64 C（同名不同人）/I（双人共同计划）沿用。实现任务 6.5.3 状态 PASS。
+
+## 6.5.4 本地模型独立运行 P0
+状态：PASS（应用内 JNI 独立运行；真实语音/声纹并行真人项 NOT TESTED）
+- 环境：sdkmanager 安装 NDK 26.1.10909125 + CMake 3.22.1（写入 docs/ENVIRONMENT.md）；llama.cpp b13665 源码置于 ASCII 临时路径避免 unity 生成源码中文路径 include 失败。
+- 构建：`tools/phase6/build_llama_jni.py` 交叉编译 arm64-v8a，KleidiAI ON + armv8.2-a+dotprod，GGML_OPENMP/OFF，静态链接 llama/ggml → 单个 `libllama_jni.so`（strip 后 7.25MB）放入 jniLibs；APK 94MB（仅新增该原生库；模型 396MB 独立存放应用外部私有目录，未入 APK）。停止执行 /data/local/tmp 程序。
+- 实现：`LocalLlama.kt`（LlamaJni + LlamaEngine：串行队列、加载/复用、释放、超时+abort 取消、故障错误返回）；`LocalModelInference` 优先 JNI（source=jni），HTTP server 仅作显式回退；模型按需加载，异步低优先级线程；MemoryInferenceResult 增加 source 字段；debug `mem local status/load/release/cancel/threads/infer/badload/canceltest/asyncinfer`。
+- 证据：`tools/phase6/results/verify65_654.log` 23/23 PASS：先停 ADB llama-server 且 APP 完全退出重开 → backend=jni/lib_loaded=true → 独立加载 GGUF（load_ms≈0.8s）→ 真实中文提取 source=jni（姓名/关系/位置）→ release 后重载 → 无效路径异常恢复 → 取消在途生成后恢复 → 后台推理期间声纹/Sherpa 引擎状态可响应 → 再次强杀重开仍无 llama-server，按需加载成功；资源 VmRSS≈1.44GB / VmHWM≈1.44GB。
+
+## 6.5.5 推理性能优化 P1
+状态：PARTIAL（大幅优化；目标 P50≤3s/P95≤5s 在设备后台负载下未稳定达成，报最佳实测）
+- 同源 12 条代表性中文输入对比（`tools/phase6/perf65.py` → `results/perf65_jni.json`，4 线程、贪心、KleidiAI、设备后台 camera 服务占用约 2 核时测量）：
+| 配置 | 暖 P50 | 暖 P95 | 暖 prompt P50 | 暖 gen P50 | 平均输出 tokens |
+|---|---|---|---|---|---|
+| A 基线（无前缀复用/无 early-stop） | 7.826s | 10.292s | 2850ms | 5023ms | 142.1 |
+| B 仅 early-stop | 6.103s | 8.487s | 2875ms | 3240ms | 72.2 |
+| C 仅前缀 KV 复用 | 7.352s | 9.060s | 208ms | 7084ms | 142.1 |
+| D 最终（前缀复用+early-stop） | **3.525s** | **5.923s** | **214ms** | 3328ms | 72.2 |
+- 关键结论：固定前缀（ChatML+官方 A.1 提示词）KV 复用命中约 552/568 tokens，prompt 处理 2850→208ms（-93%）；memory list 数组闭合即停，输出 tokens 142→72（-49%），但语义内容/抽取原则不变；两者叠加暖延迟约 -55%。轻载时 6 条样本暖延迟实测 1.96~3.20s（P50≈2.5s）；重负载/oracle 30 条评测 P50 3.386s/P95 7.442s（P95 受 2-3 条记忆长输出 137~152 tokens 驱动）。
+- 其他项实测：线程 4 远优于 6/8（6 线程 gen 较 4 线程慢约 2-3 倍，小核调度/争用）；模型加载 0.8~1.6s。应用内耗时分布：load≈0.8s（一次）、prompt 暖≈0.15-0.25s/冷≈2.3-2.8s、gen≈1.8-5.5s、解析+SHA/写入+候选可见（business_turn≈4.4s 含队列/轮询粒度/SQLite 写入，合计解析与写入百毫秒级）、查询 history≈250ms。
+- 已评估未采用：① 提示词追加紧凑/精简输出约束导致多数事实输出空列表或回退，召回显著下降 → 已回退；② GBNF 强制紧凑 JSON 在 0.6B 上造成空 memory list → 默认关闭（保留 debug opt 供研究）；③ 多消息批量推理：实时语音逐轮到达且本地异步不阻塞主链路，批量收益低、增加首结果延迟，不做；④ 空闲释放：设备 12GB 内存，JNI 常驻 RSS≈1.44GB（含 app 其他引擎），释放会丢失 KV 缓存并增加下次 0.8-1.6s 加载+2.3s 前缀重建，因此默认常驻并保留显式 release 接口；⑤ 历史上下文已限 6 条/300 字，继续裁剪影响指代解析，保持现状。
+- 准确率：`results/jni30.json` 30 条（应用真实 transcript 形式）：结构化 100%、召回 92.9%、精确率 68.6%、用例通过 80.0%、禁止项 0%；本地结果仅作 UNCONFIRMED 候选，不直接写长期记忆，最终准确率由云端权威决策保障；未以速度换准确率。
+
+## 6.5.6 模型协作收益评估 P1
+状态：PASS（16 条统一真实模型对比 + 复用本地 200 条/N=30 结果；禁止大规模付费评测）
+- 证据：`tools/phase6/eval65_collab.py` → `results/collab65.json`（16 条 cases30 单用户消息，隔离沙盒，真实 Flash + 真实 JNI localturnex，云端调用 17+16 次；另复用 `oper_zh_a1_200_rescored.json`：本地召回 98.9%/精确 77.6%/结构 100%，与 `jni30.json`：召回 92.9%/结构 100%）。
+| 策略 | 召回 | 精确率 | 用例通过 | 空期望误写 | 云调用 | 云 tokens(in/out) | 估算费用 | 流水线 P50/P95 | 查询命中/延迟 |
+|---|---|---|---|---|---|---|---|---|---|
+| A Flash 直接批量理解原始聊天 | 78.6% | 91.7% | 81.25% | 0% | 17 | 48536/3912 | ¥0.0131 | 2.83/4.06s | 66.7%/248ms |
+| B 本地 0.6B 候选→Flash 审核（当前默认） | 78.6% | 84.6% | 81.25% | 0% | 16 | 48358/4078 | ¥0.0134 | 5.86/8.30s* | 66.7%/250ms |
+| C 简单任务本地直写+复杂交 Flash（模拟守卫） | 85.7% | 83.3% | 81.25% | 25% | 5 | 15160/1193 | ¥0.0041 | 2.71/7.24s | 75.0%/253ms |
+（* B 为让候选先到而串行等待本地；真实生产本地异步不阻塞语音与云端批次；人物/关系归属错误 A/B/C 均 0；本轮 16 条全部 owner_male 归因正确。）
+- 结论与默认路由：C 可省约 69% 云调用与费用（每 16 条省 ¥0.009），但空期望场景误写 25%、schema 93.75%（F03 直接写入失败）→ 风险高于收益，不采用本地直写确认事实；默认保持「云端 Flash 为权威记忆决策，本地 0.6B 仅异步候选提示（B）」；对 Realtime 工具已即时保存的消息，本地推理直接跳过（state=already_saved），避免同一事实连续被本地+云端重复理解。A/B 在本小样本召回相同、A 精确率更高但 Phase6.4 大批量场景需要本地候选帮助召回（200 条本地召回 98.9%），保留本地候选作为辅助而非权威。
+- 微型分类器评估：程序守卫成本近乎 0、云端 Flash 费用约 ¥0.0003/条且准确率明显更稳，本轮不启动新分类模型训练。
+- 资源/体验：本地推理仅异步低优先级；perf65 资源见 VmRSS≈1.48GB、温度峰值≈50°C（设备后台 load 存在）；后台推理期间声纹/Sherpa 状态查询可响应；真实语音对话并发体验需真人（NOT TESTED）。
+
+## 6.5.7 历史记忆一致性检查 P1
+状态：PASS（沙盒注入验证 9/9；真实库只读检查 0 问题）
+- 实现：`MemoryAudit.kt` + debug `mem audit[/backup|repair|repair apply|rollback|lastbackup]`：只读审计 7 类明确证据问题（疑问/占位/超长污染画像、重复已确认画像、过期仍 ACTIVE 记忆、过期仍 ACTIVE 关系、画像引用非 ACTIVE 记忆、失效记忆残留向量、同主体功能谓词重复等 consistency）；同名实体仅信息提示不自动合并；修复前 SQLite `VACUUM INTO` 完整备份，应用仅处理明确证据项并写 undo 日志，可按 ID 回滚（含备份路径）。
+- 证据：`results/verify65_657.log` 9/9 PASS（沙盒注入 6 类错误 → 只读审计全部检出且二次审计不变 → 备份存在 → 模拟修复 planned≥6 且不改库 → 应用后问题与 consistency 归零 → 回滚后原数据按解析恢复、undo 令牌消费）。
+- 真实库：先 `mem audit backup` 成功生成备份，再只读 `mem audit` + 模拟修复 dry-run：repairable_count=0、consistency total=0、无待归属 owner 不一致（`results/audit65_real_summary.json`），未修改任何真实记忆。
+
+## 6.5.8 生产链路验收 P0
+状态：PASS（自动化 A-K 可测部分全部通过；真人语音/音频注入项单列 NOT TESTED）
+- 入口：`tools/phase6/accept65.py`（保留 accept64.py；区分机制/沙盒业务/真实模型/设备能力/L1 回归；不伪造音频/真人）；结果：`results/accept65_summary.json` 8/8 步骤 PASS、`accept65_full.log`。
+- 覆盖矩阵：
+  - A 单条姓名跨会话+重启回忆：verify65_652_653 A1-A6（未整理原始消息临时回忆、真实 Flash 回答“你叫安德”、强杀重开仍可回忆）。
+  - B 未手动注册自然认识：verify65_652_653 B1-B6（未知说话人自然姓名→临时档案→迟到声纹归属/成员命名/self 实体改写，不混入他人画像）。
+  - C 询问/质疑不改删记忆：verify65_651 A1-A3（“你是不是记错了/你说错了吧/你记得…吗”零动作、原记忆保留）；工具 save_memory 拒绝疑问句。
+  - D 双人交替与归属：verify65_652_653 B7-B11（双人偏好隔离、家庭共享双端可见可检索、owner 0 错误）；声纹乱序迟到按来源归属（模拟 claim）；真实音频乱序 NOT TESTED。
+  - E 关系变化/多跳：verify65_651 B1-B11（女友→老婆历史、前女友、多跳朋友配偶、反向查询、当前成员范围）；沿用 6.4 accept64 A/B/E/C。
+  - F 未整理消息即时回忆：verify65_652_653 A2-A9（姓名/女友姓名/物品位置/近期计划，未强制整理、未确认不落长期事实）。
+  - G 纠正/删除/恢复/过期：verify65_651 C1-C20（supersede/画像同步/遗忘级联/版本/合并回滚/并发）+ verify65_657（过期、审计修复回滚）+ 6.4 accept64 J（遗忘/恢复不复活）。
+  - H 本地模型与语音/声纹并发：verify65_654 D1-D3（后台 JNI 推理期间声纹/Sherpa 引擎状态查询可响应、无阻塞/崩溃）；真实语音对话并发（打断/回声/AEC/动画）NOT TESTED 真人。
+  - I 不依赖 ADB 本地模型：verify65_654 S1-S2/A1-A4/E1-E5（停 ADB llama-server，强杀重开按需加载与真实推理，source=jni）。
+  - J 失败/退出恢复：verify65_654 C1-C6（release/reload、badload 异常恢复、取消后恢复、全退出重开恢复）；verify65_652_653 A15-A16（云端失败保留待处理并恢复）；6.4 accept64 J7。
+  - K 原能力回归：accept65 K1-K4 声纹/家庭留言/记忆/人格 L1 只读全 PASS；原语音/闹钟/动画流畅度为真人项 NOT TESTED。
+- 需用户配合的最小真人测试集合（不阻塞以上自动化结论）：
+  1. 对着手机自然说“我叫X/我老婆叫Y”两次（不手动注册），确认首次提示声纹/身份已绑定，强杀重开再问名字；
+  2. 两人交替说几句共同旅行与各自偏好，其中一人长停顿制造声纹迟到/乱序，确认身份/私人记忆/留言不串；
+  3. 语音对话进行中确认本地推理后台运行（日志 LLAMA_JNI）时无卡顿、无明显回声/打断异常；
+  4. 目视/试听原语音唤醒、闹钟提醒、留言播报、声纹识别、动画流畅度。
+
+---
+
 # Phase 6.4：模型驱动的记忆理解与推论（基线 2cc55c4）
 
 ## 硬约束

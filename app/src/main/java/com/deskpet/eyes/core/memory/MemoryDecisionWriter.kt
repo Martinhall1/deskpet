@@ -39,6 +39,18 @@ class MemoryDecisionWriter(private val ctx: Context) {
 
     private val sensitive = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s?key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
 
+    /** 事务提交后才执行的副作用（向量索引/检索缓存/最近变更），避免后台线程读到未提交状态。 */
+    private val deferredEffects = ThreadLocal<MutableList<() -> Unit>?>()
+
+    private fun afterCommit(block: () -> Unit) {
+        val list = deferredEffects.get()
+        if (list != null) list.add(block) else block()
+    }
+
+    private fun changeAfterCommit(op: String, content: String, id: String) {
+        afterCommit { memory.recordChange(op, content, id) }
+    }
+
     fun apply(
         decisions: JSONArray,
         defaultSourceRef: String = "",
@@ -136,15 +148,38 @@ class MemoryDecisionWriter(private val ctx: Context) {
             return base.put("status", "skipped").put("ok", true).put("written", false).put("error", "tombstone")
         }
         return MemoryScopeContext.withScopedOwner(b.owner) {
-            when (d.action) {
-                "ADD" -> handleAdd(base, d, b, src, tombstones, engine, autoEvents)
-                "UPDATE" -> handleUpdate(base, d, b, src, tombstones, engine, supersedeMode = false, autoEvents = autoEvents)
-                "SUPERSEDE" -> handleUpdate(base, d, b, src, tombstones, engine, supersedeMode = true, autoEvents = autoEvents)
-                "LINK" -> handleLink(base, d, b, src, tombstones, engine)
-                "MERGE" -> handleMerge(base, d, b, src)
-                "RESOLVE" -> handleResolve(base, d, b, src, autoEvents)
-                "FORGET" -> handleForget(base, d, b, src)
-                else -> base.put("status", "skipped").put("ok", true).put("written", false)
+            val run = {
+                when (d.action) {
+                    "ADD" -> handleAdd(base, d, b, src, tombstones, engine, autoEvents)
+                    "UPDATE" -> handleUpdate(base, d, b, src, tombstones, engine, supersedeMode = false, autoEvents = autoEvents)
+                    "SUPERSEDE" -> handleUpdate(base, d, b, src, tombstones, engine, supersedeMode = true, autoEvents = autoEvents)
+                    "LINK" -> handleLink(base, d, b, src, tombstones, engine)
+                    "MERGE" -> handleMerge(base, d, b, src)
+                    "RESOLVE" -> handleResolve(base, d, b, src, autoEvents)
+                    "FORGET" -> handleForget(base, d, b, src)
+                    else -> base.put("status", "skipped").put("ok", true).put("written", false)
+                }
+            }
+            if (d.action !in MUTATING) {
+                run()
+            } else {
+                // Phase 6.5.1：每条写决策在单个 SQLite 事务内完成事实/画像/关系/别名/版本/来源更新，
+                // 任一步异常整体回滚，避免进程退出或异常造成部分成功；副作用在提交后执行。
+                val ddb = db
+                val ownTx = !ddb.inTransaction()
+                val effects = ArrayList<() -> Unit>()
+                deferredEffects.set(effects)
+                val res: JSONObject
+                try {
+                    if (ownTx) ddb.beginTransaction()
+                    res = run()
+                    if (ownTx) ddb.setTransactionSuccessful()
+                } finally {
+                    if (ownTx) try { ddb.endTransaction() } catch (_: Exception) {}
+                    deferredEffects.set(null)
+                }
+                for (e in effects) try { e() } catch (_: Exception) {}
+                res
             }
         }
     }
@@ -229,6 +264,30 @@ class MemoryDecisionWriter(private val ctx: Context) {
 
     private fun pendingWrite(b: OwnerBinding): Boolean = b.pending || (b.owner.isBlank() && !b.shared)
 
+    /** 待归属身份作用域：只能操作与自己来源消息绑定的记忆。 */
+    private fun memoryHasSource(memoryId: String, src: String): Boolean = try {
+        if (memoryId.isBlank() || src.isBlank()) false else db.rawQuery(
+            "SELECT 1 FROM memory_sources WHERE memory_id=? AND source_ref=? LIMIT 1",
+            arrayOf(memoryId, src),
+        ).use { it.moveToFirst() }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 已确认事实/明确纠正写入后：确认一致的推论，并把同一主体+谓词的旧未确认推论标记为失效（明确纠正优先于旧推论）。 */
+    private fun confirmAndDismissInferences(content: String, subjectRef: String, predicate: String, b: OwnerBinding, src: String) {
+        store.confirmInferences(b.owner, pendingWrite(b), content, src)
+        if (predicate.isBlank()) return
+        try {
+            db.execSQL(
+                "UPDATE memory_inferences SET status='DISMISSED', updated_at=? " +
+                    "WHERE owner=? AND owner_pending=? AND status='UNCONFIRMED' AND subject_ref=? AND predicate=?",
+                arrayOf(System.currentTimeMillis(), b.owner, if (pendingWrite(b)) 1 else 0, subjectRef, predicate),
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     // ---------------- 各动作 ----------------
 
     private fun handleAdd(
@@ -292,9 +351,10 @@ class MemoryDecisionWriter(private val ctx: Context) {
                 else -> { /* 已取代/归档的旧内容再次被明确陈述：按新事实写入，旧记录保留历史 */ }
             }
         }
-        // 单值属性（姓名/称呼/生日/城市/职业/雇主/位置）：同一主体同一谓词的新值取代旧值，但保留旧记录（valid_until）
+        // 单值属性（姓名/称呼/生日/城市/职业/雇主/位置）：同一主体同一谓词的新值取代旧值，但保留旧记录（valid_until）。
+        // 身份待归属(owner='')时不同未知说话人共用暂存主体，不能互相取代/覆盖，各自按来源保留，声纹迟到后再精确归属。
         var supersededId = ""
-        if (predicate.isNotEmpty() && predicate in FUNCTIONAL_PREDICATES) {
+        if (predicate.isNotEmpty() && predicate in FUNCTIONAL_PREDICATES && !b.pending) {
             val olds = repos.memories.listActive(limit = 1000).filter {
                 it.id != (existing?.id ?: "") && it.subjectRef == subject.id && it.predicate == predicate
             }
@@ -312,9 +372,15 @@ class MemoryDecisionWriter(private val ctx: Context) {
             validFrom, d.validUntil ?: 0L, expiresAt, supersededId,
             subjectKw = if (!isSelf) subject.name else "", label = d.label,
         ) ?: return base.put("status", "failed").put("ok", false).put("error", "insert_failed")
+        if (supersededId.isNotBlank()) {
+            try {
+                db.execSQL("UPDATE memories SET superseded_by=? WHERE id=?", arrayOf(m.id, supersededId))
+            } catch (_: Exception) {
+            }
+        }
         finishNewMemory(m, b, d, src, pk, pv, autoEvents)
-        // 推断确认：与用户新陈述一致的未确认推论升级为已确认（推论本身从不作为证据）
-        store.confirmInferences(b.owner, pendingWrite(b), content, src)
+        // 推断确认：与用户新陈述一致的未确认推论升级为已确认；同谓词的其他旧推论失效（推论本身从不作为证据）
+        confirmAndDismissInferences(content, subject.id, predicate, b, src)
         return base.put("status", if (supersededId.isNotBlank()) "updated" else "created").put("ok", true).put("written", true)
             .put("memory_id", m.id).put("entity_id", subject.id).put("superseded_id", supersededId)
     }
@@ -335,9 +401,16 @@ class MemoryDecisionWriter(private val ctx: Context) {
         if (!tid.isNullOrBlank()) {
             val info = ownerInfo(tid) ?: return base.put("status", "rejected").put("ok", false).put("error", "invalid_target")
             if (!ownerAllowed(info, b)) return base.put("status", "rejected").put("ok", false).put("error", "target_not_owned")
+            if (b.pending && !memoryHasSource(tid, src)) {
+                return base.put("status", "rejected").put("ok", false).put("error", "target_not_owned")
+            }
             if (info.status != "ACTIVE") return base.put("status", "rejected").put("ok", false).put("error", "target_not_active")
             old = repos.memories.get(tid) ?: return base.put("status", "rejected").put("ok", false).put("error", "invalid_target")
         } else {
+            // 待归属身份不能按主体+谓词改写其他未知说话人的暂存事实（共用暂存主体会串人），只按新增保留各自来源
+            if (b.pending) {
+                return handleAdd(base, d.copy(action = "ADD"), b, src, tombstones, engine, autoEvents)
+            }
             // 无 target：按 主体+谓词(+对象) 找当前有效旧事实
             val pred = normalizePredicate(d.effectivePredicate(), d.category, d.key, content.ifBlank { d.key })
             if (pred.isNotBlank()) {
@@ -430,6 +503,7 @@ class MemoryDecisionWriter(private val ctx: Context) {
         ) ?: return base.put("status", "failed").put("ok", false).put("error", "insert_failed")
         closeMemory(old, validFrom, m.id, src, if (supersedeMode) "supersede" else "update")
         finishNewMemory(m, b, d, src, pk, pv, autoEvents)
+        confirmAndDismissInferences(content, subjectRef, predicate, b, src)
         // 把旧事实的 superseded_by 指向新事实
         try {
             db.execSQL("UPDATE memories SET superseded_by=? WHERE id=?", arrayOf(m.id, old.id))
@@ -565,7 +639,7 @@ class MemoryDecisionWriter(private val ctx: Context) {
         if (label.isNotBlank()) {
             store.addAlias(to.id, label, "RELATION", b.owner, pendingWrite(b), src, at)
         }
-        store.confirmInferences(b.owner, pendingWrite(b), content, src)
+        confirmAndDismissInferences(content, subject.id, rel, b, src)
         return base.put("status", if (endedOld.isNotEmpty()) "updated" else "linked")
             .put("ok", true).put("written", true)
             .put("memory_id", m.id).put("relation_id", relRow?.id ?: "").put("entity_id", to.id)
@@ -604,11 +678,11 @@ class MemoryDecisionWriter(private val ctx: Context) {
             if (!repos.memories.update(merged)) return base.put("status", "failed").put("ok", false).put("error", "update_failed")
             store.recordVersion(old, "merge_old", src)
             store.recordVersion(merged, "merge", src)
-            memory.recordChange("updated", content, old.id)
+            changeAfterCommit("updated", content, old.id)
             syncProfileForMemory(merged)
         }
         if (src.isNotBlank()) repos.memories.addSource(old.id, "message", src, content.ifBlank { old.content }, d.evidenceType, b.owner)
-        store.confirmInferences(b.owner, pendingWrite(b), content.ifBlank { old.content }, src)
+        confirmAndDismissInferences(content.ifBlank { old.content }, old.subjectRef, old.predicate, b, src)
         return base.put("status", "merged").put("ok", true).put("written", true).put("memory_id", old.id)
     }
 
@@ -667,6 +741,9 @@ class MemoryDecisionWriter(private val ctx: Context) {
         if (!tid.isNullOrBlank()) {
             val info = ownerInfo(tid) ?: return base.put("status", "rejected").put("ok", false).put("error", "invalid_target")
             if (!ownerAllowed(info, b)) return base.put("status", "rejected").put("ok", false).put("error", "target_not_owned")
+            if (b.pending && !memoryHasSource(tid, src)) {
+                return base.put("status", "rejected").put("ok", false).put("error", "target_not_owned")
+            }
             val m = repos.memories.get(tid)
             val focus = d.objectRef.ifBlank { d.label }.ifBlank { d.value }
             if (m != null && m.status == MemoryStatus.ACTIVE && forgetMemoryRow(m, b, src, focus)) forgotten++
@@ -778,11 +855,18 @@ class MemoryDecisionWriter(private val ctx: Context) {
             repos.memories.addSource(m.id, "message", src, m.content.take(200), m.evidenceType, b.owner)
         }
         store.recordVersion(m, "create", src)
-        memory.recordChange("created", m.content, m.id)
+        changeAfterCommit("created", m.content, m.id)
         if (pk != null && pv != null && !b.shared) {
             try {
                 repos.profiles.put(pk, pv, m.confidence.coerceAtLeast(0.8f), m.id)
             } catch (_: Exception) {
+            }
+            // Phase 6.5.3：身份待归属时的自然姓名介绍 → 建立临时成员档案（来源消息绑定，后续声纹可归属）
+            if (pk == "姓名" && b.pending && src.isNotBlank()) {
+                try {
+                    com.deskpet.eyes.core.household.SpeakerProfileStore.get(appCtx).ensureTempMember(pv, src)
+                } catch (_: Exception) {
+                }
             }
         }
         if (autoEvents && (d.category == "PLAN" || d.category == "EPISODIC")) {
@@ -810,40 +894,11 @@ class MemoryDecisionWriter(private val ctx: Context) {
             )
         } catch (_: Exception) {
         }
-        memory.recordChange("superseded", old.content, old.id)
+        changeAfterCommit("superseded", old.content, old.id)
     }
 
     private fun forgetMemoryRow(m: Memory, b: OwnerBinding, src: String, focus: String = ""): Boolean {
-        if (!repos.memories.softDelete(m.id)) return false
-        if (focus.isBlank()) memory.recordTombstone(m) else memory.recordTombstoneFocused(m, focus)
-        memory.recordChange("forgotten", m.content, m.id)
-        val now = System.currentTimeMillis()
-        try {
-            db.execSQL(
-                "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 WHERE source_memory_id=? AND deleted_at IS NULL",
-                arrayOf(now.toString(), now.toString(), m.id),
-            )
-            // 兜底：画像由模型 profile 数组等无来源链接写入时，按值包含关系清理，避免遗忘后画像残留/复活
-            db.execSQL(
-                "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 " +
-                    "WHERE deleted_at IS NULL AND source_memory_id IS NULL AND value<>'' AND ? LIKE '%' || value || '%'",
-                arrayOf(now.toString(), now.toString(), m.content),
-            )
-        } catch (_: Exception) {
-        }
-        try {
-            db.execSQL(
-                "UPDATE memory_relations SET status='ENDED', valid_until=?, updated_at=? WHERE memory_id=? AND status='ACTIVE'",
-                arrayOf(now.toString(), now.toString(), m.id),
-            )
-        } catch (_: Exception) {
-        }
-        store.recordVersion(m.copy(version = m.version + 1), "forget", src)
-        try {
-            EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", m.id))
-        } catch (_: Exception) {
-        }
-        return true
+        return memory.forgetCascade(m, "forget", src, focus) { run -> afterCommit(run) }
     }
 
     private fun relationOfMemory(memoryId: String): com.deskpet.eyes.core.domain.MemoryRelation? {

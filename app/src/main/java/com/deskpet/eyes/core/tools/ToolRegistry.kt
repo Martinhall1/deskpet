@@ -144,7 +144,7 @@ object ToolRegistry {
         .put(
             fn(
                 "save_memory",
-                "保存用户明确要求记住的个人信息（喜好、习惯、计划等）。不要保存密码、验证码、证件、密钥。shared=true 表示家庭共享记忆（两位成员都能用），否则只属于当前说话人。",
+                "保存用户明确要求记住或重要自我介绍的个人信息（姓名、称呼、家人/伴侣、喜好、习惯、物品位置、近期计划等）。疑问、质疑、猜测、助手建议不要保存；不要保存密码、验证码、证件、密钥。shared=true 表示家庭共享记忆（两位成员都能用），否则只属于当前说话人。",
                 JSONObject()
                     .put("content", p("string", "要记住的事实，如 用户喜欢喝拿铁"))
                     .put("type", p("string", "BASIC_INFO/PREFERENCE/PROJECT/EXPLICIT_MEMORY"))
@@ -164,7 +164,7 @@ object ToolRegistry {
         .put(
             fn(
                 "update_memory",
-                "修改一条已有的长期记忆（用户纠正信息时使用）。",
+                "修改一条已有的长期记忆（用户明确纠正某条具体事实时使用；先用 search_memory 找到目标，不确定指哪条时不要修改）。",
                 JSONObject()
                     .put("id", p("string", "记忆 ID"))
                     .put("query", p("string", "按内容查找要修改的记忆"))
@@ -175,7 +175,7 @@ object ToolRegistry {
         .put(
             fn(
                 "forget_memory",
-                "删除/遗忘一条长期记忆（用户要求忘掉某事时使用）。",
+                "删除/遗忘一条长期记忆（用户明确要求忘掉某具体事实时使用）。用户只是询问或质疑回答时绝不调用；不确定对应哪条记忆时先 search_memory 或自然澄清，禁止删除最近一条。",
                 JSONObject()
                     .put("id", p("string", "记忆 ID"))
                     .put("query", p("string", "要遗忘的内容关键词")),

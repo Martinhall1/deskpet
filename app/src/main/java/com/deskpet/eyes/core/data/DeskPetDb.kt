@@ -34,6 +34,7 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
         migrateV7toV8(db)
         migrateV8toV9(db)
         migrateV9toV10(db)
+        migrateV10toV11(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -47,6 +48,19 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
         if (oldVersion < 8) migrateV7toV8(db)
         if (oldVersion < 9) migrateV8toV9(db)
         if (oldVersion < 10) migrateV9toV10(db)
+        if (oldVersion < 11) migrateV10toV11(db)
+    }
+
+    /**
+     * v11（Phase 6.5.1）：实体合并/回滚一致性。
+     * - memory_entity_merges 记录被迁移的推论 id 与合并时新增的别名 id，回滚时一并还原，避免部分成功/残留别名。
+     */
+    private fun migrateV10toV11(db: SQLiteDatabase) {
+        addColumn(db, "memory_entity_merges", "moved_inference_ids TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_entity_merges", "added_alias_ids TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_entity_merges", "moved_memory_refs TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_entity_merges", "moved_relation_refs TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_entity_merges", "moved_inference_refs TEXT NOT NULL DEFAULT ''")
     }
 
     /**
@@ -807,7 +821,7 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 10
+        const val DB_VERSION = 11
 
         const val SANDBOX_NAME = "deskpet_mem6_sandbox.db"
         const val PREFS_SANDBOX = "deskpet_mem6"

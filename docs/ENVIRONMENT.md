@@ -30,8 +30,16 @@
 | scrcpy | 5.1 (win64) | `%USERPROFILE%\.scrcpy\scrcpy-win64-v5.1` | 官方发布 zip，录制时 `ADB` 环境变量指向现有 adb，避免冲突 |
 | ffmpeg | 9.0.2（imageio-ffmpeg 自带） | Python 包 `imageio-ffmpeg` | 仅用于视频解码校验与关键帧提取 |
 | Android Studio | 未安装 | — | 本机探测未发现安装目录/最近工程记录；不影响命令行构建 |
+| Android NDK | 26.1.10909125 | `%LOCALAPPDATA%\Android\Sdk\ndk\26.1.10909125` | Phase 6.5.4 用 sdkmanager 安装，用于交叉编译 `libllama_jni.so`（arm64-v8a） |
+| CMake | 3.22.1 | `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1` | 同上，sdkmanager 安装；Gradle 主构建仍不依赖原生任务 |
 
-未安装/未使用：Android Studio、NDK、独立安装的 Gradle（均不需要）。模拟器仅 WSA/已有 emulator，不作为主目标。
+未安装/未使用：Android Studio、独立安装的 Gradle（均不需要）。模拟器仅 WSA/已有 emulator，不作为主目标。
+
+### Phase 6.5.4 Llama JNI 原生构建
+
+- 源码：llama.cpp tag `b13665`（浅克隆到 `%TEMP%\deskpet_llama_b13665`，ASCII 路径避免 unity 生成源码中文路径 include 失败）
+- 构建：`python tools/phase6/build_llama_jni.py [--clean]`（NDK 26.1 + CMake/Ninja，`GGML_CPU_KLEIDIAI=ON`、`GGML_CPU_ARM_ARCH=armv8.2-a+dotprod`、静态链接 llama/ggml，`llvm-strip --strip-unneeded`）
+- 产物：`app/src/main/jniLibs/arm64-v8a/libllama_jni.so`（约 7.25MB）；模型文件独立存放应用外部私有目录，不入 APK
 
 ## 用户级环境变量（已写入用户环境，未改系统级）
 

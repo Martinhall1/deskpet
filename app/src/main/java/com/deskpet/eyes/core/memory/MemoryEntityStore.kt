@@ -389,50 +389,149 @@ class MemoryEntityStore(private val ctx: Context) {
         val to = entityByIdRaw(toId) ?: return null
         if (from.status != "ACTIVE" || to.status != "ACTIVE") return null
         val now = System.currentTimeMillis()
+        val d = db()
+        val ownTx = !d.inTransaction()
         val movedMemories = ArrayList<String>()
+        val movedMemoryRefs = ArrayList<String>()
         val movedAliases = ArrayList<String>()
         val movedRelations = ArrayList<String>()
+        val movedRelationRefs = ArrayList<String>()
+        val movedInferences = ArrayList<String>()
+        val movedInferenceRefs = ArrayList<String>()
+        val addedAliases = ArrayList<String>()
         try {
-            db().rawQuery("SELECT id FROM memories WHERE subject_ref=? OR object_ref=?", arrayOf(fromId, fromId)).use { c ->
-                while (c.moveToNext()) movedMemories.add(c.getString(0))
+            if (ownTx) d.beginTransaction()
+            // 记忆引用（记录迁移的字段方向，回滚时只还原真正来自 from 的字段）
+            d.rawQuery("SELECT id,subject_ref,object_ref FROM memories WHERE subject_ref=? OR object_ref=?", arrayOf(fromId, fromId)).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    val subj = c.getString(1) == fromId
+                    val obj = c.getString(2) == fromId
+                    movedMemories.add(id)
+                    movedMemoryRefs.add("$id:${(if (subj) "S" else "")}${(if (obj) "O" else "")}")
+                }
             }
-            db().rawQuery("SELECT id FROM memory_entity_aliases WHERE entity_id=?", arrayOf(fromId)).use { c ->
-                while (c.moveToNext()) movedAliases.add(c.getString(0))
+            d.execSQL("UPDATE memories SET subject_ref=? WHERE subject_ref=?", arrayOf(toId, fromId))
+            d.execSQL("UPDATE memories SET object_ref=? WHERE object_ref=?", arrayOf(toId, fromId))
+            // 别名：目标已有相同 ACTIVE 别名时跳过（避免重复别名），其余迁移
+            val fromAliases = ArrayList<Triple<String, String, String>>()
+            d.rawQuery("SELECT id,alias,alias_type FROM memory_entity_aliases WHERE entity_id=?", arrayOf(fromId)).use { c ->
+                while (c.moveToNext()) fromAliases.add(Triple(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "NAME"))
             }
-            db().rawQuery("SELECT id FROM memory_relations WHERE from_entity=? OR to_entity=?", arrayOf(fromId, fromId)).use { c ->
-                while (c.moveToNext()) movedRelations.add(c.getString(0))
+            for ((aid, alias, type) in fromAliases) {
+                val dup = d.rawQuery(
+                    "SELECT 1 FROM memory_entity_aliases WHERE entity_id=? AND alias=? AND alias_type=? AND status='ACTIVE' LIMIT 1",
+                    arrayOf(toId, alias, type),
+                ).use { it.moveToFirst() }
+                if (dup) continue
+                d.execSQL("UPDATE memory_entity_aliases SET entity_id=? WHERE id=?", arrayOf(toId, aid))
+                movedAliases.add(aid)
             }
+            // 关系（记录方向）
+            d.rawQuery("SELECT id,from_entity,to_entity FROM memory_relations WHERE from_entity=? OR to_entity=?", arrayOf(fromId, fromId)).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    val f = c.getString(1) == fromId
+                    val t = c.getString(2) == fromId
+                    movedRelations.add(id)
+                    movedRelationRefs.add("$id:${(if (f) "F" else "")}${(if (t) "T" else "")}")
+                }
+            }
+            d.execSQL("UPDATE memory_relations SET from_entity=? WHERE from_entity=?", arrayOf(toId, fromId))
+            d.execSQL("UPDATE memory_relations SET to_entity=? WHERE to_entity=?", arrayOf(toId, fromId))
+            // 合并后产生自环或重复的 ACTIVE 关系：结束多余关系（回滚时按 E 标记恢复为 ACTIVE）
+            val movedRelSet = movedRelations.toSet()
+            val activeRows = ArrayList<Array<String>>()
+            d.rawQuery(
+                "SELECT id,from_entity,relation,to_entity FROM memory_relations WHERE status='ACTIVE' AND (from_entity=? OR to_entity=?) ORDER BY created_at ASC, id ASC",
+                arrayOf(toId, toId),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    activeRows.add(arrayOf(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: ""))
+                }
+            }
+            val seenKeys = HashSet<String>()
+            val endedByMerge = HashSet<String>()
+            for (row in activeRows) {
+                val rid = row[0]
+                val key = row[1] + "|" + row[2] + "|" + row[3]
+                val selfLoop = row[1] == row[3]
+                if ((selfLoop || key in seenKeys) && rid in movedRelSet) {
+                    d.execSQL(
+                        "UPDATE memory_relations SET status='ENDED', valid_until=?, updated_at=?, version=version+1 WHERE id=? AND status='ACTIVE'",
+                        arrayOf(now, now, rid),
+                    )
+                    endedByMerge.add(rid)
+                }
+                seenKeys.add(key)
+            }
+            if (endedByMerge.isNotEmpty()) {
+                for (i in movedRelationRefs.indices) {
+                    val ref = movedRelationRefs[i]
+                    val rid = ref.substringBefore(":")
+                    if (rid in endedByMerge) movedRelationRefs[i] = ref + ":E"
+                }
+            }
+            // 推论引用（记录方向）
+            d.rawQuery("SELECT id,subject_ref,object_ref FROM memory_inferences WHERE subject_ref=? OR object_ref=?", arrayOf(fromId, fromId)).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0)
+                    val s = c.getString(1) == fromId
+                    val o = c.getString(2) == fromId
+                    movedInferences.add(id)
+                    movedInferenceRefs.add("$id:${(if (s) "S" else "")}${(if (o) "O" else "")}")
+                }
+            }
+            d.execSQL("UPDATE memory_inferences SET subject_ref=? WHERE subject_ref=?", arrayOf(toId, fromId))
+            d.execSQL("UPDATE memory_inferences SET object_ref=? WHERE object_ref=?", arrayOf(toId, fromId))
+            // 目标实体补记原名称别名（记录 id 以便回滚移除）
+            if (from.name.isNotBlank()) {
+                val dupName = d.rawQuery(
+                    "SELECT 1 FROM memory_entity_aliases WHERE entity_id=? AND alias=? AND alias_type='NAME' AND status='ACTIVE' LIMIT 1",
+                    arrayOf(toId, from.name),
+                ).use { it.moveToFirst() }
+                if (!dupName) {
+                    val aliasId = Ids.newId()
+                    try {
+                        d.insert("memory_entity_aliases", null, ContentValues().apply {
+                            put("id", aliasId); put("entity_id", toId); put("owner", to.owner)
+                            put("alias", from.name); put("alias_type", "NAME"); put("status", "ACTIVE")
+                            put("valid_from", now); put("valid_until", 0); put("source_msg_id", "")
+                            put("created_at", now); put("updated_at", now)
+                        })
+                        addedAliases.add(aliasId)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            d.update("memory_entities", ContentValues().apply {
+                put("status", "MERGED"); put("merged_into", toId); put("updated_at", now); put("version", from.version + 1)
+            }, "id=?", arrayOf(fromId))
             val mergeId = Ids.newId()
-            db().beginTransaction()
-            try {
-                db().execSQL("UPDATE memories SET subject_ref=? WHERE subject_ref=?", arrayOf(toId, fromId))
-                db().execSQL("UPDATE memories SET object_ref=? WHERE object_ref=?", arrayOf(toId, fromId))
-                db().execSQL("UPDATE memory_entity_aliases SET entity_id=? WHERE entity_id=?", arrayOf(toId, fromId))
-                db().execSQL("UPDATE memory_relations SET from_entity=? WHERE from_entity=?", arrayOf(toId, fromId))
-                db().execSQL("UPDATE memory_relations SET to_entity=? WHERE to_entity=?", arrayOf(toId, fromId))
-                db().update("memory_entities", ContentValues().apply {
-                    put("status", "MERGED"); put("merged_into", toId); put("updated_at", now); put("version", from.version + 1)
-                }, "id=?", arrayOf(fromId))
-                db().insert("memory_entity_merges", null, ContentValues().apply {
-                    put("id", mergeId); put("owner", owner)
-                    put("from_entity", fromId); put("to_entity", toId)
-                    put("moved_memory_ids", movedMemories.joinToString(","))
-                    put("moved_alias_ids", movedAliases.joinToString(","))
-                    put("moved_relation_ids", movedRelations.joinToString(","))
-                    put("created_at", now); put("reverted_at", 0)
-                })
-                db().setTransactionSuccessful()
-            } finally {
-                db().endTransaction()
-            }
-            addAlias(toId, from.name, "NAME", to.owner, false, "")
-            Log.i(TAG, "MENT_MERGE memories=${movedMemories.size} aliases=${movedAliases.size} relations=${movedRelations.size}")
+            d.insert("memory_entity_merges", null, ContentValues().apply {
+                put("id", mergeId); put("owner", owner)
+                put("from_entity", fromId); put("to_entity", toId)
+                put("moved_memory_ids", movedMemories.joinToString(","))
+                put("moved_alias_ids", movedAliases.joinToString(","))
+                put("moved_relation_ids", movedRelations.joinToString(","))
+                put("moved_inference_ids", movedInferences.joinToString(","))
+                put("added_alias_ids", addedAliases.joinToString(","))
+                put("moved_memory_refs", movedMemoryRefs.joinToString(","))
+                put("moved_relation_refs", movedRelationRefs.joinToString(","))
+                put("moved_inference_refs", movedInferenceRefs.joinToString(","))
+                put("created_at", now); put("reverted_at", 0)
+            })
+            if (ownTx) d.setTransactionSuccessful()
+            Log.i(TAG, "MENT_MERGE memories=${movedMemories.size} aliases=${movedAliases.size} relations=${movedRelations.size} inferences=${movedInferences.size}")
+            MemorySearch2.invalidateCaches(appCtx)
             return JSONObject().put("ok", true).put("merge_id", mergeId)
                 .put("moved_memories", movedMemories.size).put("moved_aliases", movedAliases.size)
-                .put("moved_relations", movedRelations.size)
+                .put("moved_relations", movedRelations.size).put("moved_inferences", movedInferences.size)
         } catch (e: Exception) {
             Log.w(TAG, "MENT_MERGE_FAIL ${e.javaClass.simpleName}")
             return null
+        } finally {
+            if (ownTx) try { d.endTransaction() } catch (_: Exception) {}
         }
     }
 
@@ -446,53 +545,112 @@ class MemoryEntityStore(private val ctx: Context) {
     }
 
     private fun restoreMergeInner(mergeId: String): Boolean {
-        val row = arrayOfNulls<String>(5)
+        val row = arrayOfNulls<String>(10)
         db().rawQuery(
-            "SELECT from_entity,to_entity,moved_memory_ids,moved_alias_ids,moved_relation_ids FROM memory_entity_merges WHERE id=? AND reverted_at=0",
+            "SELECT from_entity,to_entity,moved_memory_ids,moved_alias_ids,moved_relation_ids," +
+                "moved_inference_ids,added_alias_ids,moved_memory_refs,moved_relation_refs,moved_inference_refs " +
+                "FROM memory_entity_merges WHERE id=? AND reverted_at=0",
             arrayOf(mergeId),
         ).use { c ->
-            if (c.moveToNext()) for (i in 0 until 5) row[i] = c.getString(i)
+            if (c.moveToNext()) for (i in 0 until 10) row[i] = c.getString(i)
         }
         val fromId = row[0]
+        val toId = row[1] ?: ""
         if (fromId.isNullOrBlank()) return false
         val memIds = row[2].orEmpty().split(",").filter { it.isNotBlank() }
         val aliasIds = row[3].orEmpty().split(",").filter { it.isNotBlank() }
         val relIds = row[4].orEmpty().split(",").filter { it.isNotBlank() }
+        val infIds = row[5].orEmpty().split(",").filter { it.isNotBlank() }
+        val addedAliasIds = row[6].orEmpty().split(",").filter { it.isNotBlank() }
+        val memRefs = row[7].orEmpty().split(",").filter { it.isNotBlank() }
+        val relRefs = row[8].orEmpty().split(",").filter { it.isNotBlank() }
+        val infRefs = row[9].orEmpty().split(",").filter { it.isNotBlank() }
         val now = System.currentTimeMillis()
-        db().beginTransaction()
+        val d = db()
+        val ownTx = !d.inTransaction()
         try {
-            for (id in memIds) {
-                db().execSQL("UPDATE memories SET subject_ref=? WHERE id=? AND subject_ref=?", arrayOf(fromId, id, row[1] ?: ""))
+            if (ownTx) d.beginTransaction()
+            if (memRefs.isNotEmpty()) {
+                for (ref in memRefs) {
+                    val p = ref.split(":")
+                    val id = p.getOrNull(0) ?: continue
+                    val dir = p.getOrNull(1) ?: ""
+                    if (dir.contains("S")) d.execSQL("UPDATE memories SET subject_ref=? WHERE id=? AND subject_ref=?", arrayOf(fromId, id, toId))
+                    if (dir.contains("O")) d.execSQL("UPDATE memories SET object_ref=? WHERE id=? AND object_ref=?", arrayOf(fromId, id, toId))
+                }
+            } else {
+                // 兼容 v10 旧合并记录（未记录方向）：按 id 集合还原
+                for (id in memIds) {
+                    d.execSQL("UPDATE memories SET subject_ref=? WHERE id=? AND subject_ref=?", arrayOf(fromId, id, toId))
+                    d.execSQL("UPDATE memories SET object_ref=? WHERE id=? AND object_ref=?", arrayOf(fromId, id, toId))
+                }
             }
-            for (id in memIds) {
-                db().execSQL("UPDATE memories SET object_ref=? WHERE id=? AND object_ref=?", arrayOf(fromId, id, row[1] ?: ""))
+            for (id in aliasIds) d.execSQL("UPDATE memory_entity_aliases SET entity_id=? WHERE id=?", arrayOf(fromId, id))
+            for (id in addedAliasIds) try { d.delete("memory_entity_aliases", "id=?", arrayOf(id)) } catch (_: Exception) {}
+            if (relRefs.isNotEmpty()) {
+                for (ref in relRefs) {
+                    val p = ref.split(":")
+                    val id = p.getOrNull(0) ?: continue
+                    val dir = p.getOrNull(1) ?: ""
+                    if (dir.contains("F")) d.execSQL("UPDATE memory_relations SET from_entity=? WHERE id=? AND from_entity=?", arrayOf(fromId, id, toId))
+                    if (dir.contains("T")) d.execSQL("UPDATE memory_relations SET to_entity=? WHERE id=? AND to_entity=?", arrayOf(fromId, id, toId))
+                    if (p.getOrNull(2) == "E") {
+                        d.execSQL(
+                            "UPDATE memory_relations SET status='ACTIVE', valid_until=0, updated_at=?, version=version+1 WHERE id=?",
+                            arrayOf(now, id),
+                        )
+                    }
+                }
+            } else {
+                for (id in relIds) {
+                    d.execSQL("UPDATE memory_relations SET from_entity=? WHERE id=? AND from_entity=?", arrayOf(fromId, id, toId))
+                    d.execSQL("UPDATE memory_relations SET to_entity=? WHERE id=? AND to_entity=?", arrayOf(fromId, id, toId))
+                }
             }
-            for (id in aliasIds) db().execSQL("UPDATE memory_entity_aliases SET entity_id=? WHERE id=?", arrayOf(fromId, id))
-            for (id in relIds) db().execSQL("UPDATE memory_relations SET from_entity=? WHERE id=? AND from_entity=?", arrayOf(fromId, id, row[1] ?: ""))
-            for (id in relIds) db().execSQL("UPDATE memory_relations SET to_entity=? WHERE id=? AND to_entity=?", arrayOf(fromId, id, row[1] ?: ""))
-            db().update("memory_entities", ContentValues().apply {
+            if (infRefs.isNotEmpty()) {
+                for (ref in infRefs) {
+                    val p = ref.split(":")
+                    val id = p.getOrNull(0) ?: continue
+                    val dir = p.getOrNull(1) ?: ""
+                    if (dir.contains("S")) d.execSQL("UPDATE memory_inferences SET subject_ref=? WHERE id=? AND subject_ref=?", arrayOf(fromId, id, toId))
+                    if (dir.contains("O")) d.execSQL("UPDATE memory_inferences SET object_ref=? WHERE id=? AND object_ref=?", arrayOf(fromId, id, toId))
+                }
+            } else {
+                for (id in infIds) {
+                    d.execSQL("UPDATE memory_inferences SET subject_ref=? WHERE id=? AND subject_ref=?", arrayOf(fromId, id, toId))
+                    d.execSQL("UPDATE memory_inferences SET object_ref=? WHERE id=? AND object_ref=?", arrayOf(fromId, id, toId))
+                }
+            }
+            d.update("memory_entities", ContentValues().apply {
                 put("status", "ACTIVE"); put("merged_into", ""); put("updated_at", now)
             }, "id=?", arrayOf(fromId))
-            db().update("memory_entity_merges", ContentValues().apply { put("reverted_at", now) }, "id=?", arrayOf(mergeId))
-            db().setTransactionSuccessful()
+            d.update("memory_entity_merges", ContentValues().apply { put("reverted_at", now) }, "id=?", arrayOf(mergeId))
+            if (ownTx) d.setTransactionSuccessful()
+            Log.i(TAG, "MENT_MERGE_RESTORE memories=${memIds.size} relations=${relIds.size} inferences=${infIds.size}")
+            MemorySearch2.invalidateCaches(appCtx)
+            return true
         } finally {
-            db().endTransaction()
+            if (ownTx) try { d.endTransaction() } catch (_: Exception) {}
         }
-        Log.i(TAG, "MENT_MERGE_RESTORE memories=${memIds.size}")
-        return true
     }
 
     fun recentMerges(limit: Int = 10): List<JSONObject> {
         val out = ArrayList<JSONObject>()
         try {
             db().rawQuery(
-                "SELECT id,from_entity,to_entity,moved_memory_ids,created_at,reverted_at FROM memory_entity_merges ORDER BY created_at DESC LIMIT ?",
+                "SELECT id,from_entity,to_entity,moved_memory_ids,moved_alias_ids,moved_relation_ids,moved_inference_ids," +
+                    "added_alias_ids,created_at,reverted_at FROM memory_entity_merges ORDER BY created_at DESC LIMIT ?",
                 arrayOf(limit.toString()),
             ).use { c ->
                 while (c.moveToNext()) out.add(
                     JSONObject().put("id", c.getString(0)).put("from_entity", c.getString(1))
-                        .put("to_entity", c.getString(2)).put("moved_memories", c.getString(3).orEmpty().split(",").count { it.isNotBlank() })
-                        .put("created_at", c.getLong(4)).put("reverted_at", c.getLong(5))
+                        .put("to_entity", c.getString(2))
+                        .put("moved_memories", c.getString(3).orEmpty().split(",").count { it.isNotBlank() })
+                        .put("moved_aliases", c.getString(4).orEmpty().split(",").count { it.isNotBlank() })
+                        .put("moved_relations", c.getString(5).orEmpty().split(",").count { it.isNotBlank() })
+                        .put("moved_inferences", c.getString(6).orEmpty().split(",").count { it.isNotBlank() })
+                        .put("added_aliases", c.getString(7).orEmpty().split(",").count { it.isNotBlank() })
+                        .put("created_at", c.getLong(8)).put("reverted_at", c.getLong(9))
                 )
             }
         } catch (_: Exception) {
@@ -616,6 +774,64 @@ class MemoryEntityStore(private val ctx: Context) {
         false
     }
 
+    // ---------------- 一致性检查（只读，Phase 6.5.1） ----------------
+
+    /** 只读一致性检查：返回各类不一致计数（0 表示一致），用于独立 SQLite 验证与历史修复前检查。 */
+    fun consistencyReport(): JSONObject {
+        val out = JSONObject().put("ok", true)
+        val checks = linkedMapOf(
+            "active_memory_deleted_at" to "SELECT COUNT(*) FROM memories WHERE status='ACTIVE' AND deleted_at IS NOT NULL",
+            "deleted_memory_active_profile" to
+                "SELECT COUNT(*) FROM user_profiles p JOIN memories m ON p.source_memory_id=m.id " +
+                "WHERE p.deleted_at IS NULL AND (m.status!='ACTIVE' OR m.deleted_at IS NOT NULL)",
+            "deleted_memory_active_relation" to
+                "SELECT COUNT(*) FROM memory_relations r JOIN memories m ON r.memory_id=m.id " +
+                "WHERE r.status='ACTIVE' AND (m.status!='ACTIVE' OR m.deleted_at IS NOT NULL)",
+            "active_relation_missing_entity" to
+                "SELECT COUNT(*) FROM memory_relations r WHERE r.status='ACTIVE' AND (" +
+                "NOT EXISTS(SELECT 1 FROM memory_entities e WHERE e.id=r.from_entity AND e.status='ACTIVE') OR " +
+                "NOT EXISTS(SELECT 1 FROM memory_entities e WHERE e.id=r.to_entity AND e.status='ACTIVE'))",
+            "active_alias_missing_entity" to
+                "SELECT COUNT(*) FROM memory_entity_aliases a WHERE a.status='ACTIVE' AND " +
+                "NOT EXISTS(SELECT 1 FROM memory_entities e WHERE e.id=a.entity_id AND e.status='ACTIVE')",
+            "active_relation_orphan_memory" to
+                "SELECT COUNT(*) FROM memory_relations r WHERE r.status='ACTIVE' AND r.memory_id<>'' AND " +
+                "NOT EXISTS(SELECT 1 FROM memories m WHERE m.id=r.memory_id AND m.status='ACTIVE' AND m.deleted_at IS NULL)",
+            "active_self_relation" to
+                "SELECT COUNT(*) FROM memory_relations WHERE status='ACTIVE' AND from_entity=to_entity",
+            "duplicate_functional_predicate" to
+                "SELECT COUNT(*) FROM (SELECT subject_ref,predicate,COUNT(*) c FROM memories " +
+                "WHERE status='ACTIVE' AND deleted_at IS NULL AND predicate IN ('name','nickname','birthday','city','job','employer','location') " +
+                "GROUP BY owner,subject_ref,predicate HAVING c>1)",
+            "merge_state_mismatch" to
+                "SELECT (SELECT COUNT(*) FROM memory_entity_merges g JOIN memory_entities e ON e.id=g.from_entity " +
+                "WHERE g.reverted_at=0 AND e.status<>'MERGED') + " +
+                "(SELECT COUNT(*) FROM memory_entity_merges g JOIN memory_entities e ON e.id=g.from_entity " +
+                "WHERE g.reverted_at>0 AND e.status='MERGED')",
+            "unconfirmed_inference_merged_entity" to
+                "SELECT COUNT(*) FROM memory_inferences i WHERE i.status='UNCONFIRMED' AND (" +
+                "EXISTS(SELECT 1 FROM memory_entities e WHERE e.id=i.subject_ref AND e.status='MERGED') OR " +
+                "EXISTS(SELECT 1 FROM memory_entities e WHERE e.id=i.object_ref AND e.status='MERGED'))",
+            "orphan_memory_source" to
+                "SELECT COUNT(*) FROM memory_sources s WHERE NOT EXISTS(SELECT 1 FROM memories m WHERE m.id=s.memory_id)",
+            "deleted_memory_vector" to
+                "SELECT COUNT(*) FROM memory_vectors v WHERE EXISTS(SELECT 1 FROM memories m WHERE m.id=v.memory_id AND m.status!='ACTIVE')",
+        )
+        var total = 0
+        for ((name, sql) in checks) {
+            var n = -1
+            try {
+                db().rawQuery(sql, null).use { c -> if (c.moveToFirst()) n = c.getInt(0) }
+            } catch (e: Exception) {
+                Log.w(TAG, "MCONSIST_CHECK_FAIL ${e.javaClass.simpleName}")
+            }
+            if (n > 0) total += n
+            out.put(name, n)
+        }
+        out.put("total", total)
+        return out
+    }
+
     // ---------------- 上下文/提示词片段 ----------------
 
     fun promptEntitiesBlock(limit: Int = 14): String {
@@ -715,49 +931,85 @@ class MemoryEntityStore(private val ctx: Context) {
     fun resolveQuery(queryRaw: String): QueryEntities {
         val q = queryRaw.trim()
         if (q.isEmpty()) return QueryEntities()
-        val historical = HISTORY_MARKERS.any { q.contains(it) }
-        val selfIds = LinkedHashSet<String>()
-        for (e in visibleEntities(limit = 200)) if (e.id.startsWith("self:")) selfIds.add(e.id)
+        val now = System.currentTimeMillis()
         val relsAll = visibleRelations(includeEnded = true, limit = 400)
+        val allEntities = visibleEntities(limit = 300)
+        val steps = parseRelationSteps(q)
+        val historical = HISTORY_MARKERS.any { q.contains(it) } ||
+            steps.any { it.historical || it.label.startsWith("前") }
+
+        // 1) 实体名称/别名提及（记录出现位置，用于判断关系起点）
+        val mentioned = LinkedHashMap<String, MemoryEntity>()
+        val mentionedPos = HashMap<String, Int>()
+        for (e in allEntities) {
+            if (e.id.startsWith("self:")) continue
+            if (e.name.length >= 2) {
+                val idx = q.indexOf(e.name)
+                if (idx >= 0) {
+                    mentioned[e.id] = e
+                    mentionedPos[e.id] = idx
+                    continue
+                }
+            }
+            val hit = aliases(e.id).firstOrNull { it.status == "ACTIVE" && it.alias.length >= 2 && q.contains(it.alias) }
+            if (hit != null) {
+                mentioned[e.id] = e
+                mentionedPos[e.id] = q.indexOf(hit.alias)
+            }
+        }
+
+        // 2) 关系链解析：起点（本人或查询中先于关系词提到的人）→ 逐跳有向/反向关系
+        //    - 每一跳都校验起点/终点/方向/生效时间/关系状态/当前成员可见范围；
+        //    - 历史表达只作用于紧邻其后的关系跳（"前女友" 或 “以前的+关系词”），
+        //      避免“我老婆以前喜欢什么”把当前婚姻关系误判为已结束；
+        //    - 支持自己、配偶、朋友、朋友的配偶等多跳查询，不会把同类型关系的其他实体混进来。
         val current = LinkedHashMap<String, MemoryEntity>()
         val history = LinkedHashMap<String, MemoryEntity>()
         var labelMatched = ""
-
-        // 1) 关系称谓匹配（含“前女友/前妻”等历史表达）
-        for ((label, code) in RELATION_LABELS) {
-            if (!q.contains(label)) continue
-            val isHistoryTerm = label.startsWith("前")
-            val wantHistory = historical || isHistoryTerm
-            val codeNorm = normalizeRelation(code)
-            for (r in relsAll) {
-                if (r.relation != codeNorm) continue
-                if (r.fromEntity !in selfIds && !q.contains(label)) continue
-                val target = entityById(r.toEntity) ?: continue
-                if (r.status == "ACTIVE" && !isHistoryTerm) {
-                    current[target.id] = target
-                    labelMatched = label
-                } else if (wantHistory) {
-                    history[target.id] = target
-                    labelMatched = label
+        if (steps.isNotEmpty()) {
+            val first = steps.first()
+            val anchors = LinkedHashMap<String, MemoryEntity>()
+            for ((id, e) in mentioned) {
+                val pos = mentionedPos[id] ?: continue
+                if (pos < first.start) anchors[id] = e
+            }
+            if (anchors.isEmpty()) {
+                for (e in allEntities) if (e.id.startsWith("self:")) anchors[e.id] = e
+            }
+            var candidates = anchors.values.toList()
+            var lastHistorical = false
+            for (step in steps) {
+                labelMatched = step.label
+                lastHistorical = step.historical
+                val next = LinkedHashMap<String, MemoryEntity>()
+                for (cur in candidates) {
+                    val curIsSelf = cur.id.startsWith("self:")
+                    for (r in relsAll) {
+                        val rCode = normalizeRelation(r.relation)
+                        val labelOk = rCode == step.code || (r.label.isNotBlank() && r.label == step.label)
+                        if (!labelOk) continue
+                        val forward = r.fromEntity == cur.id
+                        val reverse = !forward && r.toEntity == cur.id && !curIsSelf && reverseMatch(step.code, rCode)
+                        if (!forward && !reverse) continue
+                        if (!relationTimeOk(r, step.historical, now)) continue
+                        val otherId = if (forward) r.toEntity else r.fromEntity
+                        if (otherId == cur.id) continue
+                        val other = entityById(otherId) ?: continue
+                        next[other.id] = other
+                    }
                 }
+                candidates = next.values.toList()
+                if (candidates.isEmpty()) break
             }
-            if (current.isNotEmpty() || history.isNotEmpty()) break
-        }
-        // 2) 实体名称/别名提及
-        val mentioned = LinkedHashMap<String, MemoryEntity>()
-        for (e in visibleEntities(limit = 300)) {
-            if (e.id.startsWith("self:")) continue
-            if (e.name.length >= 2 && q.contains(e.name)) {
-                mentioned[e.id] = e
-                continue
-            }
-            if (aliases(e.id).any { it.status == "ACTIVE" && it.alias.length >= 2 && q.contains(it.alias) }) {
-                mentioned[e.id] = e
+            if (candidates.isNotEmpty()) {
+                if (lastHistorical) for (e in candidates) history[e.id] = e
+                else for (e in candidates) current[e.id] = e
             }
         }
+
         // 3) 一跳关联
         val oneHop = LinkedHashMap<String, MemoryEntity>()
-        val seeds = (current.values + mentioned.values).map { it.id }.toSet()
+        val seeds = (current.values + history.values + mentioned.values).map { it.id }.toSet()
         for (r in relsAll) {
             if (r.status != "ACTIVE") continue
             if (r.toEntity in seeds) {
@@ -775,6 +1027,66 @@ class MemoryEntityStore(private val ctx: Context) {
             historical = historical,
             relationLabelMatched = labelMatched,
         )
+    }
+
+    private data class RelationStep(val label: String, val code: String, val start: Int, val end: Int, val historical: Boolean)
+
+    /** 解析查询中的关系称谓链（最长匹配、按出现顺序），历史标记只作用于其后紧邻的关系跳。 */
+    private fun parseRelationSteps(q: String): List<RelationStep> {
+        val labels = RELATION_LABELS.keys.sortedByDescending { it.length }
+        val markers = historyMarkerPositions(q)
+        val out = ArrayList<RelationStep>()
+        var i = 0
+        var prevEnd = 0
+        while (i < q.length) {
+            var matched: String? = null
+            for (l in labels) {
+                if (q.startsWith(l, i)) {
+                    matched = l
+                    break
+                }
+            }
+            if (matched != null) {
+                val code = normalizeRelation(RELATION_LABELS[matched] ?: "")
+                if (code.isNotEmpty()) {
+                    val forced = matched.startsWith("前")
+                    val markerBetween = markers.any { it < i && it >= prevEnd }
+                    out.add(RelationStep(matched, code, i, i + matched.length, forced || markerBetween))
+                }
+                prevEnd = i + matched.length
+                i += matched.length
+            } else {
+                i++
+            }
+        }
+        return out
+    }
+
+    private fun historyMarkerPositions(q: String): List<Int> {
+        val out = ArrayList<Int>()
+        for (m in HISTORY_MARKERS) {
+            var idx = q.indexOf(m)
+            while (idx >= 0) {
+                out.add(idx)
+                idx = q.indexOf(m, idx + 1)
+            }
+        }
+        return out
+    }
+
+    private fun relationTimeOk(r: MemoryRelation, wantHistory: Boolean, now: Long): Boolean {
+        return if (wantHistory) {
+            r.status != "ACTIVE" && (r.validUntil == 0L || r.validUntil <= now)
+        } else {
+            r.status == "ACTIVE" &&
+                (r.validFrom == 0L || r.validFrom <= now) &&
+                (r.validUntil == 0L || r.validUntil > now)
+        }
+    }
+
+    private fun reverseMatch(stepCode: String, relCode: String): Boolean {
+        if (stepCode in SYMMETRIC_RELATIONS && relCode == stepCode) return true
+        return INVERSE_RELATIONS[stepCode] == relCode
     }
 
     companion object {
@@ -821,6 +1133,10 @@ class MemoryEntityStore(private val ctx: Context) {
         private val EXCLUSIVE_GROUPS = mapOf(
             "GIRLFRIEND" to "PARTNER", "BOYFRIEND" to "PARTNER", "SPOUSE" to "PARTNER",
         )
+
+        /** 反向查询同义关系（仅用于非本人起点，且仅对语义明确的对称/互逆关系开放）。 */
+        private val SYMMETRIC_RELATIONS = setOf("SPOUSE", "FRIEND", "COLLEAGUE", "ROOMMATE", "BROTHER", "SISTER")
+        private val INVERSE_RELATIONS = mapOf("GIRLFRIEND" to "BOYFRIEND", "BOYFRIEND" to "GIRLFRIEND")
 
         fun normalizeRelation(raw: String): String {
             val t = raw.trim()

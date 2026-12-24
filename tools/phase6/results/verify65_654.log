@@ -1,0 +1,27 @@
+﻿stopped
+PASS S1 ADB llama-server stopped before test
+PASS S2 llama-server still absent after app relaunch
+PASS A1 backend=jni & library loaded in app process
+PASS A2 model file external & not bundled
+PASS A3 fresh process not preloaded
+PASS A4 app loads model independently (no server)
+PASS B1 real Chinese extraction jni
+PASS B2 relation extraction jni
+PASS B3 item location extraction jni
+PASS C1 release frees model/context
+PASS C2 auto reload after release
+PASS C3 bad model path fails gracefully
+PASS C4 recovered after bad load
+PASS C5 cancel aborts in-flight generation
+PASS C6 inference works after cancel
+PASS D1 async inference succeeds while other engines queried
+PASS D2 speaker/sherpa engine responsive during local inference
+PASS D3 speaker engine stays available
+RESOURCE {"VmRSS": "VmRSS:\t 1448360 kB", "VmHWM": "VmHWM:\t 1448740 kB"}
+PASS E1 release before final restart
+PASS E2 llama-server still absent after final restart
+PASS E3 fresh process loaded=false before demand load
+PASS E4 independent demand load after full app exit/relaunch
+PASS E5 still no ADB llama-server process
+
+=== verify65_654: 23/23 PASS ===

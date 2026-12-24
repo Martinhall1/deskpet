@@ -1,0 +1,48 @@
+﻿PASS A0 seed memory created
+PASS A1 say no-op: 你是不是记错了
+PASS A1 say no-op: 你说错了吧
+PASS A1 say no-op: 你记得我叫什么吗
+PASS A1 say no-op: 你记得我老婆叫什么吗
+PASS A1 say no-op: 你记得我喜欢喝咖啡吗
+PASS A2 existing memory preserved
+PASS A3 consistency after say
+PASS B0 seed link SELF->小雨
+PASS B0 seed link 阿强->小丽
+PASS B0 seed link SELF->大伟
+PASS B0 seed link 大伟->小芳
+PASS B0 seed link SELF->小刚
+PASS B0 seed link 小刚->小美
+PASS B1 我女朋友 only 小雨 (from/to filter)
+PASS B2 阿强的女朋友 only 小丽
+PASS B3 大伟的老婆 only 小芳
+PASS B4 我朋友的老婆 multi-hop
+PASS B5 女朋友->老婆 linked
+PASS B6 我老婆 only 小雨
+PASS B7 以前的女朋友 history 小雨
+PASS B8 前女友 history 小雨
+PASS B9 我老婆以前(属性历史) 仍是当前人物 小雨
+PASS B10 反向查询 小雨的老公=用户
+PASS B11 consistency after relations
+PASS C0 add name 安德
+PASS C1 profile 姓名=安德
+PASS C2 functional supersede only 小德 active
+PASS C3 profile synced to 小德
+PASS C4 consistency after supersede
+PASS C5 forget memory
+PASS C6 deleted memory not active
+PASS C7 deleted memory profile cleaned
+PASS C8 consistency after delete
+PASS C9 forget version recorded
+PASS C10 entities created
+PASS C11 inference/link seeded
+PASS C12 merge ok with moved counts
+PASS C13 merged alias & inference moved
+PASS C14 merged self-loop relation ended
+PASS C15 consistency after merge
+PASS C16 restore ok
+PASS C17 restored entity & alias cleaned
+PASS C18 restored inference & relation
+PASS C19 consistency after restore
+PASS C20 concurrent functional writes
+
+=== verify65_651: 46/46 PASS ===

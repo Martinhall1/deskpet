@@ -1,0 +1,32 @@
+﻿LOAD {"ok": true, "backend": "jni", "model_dir": "/storage/emulated/0/Android/data/com.deskpet.eyes/files/models", "model_path": "/storage/emulated/0/Android/data/com.deskpet.eyes/files/models/model.gguf", "load": {"ok": true, "reused": false, "loaded": true, "backend": "jni", "load_ms": 1583}, "jni": {"
+1/30 F01 ok=True items=1 lat=3.853 prompt=2204 gen=1646 out=53
+2/30 F02 ok=True items=2 lat=3.341 prompt=278 gen=3061 out=110
+3/30 F03 ok=True items=1 lat=2.209 prompt=268 gen=1939 out=73
+4/30 F04 ok=True items=1 lat=2.403 prompt=324 gen=2078 out=67
+5/30 F05 ok=True items=1 lat=2.217 prompt=321 gen=1895 out=66
+6/30 F06 ok=True items=1 lat=1.97 prompt=251 gen=1718 out=58
+7/30 F07 ok=True items=1 lat=2.689 prompt=538 gen=2149 out=65
+8/30 F08 ok=True items=1 lat=2.01 prompt=253 gen=1755 out=60
+9/30 F09 ok=True items=1 lat=2.6 prompt=300 gen=2295 out=69
+10/30 F10 ok=True items=1 lat=2.889 prompt=475 gen=2411 out=75
+11/30 F11 ok=True items=1 lat=3.386 prompt=308 gen=3076 out=90
+12/30 F12 ok=True items=2 lat=4.715 prompt=351 gen=4361 out=127
+13/30 F13 ok=True items=2 lat=7.442 prompt=442 gen=6998 out=137
+14/30 F14 ok=True items=1 lat=3.274 prompt=235 gen=3037 out=64
+15/30 F15 ok=True items=1 lat=3.631 prompt=296 gen=3333 out=71
+16/30 F16 ok=True items=1 lat=3.134 prompt=283 gen=2850 out=57
+17/30 F17 ok=True items=3 lat=7.754 prompt=498 gen=7254 out=152
+18/30 F18 ok=True items=1 lat=3.886 prompt=319 gen=3564 out=71
+19/30 F19 ok=True items=1 lat=3.622 prompt=328 gen=3293 out=65
+20/30 F20 ok=True items=1 lat=3.892 prompt=512 gen=3378 out=72
+21/30 F21 ok=True items=1 lat=3.815 prompt=441 gen=3372 out=69
+22/30 F22 ok=True items=1 lat=3.258 prompt=403 gen=2853 out=64
+23/30 F23 ok=True items=1 lat=4.131 prompt=271 gen=3858 out=78
+24/30 F24 ok=True items=1 lat=3.888 prompt=244 gen=3642 out=72
+25/30 F25 ok=True items=1 lat=3.767 prompt=289 gen=3476 out=68
+26/30 F26 ok=True items=1 lat=3.227 prompt=234 gen=2990 out=57
+27/30 F27 ok=True items=1 lat=3.266 prompt=309 gen=2955 out=61
+28/30 F28 ok=True items=1 lat=3.387 prompt=325 gen=3061 out=60
+29/30 F29 ok=True items=1 lat=3.914 prompt=305 gen=3608 out=71
+30/30 F30 ok=True items=1 lat=3.574 prompt=302 gen=3270 out=64
+saved D:\Codex\22-手机宠物\tools\phase6\results/jni30.json wall_s 116.1

@@ -1,0 +1,839 @@
+{
+ "meta": {
+  "source": "app-jni",
+  "cases": 30,
+  "wall_s": 116.1
+ },
+ "results": [
+  {
+   "id": "F01",
+   "tag": "姓名",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.853,
+   "prompt_ms": 2204,
+   "gen_ms": 1646,
+   "reused_tokens": 0,
+   "tokens_in": 582,
+   "tokens_out": 53,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户身份张三",
+     "value": "用户的名字是张三。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F02",
+   "tag": "姓名-唤醒口语",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.341,
+   "prompt_ms": 278,
+   "gen_ms": 3061,
+   "reused_tokens": 554,
+   "tokens_in": 586,
+   "tokens_out": 110,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "李雷的姓名",
+     "value": "用户的名字是李雷。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    },
+    {
+     "key": "助手的称呼",
+     "value": "在对话中，助手称呼用户为“朵朵”，用户确认了这个名字。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F03",
+   "tag": "称呼",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.209,
+   "prompt_ms": 268,
+   "gen_ms": 1939,
+   "reused_tokens": 558,
+   "tokens_in": 586,
+   "tokens_out": 73,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "名字变更",
+     "value": "用户在对话中表示希望以后称呼他们为“小张”，表明他们希望在未来的互动中使用这个名字。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F04",
+   "tag": "自我介绍",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.403,
+   "prompt_ms": 324,
+   "gen_ms": 2078,
+   "reused_tokens": 554,
+   "tokens_in": 584,
+   "tokens_out": 67,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户身份和年龄",
+     "value": "用户的名字是王芳，她30岁，是一名护士。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F05",
+   "tag": "人物关系",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.217,
+   "prompt_ms": 321,
+   "gen_ms": 1895,
+   "reused_tokens": 556,
+   "tokens_in": 586,
+   "tokens_out": 66,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "妻子李娜的爱好",
+     "value": "用户提到他们的妻子叫李娜，她喜欢吃火锅。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F06",
+   "tag": "偏好",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 1.97,
+   "prompt_ms": 251,
+   "gen_ms": 1718,
+   "reused_tokens": 556,
+   "tokens_in": 580,
+   "tokens_out": 58,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "喜欢拿铁",
+     "value": "用户表示他们喜欢喝拿铁。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F07",
+   "tag": "偏好-更新",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.689,
+   "prompt_ms": 538,
+   "gen_ms": 2149,
+   "reused_tokens": 556,
+   "tokens_in": 605,
+   "tokens_out": 65,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "咖啡偏好变化",
+     "value": "用户表示他们以前喜欢喝咖啡，但现在更喜欢喝茶。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F08",
+   "tag": "否定偏好",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.01,
+   "prompt_ms": 253,
+   "gen_ms": 1755,
+   "reused_tokens": 556,
+   "tokens_in": 581,
+   "tokens_out": 60,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "不喜欢吃香菜",
+     "value": "用户表示他们不喜欢吃香菜。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F09",
+   "tag": "物品位置",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.6,
+   "prompt_ms": 300,
+   "gen_ms": 2295,
+   "reused_tokens": 556,
+   "tokens_in": 585,
+   "tokens_out": 69,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "钥匙在抽屉中",
+     "value": "用户提到钥匙已经放在抽屉里，表明钥匙目前处于抽屉中。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "EPISODIC",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F10",
+   "tag": "物品位置-更新",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 2.889,
+   "prompt_ms": 475,
+   "gen_ms": 2411,
+   "reused_tokens": 554,
+   "tokens_in": 601,
+   "tokens_out": 75,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "钥匙位置变化",
+     "value": "用户之前将钥匙放在抽屉里，后来将钥匙放到背包里，现在钥匙在背包中。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F11",
+   "tag": "事件-计划",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.386,
+   "prompt_ms": 308,
+   "gen_ms": 3076,
+   "reused_tokens": 554,
+   "tokens_in": 582,
+   "tokens_out": 90,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "下周三的香港出差计划",
+     "value": "用户计划在即将到来的星期三（具体日期不详）前往香港出差（确切日期尚未确定），并收到了助手的建议，强调在旅行中注意安全。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PLAN",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F12",
+   "tag": "事件-进展",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 4.715,
+   "prompt_ms": 351,
+   "gen_ms": 4361,
+   "reused_tokens": 564,
+   "tokens_in": 596,
+   "tokens_out": 127,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "下周三的香港出差",
+     "value": "用户计划在下周三（具体日期不详）前往香港出差（确切日期未说明）。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PLAN",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    },
+    {
+     "key": "已订好香港机票",
+     "value": "用户已经订好了前往香港的机票。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "EPISODIC",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F13",
+   "tag": "事件-完成",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 7.442,
+   "prompt_ms": 442,
+   "gen_ms": 6998,
+   "reused_tokens": 557,
+   "tokens_in": 597,
+   "tokens_out": 137,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "即将到来的香港出差",
+     "value": "用户计划在即将到来的星期天（具体日期不详）前往香港出差，助手对此表示认可。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PLAN",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    },
+    {
+     "key": "香港旅行的积极体验",
+     "value": "用户从香港返回后，觉得这次旅行非常愉快，助手对此表示认可。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F14",
+   "tag": "疑问句",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.274,
+   "prompt_ms": 235,
+   "gen_ms": 3037,
+   "reused_tokens": 556,
+   "tokens_in": 578,
+   "tokens_out": 64,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "助手未提供名字",
+     "value": "在当前对话中，助手告知用户他们之前没有提供名字。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F15",
+   "tag": "疑问句",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.631,
+   "prompt_ms": 296,
+   "gen_ms": 3333,
+   "reused_tokens": 554,
+   "tokens_in": 581,
+   "tokens_out": 71,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "李娜的女友喜欢吃火锅",
+     "value": "在一次对话中，用户提到他们的妻子喜欢吃火锅，并询问助手是否还记得这一点。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F16",
+   "tag": "否定-纠正身份",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.134,
+   "prompt_ms": 283,
+   "gen_ms": 2850,
+   "reused_tokens": 554,
+   "tokens_in": 580,
+   "tokens_out": 57,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "职业身份",
+     "value": "用户表示他们不是医生，而是程序员。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F17",
+   "tag": "纠正",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 7.754,
+   "prompt_ms": 498,
+   "gen_ms": 7254,
+   "reused_tokens": 556,
+   "tokens_in": 604,
+   "tokens_out": 152,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户名字",
+     "value": "用户的名字是李四。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    },
+    {
+     "key": "助手名字",
+     "value": "助手的名字是张三。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    },
+    {
+     "key": "名字纠正",
+     "value": "用户在对话中纠正了助手的名字，称其为张三，表示他们之前的名字是李四。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F18",
+   "tag": "假设",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.886,
+   "prompt_ms": 319,
+   "gen_ms": 3564,
+   "reused_tokens": 554,
+   "tokens_in": 584,
+   "tokens_out": 71,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "明天计划跑步",
+     "value": "用户计划在第二天（具体日期未说明）去公园跑步，前提是第二天没有下雨。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PLAN",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F19",
+   "tag": "遗忘",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.622,
+   "prompt_ms": 328,
+   "gen_ms": 3293,
+   "reused_tokens": 554,
+   "tokens_in": 585,
+   "tokens_out": 65,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "忘记咖啡偏好",
+     "value": "用户表示他们之前提到过对咖啡的偏好，但忘记了这一偏好。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F20",
+   "tag": "多轮指代",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.892,
+   "prompt_ms": 512,
+   "gen_ms": 3378,
+   "reused_tokens": 554,
+   "tokens_in": 600,
+   "tokens_out": 72,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "猫团子的特征",
+     "value": "用户拥有一只名叫团子的猫，团子特别喜欢吃鱼。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F21",
+   "tag": "多轮指代",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.815,
+   "prompt_ms": 441,
+   "gen_ms": 3372,
+   "reused_tokens": 556,
+   "tokens_in": 597,
+   "tokens_out": 69,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "购买的红轴键盘",
+     "value": "用户最近购买了一款新键盘，其轴体为红色。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F22",
+   "tag": "双人交替",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.258,
+   "prompt_ms": 403,
+   "gen_ms": 2853,
+   "reused_tokens": 556,
+   "tokens_in": 593,
+   "tokens_out": 64,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户对猫和狗的偏好",
+     "value": "用户表示他们喜欢猫和狗。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PREFERENCE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F23",
+   "tag": "闲聊",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 4.131,
+   "prompt_ms": 271,
+   "gen_ms": 3858,
+   "reused_tokens": 554,
+   "tokens_in": 578,
+   "tokens_out": 78,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "今天天气好",
+     "value": "在当前对话中（具体日期未说明），用户表示今天天气非常好，助手回应说阳光很好，用户对此表示认可。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F24",
+   "tag": "闲聊",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.888,
+   "prompt_ms": 244,
+   "gen_ms": 3642,
+   "reused_tokens": 554,
+   "tokens_in": 575,
+   "tokens_out": 72,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "助手的感谢",
+     "value": "在一次简短的交流中，用户向助手表示感谢，助手回应说：“不客气。”",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F25",
+   "tag": "否定偏好",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.767,
+   "prompt_ms": 289,
+   "gen_ms": 3476,
+   "reused_tokens": 554,
+   "tokens_in": 580,
+   "tokens_out": 68,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "饮食偏好：不辣",
+     "value": "用户表示他们不太能吃辣，表明他们对辛辣食物的偏好较低。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F26",
+   "tag": "住处",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.227,
+   "prompt_ms": 234,
+   "gen_ms": 2990,
+   "reused_tokens": 556,
+   "tokens_in": 577,
+   "tokens_out": 57,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户居住地杭州",
+     "value": "用户表示他们住在杭州。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F27",
+   "tag": "工作",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.266,
+   "prompt_ms": 309,
+   "gen_ms": 2955,
+   "reused_tokens": 556,
+   "tokens_in": 584,
+   "tokens_out": 61,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户职业",
+     "value": "用户在一家互联网公司担任后端开发。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F28",
+   "tag": "生日",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.387,
+   "prompt_ms": 325,
+   "gen_ms": 3061,
+   "reused_tokens": 556,
+   "tokens_in": 586,
+   "tokens_out": 60,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "用户生日",
+     "value": "用户表示他们的生日是5月20日。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F29",
+   "tag": "爱好",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.914,
+   "prompt_ms": 305,
+   "gen_ms": 3608,
+   "reused_tokens": 556,
+   "tokens_in": 581,
+   "tokens_out": 71,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "每周六羽毛球例行",
+     "value": "用户表示他们每周六都去打羽毛球，表明这是一个固定的每周例行活动。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "FACT",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  },
+  {
+   "id": "F30",
+   "tag": "过敏",
+   "json_ok": true,
+   "schema_ok": true,
+   "latency_s": 3.574,
+   "prompt_ms": 302,
+   "gen_ms": 3270,
+   "reused_tokens": 556,
+   "tokens_in": 579,
+   "tokens_out": 64,
+   "source": "jni",
+   "error": "",
+   "items": [
+    {
+     "key": "花生过敏",
+     "value": "用户表示他们对花生过敏，这表明他们对花生的敏感性。",
+     "memory_type": "UserMemory",
+     "tags": [],
+     "action": "ADD",
+     "category": "PROFILE",
+     "subject_ref": "SELF",
+     "evidence_type": "UNCONFIRMED"
+    }
+   ]
+  }
+ ]
+}

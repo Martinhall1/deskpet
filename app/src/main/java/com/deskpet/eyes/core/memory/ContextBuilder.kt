@@ -65,6 +65,23 @@ class ContextBuilder(ctx: Context) {
         } catch (_: Exception) {
         }
 
+        // Phase 6.5.2：尚未整理的原始消息临时回忆（提供真实原始消息依据，明确不是已确认事实）
+        try {
+            val pending = PendingRecall.recent(appCtx, limit = 8, excludeSessionId = currentSessionId)
+            if (pending.isNotEmpty()) {
+                sb.append("待整理的最新原始消息（尚未整理确认，只能作为临时回忆线索，不是已确认的长期事实；与已确认画像/长期记忆冲突时，以已确认的当前事实为准）：\n")
+                for (p in pending) {
+                    val who = when (p.speaker) {
+                        "owner_male" -> "男主人"
+                        "owner_female" -> "女主人"
+                        else -> "身份未确认"
+                    }
+                    sb.append("- [").append(who).append("] ").append(p.text.replace('\n', ' ').take(100)).append('\n')
+                }
+            }
+        } catch (_: Exception) {
+        }
+
         // P4.7 短期/临时状态：只在未过期时注入，过期自动失效（不写入长期事实）
         val nowMs = System.currentTimeMillis()
         val temp = try {
@@ -198,5 +215,95 @@ class ContextBuilder(ctx: Context) {
 
     companion object {
         private const val TAG = "DeskPetVoice"
+    }
+}
+
+/**
+ * Phase 6.5.2 未整理消息的临时回忆（只读原始 messages 表，不写长期事实）。
+ *
+ * - 只返回 consolidated_until_ts 之后的真实用户原始消息（最终转录已同步落库，重启后仍在）；
+ * - 按当前身份作用域过滤（已确认成员只看本人；身份未确认只看未归属/未知说话人的暂存消息）；
+ * - 已遗忘（墓碑/来源记忆已删除）、已删除消息、敏感信息不参与临时回忆；
+ * - 与已确认事实冲突时由上下文提示明确“以当前已确认事实为准”。
+ */
+object PendingRecall {
+
+    data class Item(val uuid: String, val text: String, val speaker: String, val createdAt: Long)
+
+    fun consolidatedUntil(ctx: Context): Long = try {
+        ctx.applicationContext.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+            .getLong("consolidated_until_ts", 0L)
+    } catch (_: Exception) {
+        0L
+    }
+
+    fun recent(ctx: Context, limit: Int = 8, excludeSessionId: Long = Long.MIN_VALUE): List<Item> {
+        val app = ctx.applicationContext
+        val out = ArrayList<Item>()
+        val until = consolidatedUntil(app)
+        val tombstones = try { MemoryManager(app).tombstoneTerms() } catch (_: Exception) { emptyList() }
+        val scope = com.deskpet.eyes.core.household.MemoryScopeContext
+        val args = ArrayList<String>()
+        args.add(until.toString())
+        val scopeCond = if (!scope.identityKnown || scope.currentOwner.isBlank()) {
+            "(m.speaker IS NULL OR m.speaker='' OR m.speaker='unknown')"
+        } else {
+            args.add(scope.currentOwner)
+            "m.speaker=?"
+        }
+        val sessionCond = if (excludeSessionId != Long.MIN_VALUE) {
+            args.add(excludeSessionId.toString())
+            " AND (m.session_id IS NULL OR m.session_id != ?)"
+        } else ""
+        args.add((limit * 3).toString())
+        val sql = "SELECT m.uuid,m.text,m.speaker,m.ts FROM messages m " +
+            "WHERE m.role='user' AND m.deleted_at IS NULL AND m.ts > ? AND $scopeCond$sessionCond " +
+            "AND m.text NOT LIKE '%测试第%' AND m.text NOT LIKE 'DEBUG%' AND m.text NOT LIKE '%测试主动关怀语音%' " +
+            "AND NOT EXISTS (SELECT 1 FROM memory_sources s JOIN memories del ON s.memory_id=del.id " +
+            "WHERE s.source_ref=m.uuid AND del.status='DELETED') " +
+            "ORDER BY m.id DESC LIMIT ?"
+        try {
+            com.deskpet.eyes.core.data.DeskPetDb.get(app).readableDatabase.rawQuery(sql, args.toTypedArray()).use { c ->
+                while (c.moveToNext() && out.size < limit) {
+                    val text = (c.getString(1) ?: "").trim()
+                    if (text.length < 2) continue
+                    if (MemoryRules.containsSensitive(text)) continue
+                    if (MemoryRules.isTombstoned(text, tombstones)) continue
+                    if (text.endsWith("吗") || text.endsWith("吗？") || text.endsWith("吗?")) continue
+                    if ((text.startsWith("你") || text.startsWith("您")) && MemoryRules.looksQuestion(text)) continue
+                    out.add(Item(c.getString(0) ?: "", text, c.getString(2) ?: "", c.getLong(3)))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /** 该消息是否已经通过工具/模型写入过有效长期记忆（整理时标注，避免重复提取同一事实）。 */
+    fun hasActiveSource(ctx: Context, messageUuid: String): Boolean {
+        if (messageUuid.isBlank()) return false
+        return try {
+            com.deskpet.eyes.core.data.DeskPetDb.get(ctx.applicationContext).readableDatabase.rawQuery(
+                "SELECT 1 FROM memory_sources s JOIN memories m ON s.memory_id=m.id " +
+                    "WHERE s.source_ref=? AND m.status='ACTIVE' AND m.deleted_at IS NULL LIMIT 1",
+                arrayOf(messageUuid),
+            ).use { it.moveToFirst() }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 该消息产生的某条记忆已被用户遗忘/删除：不再从该消息重新提取（避免遗忘内容复活）。 */
+    fun hasDeletedSource(ctx: Context, messageUuid: String): Boolean {
+        if (messageUuid.isBlank()) return false
+        return try {
+            com.deskpet.eyes.core.data.DeskPetDb.get(ctx.applicationContext).readableDatabase.rawQuery(
+                "SELECT 1 FROM memory_sources s JOIN memories m ON s.memory_id=m.id " +
+                    "WHERE s.source_ref=? AND m.status='DELETED' LIMIT 1",
+                arrayOf(messageUuid),
+            ).use { it.moveToFirst() }
+        } catch (_: Exception) {
+            false
+        }
     }
 }

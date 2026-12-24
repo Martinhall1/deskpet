@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.MessageDigest
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -58,6 +59,8 @@ data class MemoryInferenceResult(
     val model: String = "",
     val error: String = "",
     val schemaOk: Boolean = true,
+    /** 实际推理来源：jni / http / cloud / mock。 */
+    val source: String = "",
 )
 
 data class MemoryDecision(
@@ -303,6 +306,23 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
         ""
     }
 
+    /** Phase 6.5.4：优先应用内 JNI 推理（libllama_jni.so）；仅在库不可用或显式配置 http 时回退旧本地服务。 */
+    fun prefersJni(): Boolean = LlamaEngine.available() && prefs.getString("local_backend", "jni") != "http"
+
+    fun threads(): Int = prefs.getInt("local_threads", 4).coerceIn(1, 8)
+    fun setThreads(t: Int) = prefs.edit().putInt("local_threads", t.coerceIn(1, 8)).apply()
+
+    fun modelFile(): File? {
+        return try {
+            val f = File(LocalModelServerManager.get(appCtx).modelPath())
+            if (f.exists() && f.length() > 10_000_000L) f else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @Volatile var lastRawPreview: String = ""
+
     @Volatile private var healthAt = 0L
     @Volatile private var healthOk = false
     @Volatile private var lastHealthDetail = ""
@@ -331,6 +351,9 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
 
     override fun available(): Boolean {
         if (!enabled()) return false
+        if (prefersJni()) {
+            return LlamaEngine.isLoaded() || modelFile() != null
+        }
         val now = System.currentTimeMillis()
         if (now - healthAt < 5000L) return healthOk
         // 主线程禁止网络：改为后台刷新并返回上次结果（引擎工作线程会同步刷新）
@@ -345,33 +368,73 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
         return refreshHealth()
     }
 
-    /** 预加载：委托本地服务管理器启动/探活（模型独立目录，不打包 APK；失败安全降级）。 */
+    /** 预加载：JNI 模式在应用进程内加载模型；HTTP 模式沿用本地服务管理器（失败安全降级）。 */
     fun load(): JSONObject {
+        if (prefersJni()) {
+            val f = modelFile()
+            if (f == null) {
+                healthAt = 0L
+                healthOk = false
+                return JSONObject().put("ok", false).put("backend", "jni").put("error", "model_missing")
+                    .put("model_dir", modelDir()).put("model_path", LocalModelServerManager.get(appCtx).modelPath())
+                    .put("jni", LlamaEngine.status())
+            }
+            val r = LlamaEngine.load(f.absolutePath, 2048, threads())
+            healthAt = 0L
+            healthOk = r.optBoolean("ok", false)
+            return JSONObject().put("ok", r.optBoolean("ok", false)).put("backend", "jni")
+                .put("model_dir", modelDir()).put("model_path", f.absolutePath)
+                .put("load", r).put("jni", LlamaEngine.status()).put("error", r.optString("error"))
+        }
         val mgr = LocalModelServerManager.get(appCtx)
         val server = mgr.ensureRunning()
         healthAt = 0L
         val ok = refreshHealth()
         return JSONObject().put("ok", ok || server.optBoolean("ok", false))
-            .put("base_url", baseUrl()).put("model_dir", modelDir())
-            .put("health_detail", lastHealthDetail)
-            .put("server", server)
+            .put("backend", "http").put("base_url", baseUrl()).put("model_dir", modelDir())
+            .put("health_detail", lastHealthDetail).put("server", server)
     }
 
-    /** 释放：结束应用启动的本地推理进程并清理连接/健康缓存。 */
+    /** 释放：释放 JNI 模型/上下文并结束本地服务，清理连接与健康缓存。 */
     fun release(): JSONObject {
         val stopped = try { LocalModelServerManager.get(appCtx).stop() } catch (_: Exception) { JSONObject().put("ok", false) }
+        val jni = if (LlamaEngine.available()) LlamaEngine.release() else JSONObject().put("ok", true).put("skipped", true)
         healthAt = 0L
         healthOk = false
         try {
             client.connectionPool.evictAll()
         } catch (_: Exception) {
         }
-        return JSONObject().put("ok", true).put("released", true).put("server", stopped)
+        return JSONObject().put("ok", true).put("released", true).put("server", stopped).put("jni", jni)
     }
 
     override fun infer(input: MemoryInferInput): MemoryInferenceResult {
         val t0 = System.currentTimeMillis()
         val prompt = buildPrompt(input)
+        if (prefersJni()) {
+            val f = modelFile() ?: return fail(t0, "model_missing", source = "jni")
+            if (!LlamaEngine.isLoaded()) {
+                val lr = LlamaEngine.load(f.absolutePath, 2048, threads())
+                if (!lr.optBoolean("ok", false)) return fail(t0, "load_failed:" + lr.optString("error"), source = "jni")
+            }
+            val timeoutMs = prefs.getLong("local_timeout_ms", 35_000L).coerceIn(3000L, 60_000L)
+            val opts = (if (prefs.getBoolean("local_opt_prefix", true)) 1 else 0) or
+                (if (prefs.getBoolean("local_opt_early_stop", true)) 2 else 0) or
+                (if (prefs.getBoolean("local_opt_grammar", false)) 4 else 0)
+            val g = LlamaEngine.generate(
+                prompt = buildChatPrompt(prompt),
+                maxTokens = 384,
+                temperature = 0f,
+                topP = 1f,
+                topK = 40,
+                seed = 42,
+                timeoutMs = timeoutMs,
+                opts = opts,
+            )
+            if (!g.ok) return fail(t0, g.error.ifBlank { "jni_generate_failed" }, g.tokensIn, g.tokensOut, source = "jni")
+            lastRawPreview = g.text.take(1200)
+            return parseGenerated(g.text, input, t0, g.tokensIn, g.tokensOut, "jni")
+        }
         val body = JSONObject()
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
             .put("temperature", 0.0)
@@ -388,7 +451,7 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
             client.newCall(req).execute().use { r ->
                 val raw = r.body?.string() ?: ""
                 if (!r.isSuccessful) {
-                    return fail(t0, "http_${r.code}")
+                    return fail(t0, "http_${r.code}", source = "http")
                 }
                 val payload = JSONObject(raw)
                 text = payload.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
@@ -398,11 +461,20 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
                 tout = usage.optInt("completion_tokens", 0)
             }
         } catch (e: Exception) {
-            return fail(t0, e.javaClass.simpleName)
+            return fail(t0, e.javaClass.simpleName, source = "http")
         }
-        val json = extractJson(text) ?: return fail(t0, "invalid_json", tin, tout)
-        val list = json.optJSONArray("memory list") ?: json.optJSONArray("memory_list")
-            ?: return fail(t0, "schema_missing_list", tin, tout)
+        lastRawPreview = text.take(1200)
+        return parseGenerated(text, input, t0, tin, tout, "http")
+    }
+
+    /** 统一解析本地模型输出：HTTP/JNI 共用同一套 JSON 与候选构造逻辑。 */
+    private fun parseGenerated(text: String, input: MemoryInferInput, t0: Long, tin: Int, tout: Int, source: String): MemoryInferenceResult {
+        val json = extractJson(text)
+        val list = json?.optJSONArray("memory list") ?: json?.optJSONArray("memory_list") ?: extractMemoryListFallback(text)
+        if (list == null) {
+            return if (json != null) fail(t0, "schema_missing_list", tin, tout, source)
+            else fail(t0, "invalid_json", tin, tout, source)
+        }
         val out = ArrayList<MemoryDecision>()
         for (i in 0 until minOf(list.length(), 8)) {
             val it = list.optJSONObject(i) ?: continue
@@ -435,11 +507,67 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
             )
         }
         val ms = System.currentTimeMillis() - t0
-        return MemoryInferenceResult(true, out, ms, tin, tout, id)
+        return MemoryInferenceResult(true, out, ms, tin, tout, id, "", true, source)
     }
 
-    private fun fail(t0: Long, err: String, tin: Int = 0, tout: Int = 0): MemoryInferenceResult =
-        MemoryInferenceResult(false, emptyList(), System.currentTimeMillis() - t0, tin, tout, id, err, schemaOk = err == "invalid_json" || err == "schema_missing_list")
+    /** 容错解析：模型输出被截断/尾部重复时，若 "memory list" 数组本身完整，仍可提取候选（不因 summary 未闭合丢弃有效内容）。 */
+    private fun extractMemoryListFallback(text: String): JSONArray? {
+        val key = when {
+            text.contains("\"memory list\"") -> "\"memory list\""
+            text.contains("\"memory_list\"") -> "\"memory_list\""
+            else -> return null
+        }
+        val k = text.indexOf(key)
+        val start = text.indexOf('[', k)
+        if (start < 0) return null
+        var depth = 0
+        var inStr = false
+        var esc = false
+        for (i in start until text.length) {
+            val c = text[i]
+            if (inStr) {
+                if (esc) esc = false
+                else if (c == '\\') esc = true
+                else if (c == '"') inStr = false
+            } else {
+                when (c) {
+                    '"' -> inStr = true
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) {
+                            return try { JSONArray(text.substring(start, i + 1)) } catch (_: Exception) { null }
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun buildChatPrompt(prompt: String): String {
+        // MemOperator-0.6B 使用 ChatML 模板；与原 llama-server --jinja + enable_thinking=false 保持一致
+        return "<|im_start|>user\n$prompt<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    }
+
+    fun statusJson(): JSONObject = JSONObject()
+        .put("backend", if (prefersJni()) "jni" else "http")
+        .put("enabled", enabled())
+        .put("available", available())
+        .put("model_dir", modelDir())
+        .put("model_path", LocalModelServerManager.get(appCtx).modelPath())
+        .put("model_exists", modelFile() != null)
+        .put("threads", threads())
+        .put("opt_prefix_cache", prefs.getBoolean("local_opt_prefix", true))
+        .put("opt_early_stop", prefs.getBoolean("local_opt_early_stop", true))
+        .put("opt_grammar", prefs.getBoolean("local_opt_grammar", false))
+        .put("jni", LlamaEngine.status())
+        .put("server", LocalModelServerManager.get(appCtx).status())
+        .put("base_url", baseUrl())
+
+    private fun fail(t0: Long, err: String, tin: Int = 0, tout: Int = 0, source: String = "http"): MemoryInferenceResult =
+        MemoryInferenceResult(false, emptyList(), System.currentTimeMillis() - t0, tin, tout, id, err,
+            schemaOk = err == "invalid_json" || err == "schema_missing_list", source = source)
 
     private fun buildPrompt(input: MemoryInferInput): String {
         val sb = StringBuilder()
@@ -750,6 +878,7 @@ class MemoryInferenceRouter(private val ctx: Context) {
         .put("mode", mode())
         .put("local_enabled", local.enabled())
         .put("local_available", local.available())
+        .put("local_backend", if (local.prefersJni()) "jni" else "http")
         .put("local_model_dir", local.modelDir())
         .put("local_base_url", local.baseUrl())
         .put("cloud_enabled", cloud.cloudEnabled())
@@ -795,6 +924,11 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
     private fun processTurn(messageId: String, sessionId: Long, turnId: Int, text: String, owner: String) {
         if (!memory.isMemoryAllowed()) {
             upsertState(messageId, sessionId, turnId, owner, "SKIPPED", 0, 0, "memory_disabled", 0)
+            return
+        }
+        // 同一事实已有可靠结果（如 Realtime 工具已即时保存并绑定该消息来源）时不再跑本地模型重复理解
+        if (PendingRecall.hasActiveSource(appCtx, messageId)) {
+            upsertState(messageId, sessionId, turnId, owner, "SKIPPED", 0, 0, "already_saved", 0)
             return
         }
         ensureLocalServer()
@@ -1044,10 +1178,12 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
         }
     }
 
-    /** 本地服务不可用时按配置尝试自动拉起（异常恢复），失败不影响云端降级与语音主链路。 */
+    /** 本地服务不可用时按配置尝试自动拉起（异常恢复），失败不影响云端降级与语音主链路。
+     *  Phase 6.5.4：JNI 模式不依赖任何外部服务器，模型在异步推理线程内按需加载，无需拉起进程。 */
     private fun ensureLocalServer() {
         try {
             if (!router.localEnabled()) return
+            if (router.local.prefersJni()) return
             val mgr = LocalModelServerManager.get(appCtx)
             if (mgr.autoStart() && !mgr.health()) {
                 val r = mgr.ensureRunning()

@@ -254,7 +254,7 @@ class MemoryActivity : Activity() {
         val row = item("$text\n$meta", {
             AlertDialog.Builder(this).setTitle("删除这条记忆？").setMessage(text)
                 .setPositiveButton("删除") { _, _ ->
-                    repos.memories.softDelete(id)
+                    memory.forgetFromUi(id)
                     render()
                 }
                 .setNegativeButton("取消", null).show()

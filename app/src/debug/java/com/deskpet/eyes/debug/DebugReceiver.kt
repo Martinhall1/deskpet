@@ -1100,6 +1100,132 @@ class DebugReceiver : BroadcastReceiver() {
                 .put("local", com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.load())
                 .toString()
 
+            // ---------------- Phase 6.5.4 应用内 JNI 本地推理调试/验收 ----------------
+            cmd == "mem local status" ->
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.statusJson().toString()
+
+            cmd == "mem local load" ->
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.load().toString()
+
+            cmd == "mem local release" ->
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.release().toString()
+
+            cmd == "mem local cancel" -> {
+                com.deskpet.eyes.core.memory.LlamaEngine.cancel()
+                org.json.JSONObject().put("ok", true)
+                    .put("cancel_count", com.deskpet.eyes.core.memory.LlamaEngine.cancelCount).toString()
+            }
+
+            cmd.startsWith("mem local threads ") -> {
+                val n = cmd.removePrefix("mem local threads ").trim().toIntOrNull() ?: 4
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.setThreads(n)
+                org.json.JSONObject().put("ok", true).put("threads", n).toString()
+            }
+
+            cmd.startsWith("mem local opt ") -> {
+                // mem local opt <prefix_cache 0|1> <early_stop 0|1> [grammar 0|1]
+                val p = cmd.removePrefix("mem local opt ").trim().split(Regex("\\s+"))
+                val pre = context.getSharedPreferences("deskpet_mem6", Context.MODE_PRIVATE)
+                if (p.size >= 1) pre.edit().putBoolean("local_opt_prefix", p[0] != "0").apply()
+                if (p.size >= 2) pre.edit().putBoolean("local_opt_early_stop", p[1] != "0").apply()
+                if (p.size >= 3) pre.edit().putBoolean("local_opt_grammar", p[2] != "0").apply()
+                org.json.JSONObject().put("ok", true)
+                    .put("prefix_cache", pre.getBoolean("local_opt_prefix", true))
+                    .put("early_stop", pre.getBoolean("local_opt_early_stop", true))
+                    .put("grammar", pre.getBoolean("local_opt_grammar", false)).toString()
+            }
+
+            cmd.startsWith("mem local infer ") -> {
+                val text = cmd.removePrefix("mem local infer ").trim()
+                val local = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local
+                val t0 = System.currentTimeMillis()
+                val input = com.deskpet.eyes.core.memory.MemoryInferInput(
+                    messageId = "local-debug-${System.nanoTime()}", text = text, transcript = text,
+                    speakerLabel = "", related = emptyList(),
+                )
+                val r = local.infer(input)
+                val ds = org.json.JSONArray()
+                for (d in r.decisions) {
+                    ds.put(org.json.JSONObject().put("action", d.action).put("category", d.category)
+                        .put("key", d.key).put("value", d.value).put("evidence", d.evidenceType))
+                }
+                org.json.JSONObject().put("ok", r.ok).put("source", r.source).put("model", r.model)
+                    .put("latency_ms", r.latencyMs).put("wall_ms", System.currentTimeMillis() - t0)
+                    .put("prompt_ms", com.deskpet.eyes.core.memory.LlamaEngine.lastPromptMs)
+                    .put("gen_ms", com.deskpet.eyes.core.memory.LlamaEngine.lastGenMs)
+                    .put("reused_tokens", com.deskpet.eyes.core.memory.LlamaEngine.lastReused)
+                    .put("tokens_in", r.tokensIn).put("tokens_out", r.tokensOut).put("error", r.error)
+                    .put("schema_ok", r.schemaOk).put("count", r.decisions.size).put("decisions", ds).toString()
+            }
+
+            cmd == "mem local badload" -> {
+                val r = com.deskpet.eyes.core.memory.LlamaEngine.load("/data/local/tmp/nonexistent_model.gguf", 2048, 4)
+                org.json.JSONObject().put("ok", true).put("bad_load_ok", r.optBoolean("ok", false))
+                    .put("error", r.optString("error")).put("status", com.deskpet.eyes.core.memory.LlamaEngine.status()).toString()
+            }
+
+            cmd == "mem local canceltest" -> {
+                val local = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local
+                val firstRef = java.util.concurrent.atomic.AtomicReference<String>("{}")
+                val t = Thread({
+                    try {
+                        val input = com.deskpet.eyes.core.memory.MemoryInferInput(
+                            messageId = "cancel-${System.nanoTime()}",
+                            text = "请详细描述一下杭州西湖的四季景色，尽量多写一些内容。",
+                            transcript = "请详细描述一下杭州西湖的四季景色，尽量多写一些内容。",
+                            speakerLabel = "", related = emptyList(),
+                        )
+                        val r = local.infer(input)
+                        firstRef.set(org.json.JSONObject().put("ok", r.ok).put("source", r.source)
+                            .put("error", r.error).put("latency_ms", r.latencyMs).put("cancelled", r.error.contains("cancel")).toString())
+                    } catch (e: Exception) {
+                        firstRef.set(org.json.JSONObject().put("ok", false).put("error", e.javaClass.simpleName).toString())
+                    }
+                }, "mem-local-cancel-test")
+                t.start()
+                Thread.sleep(350)
+                com.deskpet.eyes.core.memory.LlamaEngine.cancel()
+                t.join(15000)
+                org.json.JSONObject().put("ok", true).put("thread_alive", t.isAlive)
+                    .put("first", org.json.JSONObject(firstRef.get()))
+                    .put("status", com.deskpet.eyes.core.memory.LlamaEngine.status()).toString()
+            }
+
+            cmd.startsWith("mem local asyncinfer ") -> {
+                val text = cmd.removePrefix("mem local asyncinfer ").trim()
+                val local = com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local
+                val prefs = context.getSharedPreferences("deskpet_mem6", Context.MODE_PRIVATE)
+                val startAt = System.currentTimeMillis()
+                prefs.edit().putString("debug_async_result", "{\"done\":false}").apply()
+                Thread({
+                    val out = org.json.JSONObject()
+                    try {
+                        val input = com.deskpet.eyes.core.memory.MemoryInferInput(
+                            messageId = "async-${System.nanoTime()}", text = text, transcript = text,
+                            speakerLabel = "", related = emptyList(),
+                        )
+                        val r = local.infer(input)
+                        out.put("done", true).put("ok", r.ok).put("source", r.source).put("model", r.model)
+                            .put("latency_ms", r.latencyMs).put("tokens_in", r.tokensIn)
+                            .put("tokens_out", r.tokensOut).put("error", r.error).put("count", r.decisions.size)
+                            .put("values", org.json.JSONArray(r.decisions.map { it.value }))
+                    } catch (e: Exception) {
+                        out.put("done", true).put("ok", false).put("error", e.javaClass.simpleName)
+                    }
+                    out.put("start_at", startAt).put("end_at", System.currentTimeMillis())
+                    prefs.edit().putString("debug_async_result", out.toString()).apply()
+                }, "mem-local-async").start()
+                org.json.JSONObject().put("ok", true).put("started", true).put("start_at", startAt).toString()
+            }
+
+            cmd == "mem local raw" ->
+                org.json.JSONObject().put("ok", true)
+                    .put("raw", com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.lastRawPreview).toString()
+
+            cmd == "mem local asyncresult" ->
+                context.getSharedPreferences("deskpet_mem6", Context.MODE_PRIVATE)
+                    .getString("debug_async_result", "{}") ?: "{}"
+
             cmd == "mem model auto on" || cmd == "mem model auto off" -> {
                 val on = cmd.endsWith(" on")
                 com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).setAutoStart(on)
@@ -1182,15 +1308,20 @@ class DebugReceiver : BroadcastReceiver() {
             // ---------------- Phase 6 隔离沙盒验收（不触碰真实数据库） ----------------
             cmd == "mem sandbox on" -> {
                 val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
+                val hp = context.getSharedPreferences("household_prefs", Context.MODE_PRIVATE)
                 if (!sp.getBoolean("sb_backup", false)) {
                     sp.edit()
                         .putString("sb_backup_tombstone", sp.getString("tombstone_terms", "") ?: "")
                         .putString("sb_backup_last_mem", sp.getString("last_memory_id", "") ?: "")
                         .putLong("sb_backup_until", sp.getLong("consolidated_until_ts", 0L))
                         .putLong("sb_backup_last_at", sp.getLong("consolidate_last_at", 0L))
+                        .putString("sb_backup_hp_male", hp.getString("owner_male", "") ?: "")
+                        .putString("sb_backup_hp_female", hp.getString("owner_female", "") ?: "")
+                        .putString("sb_backup_hp_temp", hp.getString("temp_members", "") ?: "")
                         .putBoolean("sb_backup", true).commit()
                 }
                 sp.edit().remove("tombstone_terms").remove("last_memory_id").remove("consolidated_until_ts").remove("consolidate_last_at").commit()
+                hp.edit().remove("owner_male").remove("owner_female").remove("temp_members").commit()
                 val ok = com.deskpet.eyes.core.data.DeskPetDb.setSandbox(context, true)
                 """{"ok":$ok,"sandbox":true}"""
             }
@@ -1200,17 +1331,28 @@ class DebugReceiver : BroadcastReceiver() {
                 try {
                     val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
                     if (sp.getBoolean("sb_backup", false)) {
-                        val e = sp.edit().remove("tombstone_terms").remove("last_memory_id").remove("consolidated_until_ts").remove("consolidate_last_at")
                         val t = sp.getString("sb_backup_tombstone", "")
-                        if (!t.isNullOrEmpty()) e.putString("tombstone_terms", t)
                         val lm = sp.getString("sb_backup_last_mem", "")
-                        if (!lm.isNullOrEmpty()) e.putString("last_memory_id", lm)
                         val u = sp.getLong("sb_backup_until", 0L)
-                        if (u > 0) e.putLong("consolidated_until_ts", u)
                         val la = sp.getLong("sb_backup_last_at", 0L)
+                        val hm = sp.getString("sb_backup_hp_male", "")
+                        val hf = sp.getString("sb_backup_hp_female", "")
+                        val ht = sp.getString("sb_backup_hp_temp", "")
+                        val e = sp.edit().remove("tombstone_terms").remove("last_memory_id")
+                            .remove("consolidated_until_ts").remove("consolidate_last_at")
+                        if (!t.isNullOrEmpty()) e.putString("tombstone_terms", t)
+                        if (!lm.isNullOrEmpty()) e.putString("last_memory_id", lm)
+                        if (u > 0) e.putLong("consolidated_until_ts", u)
                         if (la > 0) e.putLong("consolidate_last_at", la)
                         e.remove("sb_backup").remove("sb_backup_tombstone").remove("sb_backup_last_mem")
-                            .remove("sb_backup_until").remove("sb_backup_last_at").commit()
+                            .remove("sb_backup_until").remove("sb_backup_last_at")
+                            .remove("sb_backup_hp_male").remove("sb_backup_hp_female").remove("sb_backup_hp_temp").commit()
+                        val hp = context.getSharedPreferences("household_prefs", Context.MODE_PRIVATE)
+                        val he = hp.edit().remove("owner_male").remove("owner_female").remove("temp_members")
+                        if (!hm.isNullOrEmpty()) he.putString("owner_male", hm)
+                        if (!hf.isNullOrEmpty()) he.putString("owner_female", hf)
+                        if (!ht.isNullOrEmpty()) he.putString("temp_members", ht)
+                        he.commit()
                     }
                 } catch (_: Exception) {
                 }
@@ -1223,6 +1365,8 @@ class DebugReceiver : BroadcastReceiver() {
                         .edit().remove("tombstone_terms").remove("last_memory_id")
                         .remove("consolidated_until_ts").remove("consolidate_last_at").remove("recent_changes").commit()
                     context.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE).edit().clear().commit()
+                    context.getSharedPreferences("household_prefs", Context.MODE_PRIVATE)
+                        .edit().remove("owner_male").remove("owner_female").remove("temp_members").commit()
                 } catch (_: Exception) {
                 }
                 """{"ok":${com.deskpet.eyes.core.data.DeskPetDb.clearSandbox(context)},"sandbox":${com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)}}"""
@@ -1275,6 +1419,22 @@ class DebugReceiver : BroadcastReceiver() {
                 val n = mm.claimPendingBySource(ref, owner)
                 com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).onSpeakerClaimed(ref, owner)
                 org.json.JSONObject().put("ok", true).put("claimed", n).put("owner", owner).toString()
+            }
+
+            // Phase 6.5.6：用真实消息 uuid 触发本地候选提取（供真实整理链路读取候选 hints）
+            cmd.startsWith("mem sandbox localturnex ") -> {
+                val rest = cmd.removePrefix("mem sandbox localturnex ").trim()
+                val parts = rest.split(" ", limit = 3)
+                if (parts.size < 3) {
+                    """{"ok":false,"error":"usage: mem sandbox localturnex <uuid> <owner|none> <text>"}"""
+                } else {
+                    val uuid = parts[0].trim()
+                    val owner = parts[1].trim().let { if (it == "none" || it == "unknown") "" else it }
+                    val text = parts[2].trim()
+                    com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context)
+                        .processTurnAsync(uuid, -1L, -1, text, owner)
+                    org.json.JSONObject().put("ok", true).put("message_id", uuid).put("owner", owner).toString()
+                }
             }
 
             cmd.startsWith("mem sandbox localturn ") -> {
@@ -1346,7 +1506,8 @@ class DebugReceiver : BroadcastReceiver() {
                 }
                 val infs = org.json.JSONArray()
                 for (i in es.visibleInferences(20)) {
-                    infs.put(org.json.JSONObject().put("id", i.id).put("inference", i.inference).put("status", i.status).put("confidence", i.confidence))
+                    infs.put(org.json.JSONObject().put("id", i.id).put("inference", i.inference).put("status", i.status)
+                        .put("confidence", i.confidence).put("subject_ref", i.subjectRef).put("object_ref", i.objectRef))
                 }
                 val merges = org.json.JSONArray()
                 for (m in es.recentMerges(10)) merges.put(m)
@@ -1500,6 +1661,149 @@ class DebugReceiver : BroadcastReceiver() {
                         .put("visibility", m.visibility.name))
                 }
                 org.json.JSONObject().put("ok", true).put("count", arr.length()).put("memories", arr).toString()
+            }
+
+            cmd == "mem sandbox consistency" ->
+                com.deskpet.eyes.core.memory.MemoryEntityStore(context).consistencyReport().toString()
+
+            // ---------------- Phase 6.5.7 历史记忆一致性检查/备份/模拟修复/回滚 ----------------
+            cmd == "mem audit" -> com.deskpet.eyes.core.memory.MemoryAudit(context).audit().toString()
+
+            cmd == "mem audit backup" -> {
+                val p = com.deskpet.eyes.core.memory.MemoryAudit(context).backup("manual")
+                org.json.JSONObject().put("ok", p != null).put("backup", p ?: "").toString()
+            }
+
+            cmd == "mem audit repair apply" ->
+                com.deskpet.eyes.core.memory.MemoryAudit(context).repair(true).toString()
+
+            cmd == "mem audit repair" ->
+                com.deskpet.eyes.core.memory.MemoryAudit(context).repair(false).toString()
+
+            cmd == "mem audit rollback" ->
+                com.deskpet.eyes.core.memory.MemoryAudit(context).rollbackLast().toString()
+
+            cmd == "mem audit lastbackup" -> {
+                val p = com.deskpet.eyes.core.memory.MemoryAudit(context).lastBackup()
+                val f = java.io.File(p)
+                org.json.JSONObject().put("ok", p.isNotBlank()).put("backup", p)
+                    .put("exists", f.exists()).put("size", f.length()).toString()
+            }
+
+            // 调试/验收：仅沙盒注入历史错误数据（验证审计-备份-模拟修复-应用-回滚闭环）
+            cmd == "mem sandbox seedbad" -> {
+                if (!com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)) return """{"ok":false,"error":"sandbox_only"}"""
+                try {
+                    val d = com.deskpet.eyes.core.data.DeskPetDb.get(context).writableDatabase
+                    val now = System.currentTimeMillis()
+                    val ids = org.json.JSONObject()
+                    fun insProfile(id: String, key: String, value: String, updated: Long, source: String?) {
+                        d.insert("user_profiles", null, android.content.ContentValues().apply {
+                            put("id", id); put("user_id", "local-user"); put("key", key); put("value", value)
+                            put("confidence", 1f); put("confirmed", 1)
+                            if (source == null) putNull("source_memory_id") else put("source_memory_id", source)
+                            put("updated_at", updated); put("version", 1); put("schema_version", 2)
+                            put("owner", "owner_male"); put("owner_pending", 0)
+                        })
+                    }
+                    fun insMemory(id: String, content: String, status: String, validUntil: Long, deletedAt: Long?) {
+                        d.insert("memories", null, android.content.ContentValues().apply {
+                            put("id", id); put("user_id", "local-user"); put("assistant_id", "xiaoqi")
+                            put("source_device_id", ""); put("type", "BASIC_INFO"); put("content", content)
+                            put("keywords", "测试"); put("importance", 0.5f); put("confidence", 1f); put("confirmed", 1)
+                            put("created_at", now - 10_000); put("updated_at", now - 10_000); put("status", status)
+                            put("visibility", "LOCAL_ONLY"); put("version", 1)
+                            if (deletedAt == null) putNull("deleted_at") else put("deleted_at", deletedAt)
+                            put("schema_version", 2); put("owner", "owner_male"); put("owner_pending", 0)
+                            put("subject_ref", "SELF"); put("predicate", ""); put("object_ref", "")
+                            put("evidence_type", "USER_STATED"); put("valid_from", 0); put("valid_until", validUntil)
+                            put("supersedes_id", ""); put("superseded_by", "")
+                        })
+                    }
+                    val pPoll = com.deskpet.eyes.core.domain.Ids.newId()
+                    insProfile(pPoll, "姓名", "什么", now, null)
+                    val pDupA = com.deskpet.eyes.core.domain.Ids.newId()
+                    val pDupB = com.deskpet.eyes.core.domain.Ids.newId()
+                    insProfile(pDupA, "称呼", "阿明", now - 2000, null)
+                    insProfile(pDupB, "称呼", "小明", now - 1000, null)
+                    val mDel = com.deskpet.eyes.core.domain.Ids.newId()
+                    insMemory(mDel, "测试已删除记忆", "DELETED", 0, now - 5000)
+                    val pDead = com.deskpet.eyes.core.domain.Ids.newId()
+                    insProfile(pDead, "城市", "北京", now, mDel)
+                    try {
+                        d.insertWithOnConflict("memory_vectors", null, android.content.ContentValues().apply {
+                            put("memory_id", mDel); put("model", "test"); put("dim", 1)
+                            put("vec", byteArrayOf(0, 0, 0, 0)); put("updated_at", now)
+                        }, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+                    } catch (_: Exception) {
+                    }
+                    val mExp = com.deskpet.eyes.core.domain.Ids.newId()
+                    insMemory(mExp, "测试过期事实", "ACTIVE", now - 60_000, null)
+                    val es = com.deskpet.eyes.core.memory.MemoryEntityStore(context)
+                    val selfId = es.selfEntity("owner_male", false).id
+                    val other = es.createEntity("测试过期关系对象", "PERSON", "owner_male", false, "")
+                    val rExp = com.deskpet.eyes.core.domain.Ids.newId()
+                    d.insert("memory_relations", null, android.content.ContentValues().apply {
+                        put("id", rExp); put("owner", "owner_male"); put("owner_pending", 0)
+                        put("from_entity", selfId); put("relation", "FRIEND"); put("to_entity", other.id)
+                        put("label", "朋友"); put("status", "ACTIVE"); put("valid_from", now - 120_000)
+                        put("valid_until", now - 60_000); put("source_msg_id", ""); put("evidence_type", "USER_STATED")
+                        put("confidence", 0.8f); put("memory_id", ""); put("created_at", now - 120_000)
+                        put("updated_at", now - 120_000); put("version", 1)
+                    })
+                    ids.put("polluted_profile", pPoll).put("dup_profile_a", pDupA).put("dup_profile_b", pDupB)
+                        .put("deleted_memory", mDel).put("dead_memory_profile", pDead)
+                        .put("expired_memory", mExp).put("expired_relation", rExp)
+                    org.json.JSONObject().put("ok", true).put("ids", ids).toString()
+                } catch (e: Exception) {
+                    org.json.JSONObject().put("ok", false).put("error", e.javaClass.simpleName).toString()
+                }
+            }
+
+            cmd == "mem sandbox members" -> {
+                val store = com.deskpet.eyes.core.household.SpeakerProfileStore.get(context)
+                val ms = org.json.JSONArray()
+                for (m in store.members()) ms.put(m.toJson())
+                val ts = org.json.JSONArray()
+                for (t in store.tempMembers()) ts.put(t.toJson())
+                org.json.JSONObject().put("ok", true).put("members", ms).put("temps", ts).toString()
+            }
+
+            // 并发写入一致性验证（调试/验收）：多线程同时提交同一单值谓词，期望最终仅 1 条 ACTIVE 且无重复。
+            cmd.startsWith("mem sandbox racetest") -> {
+                val n = (cmd.removePrefix("mem sandbox racetest").trim().toIntOrNull() ?: 6).coerceIn(2, 12)
+                val latch = java.util.concurrent.CountDownLatch(1)
+                val done = java.util.concurrent.CountDownLatch(n)
+                val errs = java.util.concurrent.atomic.AtomicInteger(0)
+                for (i in 0 until n) {
+                    Thread({
+                        try {
+                            latch.await()
+                            val arr = org.json.JSONArray().put(
+                                org.json.JSONObject().put("action", "ADD").put("category", "PROFILE")
+                                    .put("subject_ref", "SELF").put("key", "姓名").put("value", "并发名$i")
+                                    .put("predicate", "name").put("evidence_type", "USER_STATED")
+                                    .put("importance", 0.9).put("confidence", 0.9)
+                            )
+                            val r = mm.applyDecisions(arr, "race:$i", "test", "owner_male")
+                            if (!r.optBoolean("ok", false)) errs.incrementAndGet()
+                        } catch (_: Exception) {
+                            errs.incrementAndGet()
+                        } finally {
+                            done.countDown()
+                        }
+                    }, "mem-race-$i").start()
+                }
+                latch.countDown()
+                done.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                val active = org.json.JSONArray()
+                for (m in repos.memories.listActive(limit = 100)) {
+                    if (m.predicate == "name" || m.content.contains("并发名")) active.put(m.content)
+                }
+                val rep = com.deskpet.eyes.core.memory.MemoryEntityStore(context).consistencyReport()
+                org.json.JSONObject().put("ok", errs.get() == 0 && active.length() == 1)
+                    .put("threads", n).put("errors", errs.get()).put("active", active)
+                    .put("consistency_total", rep.optInt("total", -1)).put("consistency", rep).toString()
             }
 
             else -> """{"ok":false,"error":"unknown_mem_cmd"}"""
@@ -1964,6 +2268,32 @@ class DebugReceiver : BroadcastReceiver() {
                     .toString()
                 rest == "budget" -> gw.budgetJson().toString()
                 rest == "usage" -> gw.usageToday().toString()
+                rest == "tokens" -> {
+                    val cal = java.util.Calendar.getInstance()
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
+                    cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+                    val start = cal.timeInMillis
+                    val byModel = org.json.JSONObject()
+                    var calls = 0; var tin = 0; var tout = 0
+                    try {
+                        val db = com.deskpet.eyes.core.data.DeskPetDb.get(context).readableDatabase
+                        db.rawQuery(
+                            "SELECT COALESCE(model,''),COUNT(*),COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0) " +
+                                "FROM usage_records WHERE created_at>=? GROUP BY COALESCE(model,'')",
+                            arrayOf(start.toString()),
+                        ).use { c ->
+                            while (c.moveToNext()) {
+                                val n = c.getInt(1); val i = c.getInt(2); val o = c.getInt(3)
+                                calls += n; tin += i; tout += o
+                                byModel.put(c.getString(0), org.json.JSONObject().put("calls", n)
+                                    .put("in", i).put("out", o))
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                    org.json.JSONObject().put("ok", true).put("calls", calls)
+                        .put("input_tokens", tin).put("output_tokens", tout).put("by_model", byModel).toString()
+                }
                 rest.startsWith("budget set ") -> {
                     val v = rest.removePrefix("budget set ").trim().toDoubleOrNull()
                     if (v == null) """{"ok":false,"error":"bad_value"}"""

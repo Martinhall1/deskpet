@@ -1,0 +1,11 @@
+﻿PASS A1 seed historical bad data in sandbox
+PASS A2 read-only audit detects all injected issues
+PASS A3 audit is truly read-only
+PASS A4 backup created before repair
+PASS A5 dry-run plans repairs without mutation
+PASS A6 apply repairs with backup + undo log
+PASS A7 issues cleared after apply
+PASS A8 rollback restores original data by undo log
+PASS A9 rollback token consumed
+
+=== verify65_657: 9/9 PASS ===

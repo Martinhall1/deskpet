@@ -73,3 +73,17 @@
 | Android 调试 | `adb -s emulator-5558 shell "am broadcast -a com.deskpet.eyes.CMD -p com.deskpet.eyes --es cmd 'server status'"` | server/tool/alarm 调试命令（见 DEPLOYMENT.md §5.4） | PASS（WSA；注意 PowerShell 引号与 adb reverse） |
 
 约定：退出码 0 成功 / 1 检查失败 / 2 设备或文件不存在 / 3 依赖缺失或阻塞 / 4 执行失败。原始日志在 tools/output/raw/（已 gitignore）。所有设备脚本支持 `-s <序列号>`。
+
+## Phase 6.5 新增（真机 JNI 本地 0.6B / 可靠记忆 / 身份 / 审计）
+
+| 脚本 | 用途 | 状态 |
+|---|---|---|
+| tools/phase6/build_llama_jni.py | 交叉编译精简 `libllama_jni.so`（NDK 26.1 + CMake 3.22.1；llama.cpp b13665；KleidiAI；自动 strip）并复制到 jniLibs | PASS（7.25MB） |
+| tools/phase6/verify65_651.py | 6.5.1 语义正则不再直接改删记忆 / resolveQuery 关系过滤 / 一致性（含并发、合并回滚）验证 | PASS 46/46 |
+| tools/phase6/verify65_652_653.py | 6.5.2 即时记忆（未整理跨会话/重启真实回答、缓存失败恢复）与 6.5.3 双人身份/临时成员/归属隔离 | PASS 27/27 |
+| tools/phase6/verify65_654.py | 6.5.4 脱离 ADB 独立运行验证（停 llama-server、JNI 加载/真实提取/释放重载/异常恢复/取消/共存） | PASS 23/23 |
+| tools/phase6/perf65.py | 6.5.5 同源样本性能对比（前缀 KV 复用/early-stop 开关）与资源记录 | PASS（见 results/perf65_jni.json） |
+| tools/phase6/eval65_jni.py | 用应用内 JNI 运行 cases 评测（不付费），输出兼容 rescore 的结果 | PASS（jni30.json） |
+| tools/phase6/eval65_collab.py | 6.5.6 协作策略 A/B/C 对比（真实 Flash + JNI + 沙盒） | PASS（results/collab65.json） |
+| tools/phase6/verify65_657.py | 6.5.7 历史审计/备份/模拟修复/应用/回滚闭环（沙盒注入错误数据） | PASS 9/9 |
+| tools/phase6/accept65.py | 6.5.8 正式业务路径验收总入口（沙盒/真实模型/JNI/L1 回归） | PASS（见 results/accept65_summary.json） |

@@ -90,6 +90,25 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "usage" -> com.deskpet.eyes.voice.ChatStore(context).usageSummaryJson()
 
+            // Phase 7 调试数据清理：按文本片段删除指定聊天记录（仅 Debug 构建，用于清理测试注入音频产生的记录）
+            cmd.startsWith("msg del ") -> {
+                val pat = cmd.removePrefix("msg del ").trim()
+                if (pat.length < 4) """{"ok":false,"error":"pattern_too_short"}"""
+                else try {
+                    val n = com.deskpet.eyes.core.data.DeskPetDb.get(context).writableDatabase
+                        .delete("messages", "text LIKE ?", arrayOf("%$pat%"))
+                    """{"ok":true,"deleted":$n}"""
+                } catch (e: Exception) {
+                    """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+                }
+            }
+
+            // Phase 7.0 运行统计：stats / stats export / stats 1h|24h|7d / stats reset [...] / stats open
+            cmd == "stats" || cmd.startsWith("stats ") -> statsResult(context, cmd)
+
+            // Phase 7.8 偏好设置调试：prefs list | prefs set <key> <value> [scope] | prefs reset <key> [scope] | prefs clear_chats | prefs clear_pause
+            cmd == "prefs" || cmd.startsWith("prefs ") -> prefsResult(context, cmd)
+
             // Phase 5.DEV：运行时参数中心（白名单、范围校验、导入导出），无需重装即可调参
             cmd == "devconfig" || cmd.startsWith("devconfig ") ->
                 com.deskpet.eyes.core.dev.DevConfig.handle(context, cmd.removePrefix("devconfig").trim())
@@ -316,6 +335,84 @@ class DebugReceiver : BroadcastReceiver() {
         }
     }
 
+    /** Phase 7.8 偏好设置/预约聊天/免打扰调试入口（仅 Debug 构建）。 */
+    private fun prefsResult(context: Context, cmd: String): String {
+        val prefs = com.deskpet.eyes.core.prefs.UserPreferences
+        val rest = cmd.removePrefix("prefs").trim()
+        val owner = try {
+            com.deskpet.eyes.core.household.MemoryScopeContext.owner
+        } catch (_: Exception) {
+            ""
+        }
+        return try {
+            when {
+                rest.isEmpty() || rest == "list" -> prefs.list(context, owner).put("speaker", owner.ifBlank { "unknown" }).toString()
+                rest == "clear_chats" -> {
+                    context.getSharedPreferences("deskpet_proactive", Context.MODE_PRIVATE).edit().remove("scheduled_chats").apply()
+                    """{"ok":true,"cleared":"scheduled_chats"}"""
+                }
+                rest == "clear_pause" -> {
+                    prefs.reset(context, "proactive_paused_until", prefs.SCOPE_HOUSEHOLD, "")
+                    """{"ok":true,"cleared":"proactive_paused_until"}"""
+                }
+                rest.startsWith("set ") -> {
+                    val p = rest.removePrefix("set ").trim().split(Regex("\\s+"), limit = 3)
+                    if (p.size < 2) return """{"ok":false,"error":"usage: prefs set <key> <value> [scope]"}"""
+                    val key = p[0].lowercase()
+                    val scope = if (p.size >= 3) p[2].lowercase() else "auto"
+                    var resolved = if (scope == "household" || (scope == "auto" && key in listOf("volume", "proactive_paused_until"))) {
+                        prefs.SCOPE_HOUSEHOLD
+                    } else {
+                        prefs.SCOPE_PERSONAL
+                    }
+                    if (resolved == prefs.SCOPE_PERSONAL && owner.isBlank()) resolved = prefs.SCOPE_HOUSEHOLD
+                    prefs.set(context, key, p[1], resolved, if (resolved == prefs.SCOPE_PERSONAL) owner else owner, by = "debug").toString()
+                }
+                rest.startsWith("reset ") -> {
+                    val p = rest.removePrefix("reset ").trim().split(Regex("\\s+"))
+                    val scope = p.getOrNull(1)?.lowercase() ?: "auto"
+                    val key = p[0].lowercase()
+                    val resolved = if (scope == "household" || key in listOf("volume", "proactive_paused_until"))
+                        prefs.SCOPE_HOUSEHOLD else prefs.SCOPE_PERSONAL
+                    prefs.reset(context, key, resolved, owner).toString()
+                }
+                else -> """{"ok":false,"error":"unknown_prefs_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    /** Phase 7.0 运行统计调试入口（只读导出/重置；不涉及用户原始内容）。 */
+    private fun statsResult(context: Context, cmd: String): String {
+        val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+        rs.init(context)
+        val rest = cmd.removePrefix("stats").trim()
+        return when {
+            rest.isEmpty() || rest == "export" || rest == "all" -> rs.exportAll().toString()
+            rest in listOf("1h", "24h", "7d") -> rs.summary(rest).toString()
+            rest == "open" || rest == "page" -> {
+                context.startActivity(
+                    Intent(context, com.deskpet.eyes.StatsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                """{"ok":true,"opened":"stats"}"""
+            }
+            rest == "sample" -> {
+                val s = rs.sampleResource()
+                rs.event("meta:resource", meta = s)
+                s.toString()
+            }
+            rest.startsWith("reset") -> {
+                val parts = rest.removePrefix("reset").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val win = parts.firstOrNull() ?: "all"
+                val src = parts.getOrNull(1) ?: ""
+                rs.reset(win, src)
+                """{"ok":true,"reset":${org.json.JSONObject.quote(win)},"source":${org.json.JSONObject.quote(src)}}"""
+            }
+            else -> """{"ok":false,"error":"unknown_stats_cmd","hint":"stats | stats export | stats 1h|24h|7d | stats reset [1h|24h|7d] [source] | stats open"}"""
+        }
+    }
+
     private fun voiceResult(
         context: Context,
         cmd: String,
@@ -411,6 +508,10 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "voice desktop name on" || cmd == "voice desktop name off" ->
                 voice.applyDesktopParams(null, null, null, cmd.endsWith(" on"))
 
+            // Phase 7.1 语义门控：由 Realtime 模型判断是否在对朵朵说话（不需要称呼词）
+            cmd == "voice desktop gate on" || cmd == "voice desktop gate off" ->
+                voice.applyDesktopGate(cmd.endsWith(" on"))
+
             // 单次会话上限：轮数 / 秒数（0=不限），防止环境声无限续聊
             cmd.startsWith("voice max turns ") ->
                 voice.applySessionLimits(cmd.removePrefix("voice max turns ").trim().toIntOrNull(), null)
@@ -476,6 +577,12 @@ class DebugReceiver : BroadcastReceiver() {
             }
             cmd.startsWith("voice stopcmd ") -> voice.triggerStopCommand(cmd.removePrefix("voice stopcmd ").trim()).toString()
             cmd == "voice stopcmdt" -> voice.triggerStopCommand("停一下").toString()
+            // Phase 7.1：模拟模型调用 stay_quiet，验证本地静默处理链路（零费用）
+            cmd == "voice stayquiet" || cmd.startsWith("voice stayquiet ") ->
+                voice.debugStayQuiet(cmd.removePrefix("voice stayquiet").trim()).toString()
+            // Phase 7.3/7.7：模拟声纹说话人切换，验证上下文隔离与分成员风格刷新（零费用）
+            cmd == "voice identity" || cmd.startsWith("voice identity ") ->
+                voice.debugApplyIdentity(cmd.removePrefix("voice identity").trim()).toString()
             cmd == "voice isstop 停一下" -> """{"ok":true,"is_stop":true}"""
 
             // 配置体检：只报告来源与长度，不输出 Key 明文

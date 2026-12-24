@@ -43,6 +43,11 @@ class AudioEngine(private val ctx: Context) {
     @Volatile var onLocalBargeIn: ((Int, Int) -> Unit)? = null
     /** 真正开始向 AudioTrack 写入第一帧的时刻（elapsedRealtime），用于统计「实际开始播放」延迟。 */
     @Volatile var onPlayStart: ((Long) -> Unit)? = null
+    /** Phase 7.2 实际播放结束回调：队列播空且电平衰减到静音（约等于扬声器播完）。 */
+    @Volatile var onPlayEnd: ((Long) -> Unit)? = null
+    /** 本次会话写入 AudioTrack 的总字节数（PCM16/24k：48 字节 = 1ms）。 */
+    @Volatile var writtenBytes: Long = 0L
+        private set
 
     @Volatile var aecEnabled = false
         private set
@@ -244,6 +249,7 @@ class AudioEngine(private val ctx: Context) {
         lastStopMs = 0
         staleDropped = 0
         localBargeCount = 0
+        writtenBytes = 0L
         startCapture(rec, frameBytes)
         startPlayer(trk)
         return true
@@ -525,8 +531,16 @@ class AudioEngine(private val ctx: Context) {
                     // 队列空了：进入静默，标记停止播放并让音量自然衰减（眼睛随之回落）
                     level *= 0.8f
                     if (level < 0.02f) {
+                        val wasPlaying = isPlaying
                         level = 0f
                         isPlaying = false
+                        // Phase 7.2：真正播完（队列空 + 音量衰减到静音）时回调，用于统计实际播放时长
+                        if (wasPlaying) {
+                            try {
+                                onPlayEnd?.invoke(SystemClock.elapsedRealtime())
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                     continue
                 }
@@ -539,6 +553,7 @@ class AudioEngine(private val ctx: Context) {
                 try {
                     if (outputGain != 1f) applyGain(data, data.size, outputGain)
                     trk.write(data, 0, data.size)
+                    writtenBytes += data.size
                     if (epoch != outputEpoch || outputMuted) {
                         // 写入期间被打断：这一帧可能仍被播放，但不再计入播放状态
                         staleDropped++

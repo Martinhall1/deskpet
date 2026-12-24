@@ -47,6 +47,9 @@ object CoreBootstrap {
                 arrayOf(DEFAULT_ASSISTANT_ID, "朵朵", "", "{}", now, now),
             )
             val device = DeviceIdentity.ensureRegistered(appCtx)
+            // Phase 7.0 运行统计（独立统计库，无需 ADB 持续记录）
+            com.deskpet.eyes.core.metrics.RuntimeStats.init(appCtx)
+            com.deskpet.eyes.core.metrics.LatencyRegistry.init(appCtx)
             // P5.4/P5.5 可注入时钟（只影响智能体/反思/日记等后台逻辑）
             com.deskpet.eyes.core.dev.DevClock.init(appCtx)
             ConversationManager(appCtx).currentId()

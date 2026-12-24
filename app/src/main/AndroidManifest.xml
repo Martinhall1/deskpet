@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Phase 7.5 锁屏提醒可靠性：引导用户将应用加入电池优化白名单 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Phase 3.5 摄像头环境感知：仅本地人脸检测，不保存/不上传画面；未开启时不会访问摄像头 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
@@ -48,6 +50,13 @@
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:exported="false"
             android:label="DeskPet 使用统计"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Phase 7.0 运行统计页：1小时/24小时/7天（不含原始录音） -->
+        <activity
+            android:name=".StatsActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="DeskPet 运行统计"
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".MemoryActivity"

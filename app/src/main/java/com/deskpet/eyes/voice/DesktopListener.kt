@@ -55,6 +55,8 @@ class DesktopListener(private val ctx: Context) {
     @Volatile var prerollMs: Int = 800
     /** 本地二次确认时长（毫秒）：累计人声帧达到该值才上云，短促噪声不计费。0 表示不确认。 */
     @Volatile var confirmVoicedMs: Int = 400
+    /** Phase 7.0：短促噪声被本地拦截时回调（用于运行统计，不上云、不计费）。 */
+    @Volatile var onReject: (() -> Unit)? = null
 
     @Volatile private var running = false
     /** 交接模式：已判定开口、正在连接云端，继续采集但不重复判定，音频留给就绪后补发。 */
@@ -228,6 +230,10 @@ class DesktopListener(private val ctx: Context) {
                             // 关门、咳嗽、键盘等短促噪声：本地丢弃，不建立会话
                             rejects++
                             Log.i(TAG, "DESKTOP_SPEECH_REJECT voiced_ms=$pendingVoicedMs reason=silence")
+                            try {
+                                onReject?.invoke()
+                            } catch (_: Exception) {
+                            }
                             pendingVoicedMs = 0
                             pendingSilentMs = 0
                             ring.clear()

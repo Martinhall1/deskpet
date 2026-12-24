@@ -396,6 +396,33 @@ class SettingsActivity : Activity() {
         root.addView(button("任务管理（闹钟/提醒/周期任务）") {
             startActivity(android.content.Intent(this, TaskActivity::class.java))
         })
+        // Phase 7.5：vivo/OriginOS 锁屏会冻结后台进程导致提醒延迟，引导用户允许后台高耗电/电池优化白名单
+        root.addView(button("后台运行与锁屏提醒保护（vivo 建议开启）") {
+            try {
+                val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+                if (android.os.Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                    startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            android.net.Uri.parse("package:$packageName"),
+                        )
+                    )
+                } else {
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            } catch (_: Exception) {
+                try {
+                    startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:$packageName"),
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            Toast.makeText(this, "请允许 DeskPet 后台高耗电/自启动，锁屏闹钟才不会被系统延迟", Toast.LENGTH_LONG).show()
+        })
         // P5.0 家庭成员：姓名/昵称/声纹注册与测试识别
         root.addView(button("家庭成员（声纹注册与传话设置）") {
             startActivity(android.content.Intent(this, HouseholdActivity::class.java))
@@ -452,6 +479,10 @@ class SettingsActivity : Activity() {
         root.addView(button("播放测试音") { playTestTone() })
         root.addView(button("使用统计") {
             startActivity(android.content.Intent(this, UsageActivity::class.java))
+        })
+        // Phase 7.0 运行统计（1小时/24小时/7天，轻量事件与耗时）
+        root.addView(button("运行统计（1小时 / 24小时 / 7天）") {
+            startActivity(android.content.Intent(this, StatsActivity::class.java))
         })
         root.addView(button("记忆与历史管理（聊天/画像/长期记忆/导出）") {
             startActivity(android.content.Intent(this, MemoryActivity::class.java))

@@ -44,6 +44,9 @@ interface RealtimeProvider {
 
         /** 连接结束（正常 close 或异常都会回调一次）。 */
         fun onClosed(reason: String)
+
+        /** Phase 7.1 语义门控：模型判断当前话语不是在和朵朵说，调用 stay_quiet 保持安静。 */
+        fun onStayQuiet(reason: String) {}
     }
 
     fun connect(listener: Listener, settings: VoiceSettings)

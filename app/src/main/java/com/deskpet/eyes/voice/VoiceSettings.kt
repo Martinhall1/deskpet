@@ -96,8 +96,10 @@ data class VoiceSettings(
     var desktopPrerollMs: Int = 800,
     /** DESKTOP 模式本地二次确认时长（毫秒）：人声累计达到该值才上云，短促噪声不上传不计费 */
     var desktopConfirmMs: Int = 300,
-    /** DESKTOP 模式本地称呼词确认（默认开）：本地 KWS 听到“朵朵”等称呼才上云，电视/视频声音不触发 */
-    var desktopRequireName: Boolean = true,
+    /** DESKTOP 模式本地称呼词确认（可选回退）：本地 KWS 听到“朵朵”等称呼才上云；默认关闭，改用语义门控 */
+    var desktopRequireName: Boolean = false,
+    /** Phase 7.1 语义门控（默认开）：VAD 触发后连云端，由 Realtime 模型判断是否在对朵朵说话，不是则调用 stay_quiet */
+    var desktopSemanticGate: Boolean = true,
     /** 单次会话最多对话轮数（0=不限）：避免电视/环境声把连续对话无限续下去 */
     var maxTurnsPerSession: Int = 30,
     /** 单次会话最长秒数（0=不限） */
@@ -127,8 +129,8 @@ data class VoiceSettings(
     // ---- Phase 4.11 ----
     /** 打断模式：natural=自然打断（全双工上行+本地双讲门控）；stable=稳定模式（半双工，不支持打断，作为回退） */
     var interruptMode: String = "natural",
-    /** 云端 VAD 尾部静音时长（毫秒）：越大越不容易在用户思考停顿时抢答 */
-    var vadSilenceMs: Int = 800,
+    /** 云端 VAD 尾部静音时长（毫秒）：越大越不容易在用户思考停顿时抢答；默认 600ms 缩短句末等待 */
+    var vadSilenceMs: Int = 600,
     /** 本地打断门限（占满量程比例 0..1） */
     var bargeInThreshold: Float = 0.02f,
     /** 本地打断确认时长（毫秒） */
@@ -296,6 +298,25 @@ class VoiceStore(private val ctx: Context) {
         if (!prefs.getBoolean("tools_default_v2", false)) {
             prefs.edit().putBoolean("tools_enabled", true).putBoolean("tools_default_v2", true).apply()
         }
+        // Phase 7.1 语义门控默认启用：旧安装的称呼词门控默认值 true 一次性迁移为「语义判断」，
+        // 用户仍可用 voice desktop name on 手动切回称呼词门控
+        if (!prefs.getBoolean("semantic_gate_v1", false)) {
+            val oldRequireName = prefs.getBoolean("desktop_require_name", true)
+            prefs.edit()
+                .putBoolean("desktop_require_name", false)
+                .putBoolean("desktop_semantic_gate", oldRequireName)
+                .putBoolean("semantic_gate_v1", true)
+                .apply()
+            Log.i("DeskPetVoice", "SEMANTIC_GATE_MIGRATED old_require_name=$oldRequireName")
+        }
+        // Phase 7.2 尾部静音默认 800→600ms（缩短句末到回答的等待；仅迁移旧默认值，不动用户自定义值）
+        if (!prefs.getBoolean("vad_silence_migrated_v1", false)) {
+            val oldSil = prefs.getInt("vad_silence_ms", 800)
+            prefs.edit()
+                .putInt("vad_silence_ms", if (oldSil == 800) 600 else oldSil)
+                .putBoolean("vad_silence_migrated_v1", true)
+                .apply()
+        }
         return VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
@@ -329,7 +350,8 @@ class VoiceStore(private val ctx: Context) {
         desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.08f),
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
         desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 300),
-        desktopRequireName = prefs.getBoolean("desktop_require_name", true),
+        desktopRequireName = prefs.getBoolean("desktop_require_name", false),
+        desktopSemanticGate = prefs.getBoolean("desktop_semantic_gate", true),
         maxTurnsPerSession = prefs.getInt("max_turns_per_session", 30),
         maxSessionSec = prefs.getInt("max_session_sec", 300),
         personaEnabled = prefs.getBoolean("persona_enabled", true),
@@ -344,7 +366,7 @@ class VoiceStore(private val ctx: Context) {
         memoryConsolidateEnabled = prefs.getBoolean("memory_consolidate", true),
         searchModel = prefs.getString("search_model", "qwen-flash") ?: "qwen-flash",
         interruptMode = prefs.getString("interrupt_mode", "natural") ?: "natural",
-        vadSilenceMs = prefs.getInt("vad_silence_ms", 800),
+        vadSilenceMs = prefs.getInt("vad_silence_ms", 600),
         bargeInThreshold = prefs.getFloat("barge_in_threshold", 0.02f),
         bargeInConfirmMs = prefs.getInt("barge_in_confirm_ms", 100),
         bargeInEchoMargin = prefs.getFloat("barge_in_echo_margin", 1.7f),
@@ -389,6 +411,8 @@ class VoiceStore(private val ctx: Context) {
             .putInt("desktop_preroll_ms", s.desktopPrerollMs.coerceIn(200, 3000))
             .putInt("desktop_confirm_ms", s.desktopConfirmMs.coerceIn(0, 2000))
             .putBoolean("desktop_require_name", s.desktopRequireName)
+            .putBoolean("desktop_semantic_gate", s.desktopSemanticGate)
+            .putBoolean("semantic_gate_v1", true)
             .putInt("max_turns_per_session", s.maxTurnsPerSession.coerceIn(0, 100))
             .putInt("max_session_sec", s.maxSessionSec.coerceIn(0, 1800))
             .putBoolean("persona_enabled", s.personaEnabled)

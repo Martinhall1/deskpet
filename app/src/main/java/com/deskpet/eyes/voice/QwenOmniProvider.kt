@@ -27,6 +27,8 @@ class QwenOmniProvider : RealtimeProvider {
     @Volatile private var listener: RealtimeProvider.Listener? = null
     @Volatile private var closedReported = false
     @Volatile private var cancelRequested = false
+    /** 主动取消后的宽限期：服务端可能先回 response.done 再回「no active response」错误 */
+    @Volatile private var cancelGraceUntil = 0L
     @Volatile private var responseActive = false
     @Volatile private var debug = false
     @Volatile private var firstDeltaLogged = false
@@ -75,6 +77,7 @@ class QwenOmniProvider : RealtimeProvider {
             return
         }
         cancelRequested = true
+        cancelGraceUntil = SystemClock.elapsedRealtime() + 3000L
         val ok = try {
             ws?.send("""{"type":"response.cancel"}""") ?: false
         } catch (_: Exception) {
@@ -211,6 +214,8 @@ class QwenOmniProvider : RealtimeProvider {
     @Volatile var extraTools: org.json.JSONArray? = null
     /** 每次工具执行耗时回调（用于延迟统计）。 */
     @Volatile var onToolExec: ((String, Long, Boolean) -> Unit)? = null
+    /** Phase 7.1 语义门控：为 true 时向模型提供 stay_quiet 工具（不在和朵朵说话时保持安静）。 */
+    @Volatile var semanticGate: Boolean = false
 
     /** 工具在后台单线程执行（天气/搜索可能联网数秒），避免阻塞 WebSocket 事件线程。 */
     private val toolExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -284,7 +289,26 @@ class QwenOmniProvider : RealtimeProvider {
             )
             .put("required", org.json.JSONArray().apply { put("action") })
         val arr = org.json.JSONArray()
-            .put(fn("set_emotion", "根据对话内容选择表情；想表达情绪时调用，一次对话最多调用一次", emotionParams))
+        if (semanticGate) {
+            val quietParams = org.json.JSONObject()
+                .put("type", "object")
+                .put(
+                    "properties",
+                    org.json.JSONObject().put(
+                        "reason",
+                        org.json.JSONObject().put("type", "string")
+                            .put("description", "简短原因：family_chat/tv_music/background/not_addressed/self_audio/other"),
+                    ),
+                )
+            arr.put(
+                fn(
+                    "stay_quiet",
+                    "当这句话不是在和朵朵说话时调用（两位家人彼此聊天、电视/视频/音乐/背景人声、只言片语、自言自语）。调用它以后不要输出任何文字或语音。",
+                    quietParams,
+                )
+            )
+        }
+        arr.put(fn("set_emotion", "根据对话内容选择表情；想表达情绪时调用，一次对话最多调用一次", emotionParams))
             .put(fn("play_action", "播放一次轻微头部/面部动作，可选", actionParams))
         // 服务器统一业务工具：控制数量与 Schema 长度，避免额外上下文 Token 开销
         val extra = extraTools
@@ -304,6 +328,33 @@ class QwenOmniProvider : RealtimeProvider {
         val nowCall = SystemClock.elapsedRealtime()
         if (callId.isNotBlank() && !handledCallIds.add(callId)) {
             Log.i(TAG, "TOOL_DEDUP name=$name call_id=$callId")
+            return
+        }
+        // Phase 7.1：语义门控保持安静——不走通用工具链，立刻取消本轮回答并抑制音频
+        if (name == "stay_quiet") {
+            val reason = try {
+                JSONObject(argsText.ifBlank { "{}" }).optString("reason", "other")
+            } catch (_: Exception) {
+                "other"
+            }
+            Log.i(TAG, "STAY_QUIET reason=$reason active=$responseActive call_id=$callId")
+            // 回传工具结果保持会话记录完整（不再触发 response.create）
+            try {
+                ws?.send(
+                    JSONObject().put("type", "conversation.item.create")
+                        .put(
+                            "item",
+                            JSONObject().put("type", "function_call_output")
+                                .put("call_id", callId).put("output", """{"ok":true}"""),
+                        ).toString()
+                )
+            } catch (_: Exception) {
+            }
+            if (responseActive) cancelResponse()
+            try {
+                listener?.onStayQuiet(reason)
+            } catch (_: Exception) {
+            }
             return
         }
         // 新一轮用户说话或距离上次调用超过 15 秒，才重置单轮上限，避免模型连续自调用循环
@@ -461,8 +512,9 @@ class QwenOmniProvider : RealtimeProvider {
                 val err = o.optJSONObject("error")
                 val msg = err?.optString("message") ?: "unknown_error"
                 val code = err?.optString("code") ?: ""
-                // 主动取消时服务端会回一条「无可取消回答」的错误，属于预期
-                if (cancelRequested && (msg.contains("cancel", true) || code.contains("cancel", true))) {
+                // 主动取消时服务端会回一条「无可取消回答」的错误，属于预期（可能在 response.done 之后到达）
+                val cancelLike = msg.contains("cancel", true) || msg.contains("no active response", true)
+                if (cancelLike && (cancelRequested || SystemClock.elapsedRealtime() < cancelGraceUntil)) {
                     Log.i(TAG, "CANCEL_ACK $code")
                     return
                 }

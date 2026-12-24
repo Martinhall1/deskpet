@@ -87,3 +87,15 @@
 | tools/phase6/eval65_collab.py | 6.5.6 协作策略 A/B/C 对比（真实 Flash + JNI + 沙盒） | PASS（results/collab65.json） |
 | tools/phase6/verify65_657.py | 6.5.7 历史审计/备份/模拟修复/应用/回滚闭环（沙盒注入错误数据） | PASS 9/9 |
 | tools/phase6/accept65.py | 6.5.8 正式业务路径验收总入口（沙盒/真实模型/JNI/L1 回归） | PASS（见 results/accept65_summary.json） |
+
+## Phase 7 新增（运行观测 / 语义门控 / 自然语言管理 / 智能体闭环）
+
+| 脚本/入口 | 用途 | 状态 |
+|---|---|---|
+| tools/phase7/accept7.py | Phase 7 综合验收：默认零费用 26 项（统计/门控本地/任务连续改取消/偏好/预约/解释/待办/人格/身份切换）；`--real` 追加真实模型语义门控旁聊测试；结果写 results/accept7_*.json | PASS（mock 26/26，real 27/27） |
+| tools/phase7/dbg7.py | 调试命令发送助手（支持 @sleep=秒，完整输出不截断） | PASS |
+| tools/phase7/summarize_stats.py | 解析 dbg7 输出并打印 1h/24h/7d 关键指标摘要 | PASS |
+| 应用内运行统计 | 设置 → 运行统计（1小时/24小时/7天，来源区分与疑似项标注）；adb `stats export / stats 1h|24h|7d / stats sample / stats reset / stats open` | PASS（截图 artifacts/p7_stats.png） |
+| 语音调试新增 | `voice desktop gate on|off`、`voice stayquiet [reason]`、`voice identity male|female|unknown` | PASS |
+| 偏好调试 | `prefs list / set <key> <value> [scope] / reset <key> [scope] / clear_chats / clear_pause`；业务工具 `manage_preferences / schedule_chat / explain_reminder / get_pending_items` | PASS |
+| 测试清理调试 | `msg del <文本片段>`（仅 Debug，清理测试注入转录；本轮已用于清理并恢复） | PASS |

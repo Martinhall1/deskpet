@@ -1,0 +1,304 @@
+{
+ "mode": "mock",
+ "at": 1798113758,
+ "passed": 26,
+ "total": 26,
+ "results": [
+  {
+   "case": "7.0",
+   "name": "stats export ok + windows",
+   "ok": true,
+   "detail": {
+    "total_1h": 627
+   }
+  },
+  {
+   "case": "7.0",
+   "name": "来源区分(real/mock/debug/auto)",
+   "ok": true,
+   "detail": {
+    "auto": 277,
+    "real": 1588,
+    "mock": 243,
+    "debug": 3
+   }
+  },
+  {
+   "case": "7.0",
+   "name": "核心指标存在",
+   "ok": true,
+   "detail": [
+    "agent_think",
+    "turn_playback",
+    "lat_turn",
+    "model_call",
+    "suspected_false_trigger",
+    "speech_trigger",
+    "tool_call",
+    "session_connect",
+    "error",
+    "session_start",
+    "mem_consolidate",
+    "meta:cost"
+   ]
+  },
+  {
+   "case": "7.0",
+   "name": "资源采样可用",
+   "ok": true,
+   "detail": {
+    "pss_kb": 340667,
+    "avail_mb": 5654,
+    "total_mb": 11271,
+    "low_mem": false,
+    "java_heap_mb": 9,
+    "uptime_s": 135045
+   }
+  },
+  {
+   "case": "7.1",
+   "name": "DESKTOP 无称呼词 + 语义门控开启",
+   "ok": true,
+   "detail": {
+    "desktop_mode": true,
+    "desktop_require_name": false,
+    "desktop_semantic_gate": true
+   }
+  },
+  {
+   "case": "7.1",
+   "name": "stay_quiet 本地静默处理链路(Mock)",
+   "ok": true,
+   "detail": {
+    "before": 15,
+    "after": 16,
+    "state_after": "LISTENING"
+   }
+  },
+  {
+   "case": "7.2",
+   "name": "真实延迟指标已记录或 UNKNOWN",
+   "ok": true,
+   "detail": {
+    "lat_first_audio": {
+     "n": 8,
+     "by_source": {
+      "mock": 7,
+      "real": 1
+     },
+     "ms": {
+      "n": 8,
+      "avg": 778,
+      "p50": 323,
+      "p95": 792,
+      "max": 2590
+     }
+    },
+    "lat_play_start": {
+     "n": 8,
+     "by_source": {
+      "mock": 7,
+      "real": 1
+     },
+     "ms": {
+      "n": 8,
+      "avg": 793,
+      "p50": 341,
+      "p95": 805,
+      "max": 2607
+     }
+    }
+   }
+  },
+  {
+   "case": "7.2",
+   "name": "音频诊断可读",
+   "ok": true,
+   "detail": {
+    "profile": "natural"
+   }
+  },
+  {
+   "case": "7.2",
+   "name": "尾部静音配置",
+   "ok": true,
+   "detail": 600
+  },
+  {
+   "case": "7.3",
+   "name": "说话人切换刷新上下文并生成切换提示",
+   "ok": true,
+   "detail": {
+    "i1": {
+     "ok": true,
+     "speaker": "owner_male",
+     "active": true,
+     "switch_note": false,
+     "ctx_chars": 333,
+     "persona_chars": 170,
+     "gate_chars": 0
+    },
+    "i2": {
+     "ok": true,
+     "speaker": "owner_female",
+     "active": true,
+     "switch_note": true,
+     "ctx_chars": 333,
+     "persona_chars": 281,
+     "gate_chars": 0
+    }
+   }
+  },
+  {
+   "case": "7.3",
+   "name": "留言查询工具可用/未知身份被拒绝(只读)",
+   "ok": true,
+   "detail": {
+    "ok": false,
+    "error": "unknown_speaker",
+    "count": 0
+   }
+  },
+  {
+   "case": "7.4",
+   "name": "默认关闭本地0.6B重复候选推理",
+   "ok": true,
+   "detail": {
+    "local_enabled": false,
+    "mode": "auto"
+   }
+  },
+  {
+   "case": "7.4",
+   "name": "模拟检索可用",
+   "ok": true,
+   "detail": {
+    "retrieval": "semantic_cache",
+    "hits": 2
+   }
+  },
+  {
+   "case": "7.5",
+   "name": "创建提醒并完成系统调度",
+   "ok": true,
+   "detail": {
+    "task_id": "586183b8-2b46-4992-bf92-958f681dd929",
+    "trigger_at": "2026-12-24T20:32:26+08:00"
+   }
+  },
+  {
+   "case": "7.5",
+   "name": "再晚十分钟(shift_minutes)",
+   "ok": true,
+   "detail": {
+    "old": 1798115546023,
+    "new": 1798116146023
+   }
+  },
+  {
+   "case": "7.5",
+   "name": "改成明天八点(同一任务)",
+   "ok": true,
+   "detail": "2026-12-25T08:00:00+08:00"
+  },
+  {
+   "case": "7.5",
+   "name": "算了取消同一任务且不在活跃列表",
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "cancelled": 1,
+    "task_id": "586183b8-2b46-4992-bf92-958f681dd929",
+    "title": "P7验收临时提醒",
+    "message": "已取消：P7验收临时提醒"
+   }
+  },
+  {
+   "case": "7.6",
+   "name": "智能体运行",
+   "ok": true,
+   "detail": {
+    "running": true,
+    "enabled": true,
+    "last_skipped": "voice_active"
+   }
+  },
+  {
+   "case": "7.7",
+   "name": "人格提示词存在且含身份提示",
+   "ok": true,
+   "detail": {
+    "chars": 104
+   }
+  },
+  {
+   "case": "7.7",
+   "name": "模型目录可切换且音色自动匹配",
+   "ok": true,
+   "detail": {
+    "configured": "auto"
+   }
+  },
+  {
+   "case": "7.8",
+   "name": "偏好设置/查询/撤销",
+   "ok": true,
+   "detail": {
+    "after": {
+     "household": {
+      "answer_length": "short"
+     },
+     "personal": {}
+    },
+    "reset": true
+   }
+  },
+  {
+   "case": "7.8",
+   "name": "撤销后恢复",
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "personal": {},
+    "household": {},
+    "speaker": "unknown"
+   }
+  },
+  {
+   "case": "7.8",
+   "name": "今天别主动打扰我",
+   "ok": true,
+   "detail": {
+    "eval": "user_paused"
+   }
+  },
+  {
+   "case": "7.8",
+   "name": "半小时后再聊(预约)",
+   "ok": true,
+   "detail": {
+    "chats": 1
+   }
+  },
+  {
+   "case": "7.8",
+   "name": "刚才为什么提醒我(解释)",
+   "ok": true,
+   "detail": {
+    "entries": 2
+   }
+  },
+  {
+   "case": "7.8",
+   "name": "未完成事项汇总",
+   "ok": true,
+   "detail": {
+    "tasks": 0,
+    "goals": 0,
+    "messages": 0,
+    "conditions": 0,
+    "scheduled_chats": 0
+   }
+  }
+ ]
+}

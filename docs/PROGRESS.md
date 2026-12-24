@@ -1,6 +1,45 @@
 # 项目进度
 
-更新时间：2026-12-24（Phase 6.5：可靠记忆、双人身份、应用内 JNI 本地 0.6B 与协作收益）
+更新时间：2026-12-24（Phase 7：日常体验与自主智能优化）
+
+## 2026-12-24 Phase 7：运行观测 + 无唤醒词语义门控 + 记忆主动运用 + 智能体闭环 + 自然语言管理（vivo 真机，详见 docs/PHASE7_TODO.md）
+
+**7.0 运行观测（PASS）**
+- 新增 `RuntimeStats`（独立 `deskpet_stats.db`，1h/24h/7d，real/mock/debug/auto 来源，8 天保留，单写线程）与埋点：语音触发/短噪拦截/会话冷热/首帧/实际播放起止/打断/声纹/UNKNOWN/切换/keep_quiet/疑似误触发/用量费用/记忆写改检索整理/工具/智能体/主动关怀/模型调用/错误/5 分钟 PSS 资源采样；新增 `StatsActivity` 简洁统计页（设置页入口）与调试 `stats export|1h|24h|7d|sample|reset|open`。截图 `artifacts/p7_stats.png`；24h 快照 812 事件、各来源齐全。
+
+**7.1 无唤醒词自然交流（PASS，真人多场景待复核）**
+- 默认迁移为「本地 VAD + Realtime 语义门控」：`stay_quiet` 工具置顶 + 强化提示（默认安静/仅叫名字、明确提问求助、连续对话三情形回答/陈述句保持安静）；`onStayQuiet` → 立即取消、停播、丢弃音频、无对话自动结束；保留称呼词门控为回退。
+- 真实模型：`p7_s07.wav` 工作分工陈述 → stay_quiet 无回答；`p7_time.wav` “现在几点了” → 正常回答；`accept7_real.json` 7.9 PASS。
+- 发现旁聊持续触发费用约 ¥0.01/场 → 门控上下文收紧 + 连续 3 次旁聊保持安静临时切回本地称呼词门控 10 分钟（叫朵朵仍可唤醒）自适应降级；`suspected_false_trigger/missed_response/ambient_fallback` 统计。
+
+**7.2 速度与自然度（有限样本 PASS / 打断与长测 PARTIAL）**
+- 真实注入样本：句末→首帧 P50 642ms/P95 792ms；句末→实际播放 P50 658ms/P95 805ms；握手 0.37s；新增 `AudioEngine.onPlayEnd/writtenBytes` 与 `turn_playback` 区分首帧/写入/实际播完；Omni 尾部静音默认 800→600ms；多音源互斥（会话开始时停 TTS、TTS 在会话/闹钟期间拒绝播报）。
+
+**7.3 双人家庭（本地链路 PASS / 真实双人语音 NOT TESTED）**
+- 身份 A→B 切换注入「说话人切换」指令并重建当前成员作用域上下文（Mock 实测 switch_note=true、persona 刷新、ctx 刷新）；unknown 清空提示并不注入私人记忆；未知身份拒绝留言查询。
+
+**7.4 记忆主动运用（PASS/部分抽检）**
+- ContextBuilder 常驻「用户长期偏好」块 + 长期记忆主动运用提示；用户每句最终转录后台用当前句检索并刷新云端指令（节流 2.5s，本地不调模型）。
+- 沙盒真实 Flash：4 条旅游消息 → 4 偏好 + 1 计划 + 事件；普通提问上下文已含全部偏好；默认关闭本地 0.6B 重复候选推理（`local_default_off_v1`，`mem model on` 保留能力）。
+
+**7.5 任务可靠性（工具链 PASS / 锁屏 PARTIAL）**
+- `update_task/cancel_task` 支持 `task_id=latest` + 新增 `shift_minutes` 顺延/提前；accept7 实测创建→再晚十分钟→改明天八点（同一 task_id）→取消并移出列表。
+- vivo 锁屏实测：setAlarmClock 精确调度，锁屏下 19:11:19 到期直到唤醒后 19:13:05 才触发（延迟 106s）；加 doze 白名单后仍延迟 39s → OriginOS 后台冻结；新增设置入口引导开启 vivo 后台高耗电/自启动（应用层触发/响铃/停止链路正常）。
+
+**7.6 自主智能体（真实模型沙盒 PASS）**
+- WorldState 跨成员读取事件/计划/近 6h 新记忆与最近用户聊天，新增 `new_chat`/`goal_stale` 触发、`goals_need_review`；AgentBrain 支持 `goal.supersedes`、QUERY_INFO/SPEAK 回写目标进度；ActionExecutor 查询结果写回进度+15 分钟复查、CREATE_GOAL 自动中止被替代旧计划。
+- 真实模型：4 条旅游消息 → CREATE_GOAL(4 步) → 时间推进 → QUERY_INFO 查天气并更新计划 → 改去香港 SUPERSEDE/建新计划 → 取消后两次 ABANDON_GOAL 清空 goals。
+
+**7.7 人格与情绪连续性（PASS/真人观感待验）**
+- 分成员 `style_by_speaker`（打断/啰嗦/详细/别问/玩笑反馈按成员累积）+ 个人 `UserPreferences` 覆盖；实测个人称呼设置生效于 persona prompt；模型切换音色自动匹配、提示词身份一致。
+
+**7.8 自然语言管理（PASS）**
+- 新增 `UserPreferences`（个人/家庭作用域 + 历史撤销）与工具 `manage_preferences / schedule_chat / explain_reminder / get_pending_items`；家庭音量作用于播放增益与 TTS；`proactive_paused_until` 令主动决策 silent(user_paused)；`explain_reminder` 只记非 silent 决策；accept7 实测全部通过。
+
+**7.9 综合验收**
+- `tools/phase7/accept7.py`：零费用 26/26 PASS（`results/accept7_mock.json`）；`--real` 27/27 PASS（`results/accept7_real.json`）。
+- 真实数据保护：测试写入真实库的 1 条测试记忆（遗忘级联+墓碑防复活）与测试转录已清理；沙盒数据已清；测试提醒已取消；DevClock/偏好/桌面模式已恢复。
+- 遗留/需用户配合：见 PHASE7_TODO.md 末尾「真人集中最小清单」与 7.5.3 vivo 后台高耗电/自启动授权。
 
 ## 2026-12-24 Phase 6.5：可靠记忆 + 双人身份 + 本地模型独立运行（vivo 真机，详见 docs/PHASE6_TODO.md）
 

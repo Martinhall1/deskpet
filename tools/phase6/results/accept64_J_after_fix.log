@@ -1,0 +1,27 @@
+﻿device=10AD141NKB0011G mode=real_cloud_model sandbox=isolated
+sandbox on: {'ok': True, 'sandbox': True}
+
+=== J 遗忘/恢复/并发 clear=True ===
+  consolidate J1: ok=True kept=1 decisions=1 ms=2506 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "created", "err": "", "since": "SELF", "pred": "allergy", "obj": "花生", "label": "", "ev": "USER_STATED"}]
+PASS [J] J1 过敏信息已记住
+  consolidate J2: ok=True kept=0 decisions=1 ms=1695 reason=None failed=0
+  decisions: [{"i": 0, "action": "FORGET", "raw_action": "FORGET", "category": "PROFILE", "status": "forgotten", "err": "", "since": "SELF", "pred": "allergy", "obj": "花生", "label": "", "ev": "USER_STATED"}]
+PASS [J] J2 遗忘后立即不可检索
+PASS [J] J3 重启APP后仍不复活
+  consolidate J4: ok=True kept=0 decisions=1 ms=2844 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "skipped", "err": "tombstone", "since": "SELF", "pred": "allergy", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [J] J4 重新整理不能复活已遗忘内容
+  consolidate J5: ok=True kept=1 decisions=1 ms=2436 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "created", "err": "", "since": "SELF", "pred": "allergy", "obj": "null", "label": "过敏", "ev": "USER_STATED"}]
+PASS [J] J5 未知身份信息暂存待归属（不泄露给已确认成员）
+PASS [J] J6 声纹迟到后按来源回填归属
+PASS [J] J7 云端失败返回失败且不推进进度
+  consolidate J8-retry: ok=True kept=2 decisions=2 ms=4556 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "created", "err": "", "since": "SELF", "pred": "name", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "PET", "obj": "团子", "label": "宠物", "ev": "USER_STATED"}]
+PASS [J] J8 失败后重试成功写入
+PASS [J] J9 本地模型推理与云端整理真并发（时间重叠，非串行）
+PASS [J] J10 并发期间业务读写未被阻塞（管理/查询均在合理时间内完成）
+sandbox off: {'ok': True, 'sandbox': False}
+
+ACCEPT64 SUMMARY 10/10 PASS

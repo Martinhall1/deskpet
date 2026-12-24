@@ -1,0 +1,17 @@
+﻿device=10AD141NKB0011G mode=real_cloud_model sandbox=isolated
+sandbox on: {'ok': True, 'sandbox': True}
+
+=== G 事件链 clear=True ===
+  consolidate G1: ok=True kept=2 decisions=2 ms=6625 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PLAN", "status": "created", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "UPDATE", "raw_action": "UPDATE", "category": "FACT", "status": "created", "err": "", "since": "SELF", "pred": "problem", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [G] G0 第1步成功
+  consolidate G2: ok=True kept=2 decisions=2 ms=5535 reason=None failed=0
+  decisions: [{"i": 0, "action": "RESOLVE", "raw_action": "RESOLVE", "category": "PLAN", "status": "resolved", "err": "", "since": "SELF", "pred": "completed", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "UPDATE", "raw_action": "UPDATE", "category": "PLAN", "status": "updated", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [G] G0 第2步成功
+PASS [G] G1 已存在事件记录
+PASS [G] G2 原事件保留已解决状态(DONE)且不再作为未完成追问
+PASS [G] G3 新遇到的类似问题作为新的进行中事件
+PASS [G] G4 新事件与旧事件存在关联(related_event_id 指向已解决旧事件)
+sandbox off: {'ok': True, 'sandbox': False}
+
+ACCEPT64 SUMMARY 6/6 PASS

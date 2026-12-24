@@ -1,0 +1,132 @@
+﻿device=10AD141NKB0011G mode=real_cloud_model sandbox=isolated
+sandbox on: {'ok': True, 'sandbox': True}
+
+=== A 人物关系演变 clear=True ===
+  consolidate A1: ok=True kept=3 decisions=3 ms=4818 reason=None failed=0
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "GIRLFRIEND", "obj": "小雨", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "小雨", "pred": "likes", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 2, "action": "ADD", "raw_action": "ADD", "category": "FACT", "status": "created", "err": "", "since": "小雨", "pred": "birthday", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [A] A0 第1步模型整理成功
+  consolidate A2: ok=True kept=1 decisions=2 ms=5309 reason=None failed=1
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "rejected", "err": "relation_not_supported_by_source", "since": "SELF", "pred": "GIRLFRIEND", "obj": "00ec737d-d470-4dd3-8169-b791f63ddc4e", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PLAN", "status": "created", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [A] A0 第2步模型整理成功
+  consolidate A3: ok=True kept=2 decisions=4 ms=7807 reason=None failed=2
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "updated", "err": "", "since": "SELF", "pred": "SPOUSE", "obj": "00ec737d-d470-4dd3-8169-b791f63ddc4e", "label": "妻子", "ev": "USER_STATED"}, {"i": 1, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "rejected", "err": "relation_not_supported_by_source", "since": "SELF", "pred": "GIRLFRIEND", "obj": "00ec737d-d470-4dd3-8169-b791f63ddc4e", "label": "女朋友", "ev": "USER_STATED"}, {"i": 2, "action": "RESOLVE", "raw_action": "RESOLVE", "category": "PLAN", "status": "resolved", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 3, "action": "SUPERSEDE", "raw_action": "SUPERSEDE", "category": "RELATION", "status": "rejected", "err": "target_not_active", "since": "SELF", "pred": "GIRLFRIEND", "obj": "00ec737d-d470-4dd3-8169-b791f63ddc4e", "label": "", "ev": "USER_STATED"}]
+PASS [A] A0 第3步模型整理成功
+PASS [A] A1 保持同一人物实体（仅一个小雨）
+PASS [A] A2 关系演变保留历史（配偶ACTIVE + 女朋友ENDED且同一实体）
+PASS [A] A3 当前关系查询：老婆名字=小雨
+PASS [A] A4 当前关系查询：老婆喜好=火锅
+PASS [A] A5 人物属性：生日=8月15
+PASS [A] A6 领证事实可检索/事件已记录
+PASS [A] A7 历史关系查询：以前女朋友时期喜好=火锅且目标=小雨
+PASS [A] A8 真实模型回答：老婆名字
+PASS [A] A9 真实模型回答：历史喜好
+
+=== B 人物关系更换 clear=True ===
+  consolidate B1: ok=True kept=3 decisions=3 ms=5274 reason=None failed=0
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "GIRLFRIEND", "obj": "小雨", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "小雨", "pred": "likes", "obj": "null", "label": "喜好", "ev": "USER_STATED"}, {"i": 2, "action": "ADD", "raw_action": "ADD", "category": "FACT", "status": "created", "err": "", "since": "小雨", "pred": "birthday", "obj": "null", "label": "生日", "ev": "USER_STATED"}]
+PASS [B] B0 初始关系整理成功
+  consolidate B2: ok=True kept=1 decisions=2 ms=4613 reason=None failed=0
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "updated", "err": "", "since": "SELF", "pred": "GIRLFRIEND", "obj": "小丽", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "skipped", "err": "relation_not_found", "since": "SELF", "pred": "GIRLFRIEND", "obj": "7f43ffb6-5f69-4257-ae6c-c5470322d31f", "label": "女朋友", "ev": "USER_STATED"}]
+PASS [B] B0 关系更换整理成功
+PASS [B] B1 新人物建立独立实体（小雨≠小丽）
+PASS [B] B2 旧关系结束、新关系指向小丽
+PASS [B] B3 当前女朋友=小丽
+PASS [B] B4 小雨的奶茶不继承给小丽（检索结果不混入）
+PASS [B] B5 记忆层未把小丽与旧属性关联
+
+=== C 同名不同人 clear=True ===
+  consolidate C1: ok=True kept=2 decisions=2 ms=4172 reason=None failed=0
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "GIRLFRIEND", "obj": "小雨", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "COLLEAGUE", "obj": "小雨", "label": "同事", "ev": "USER_STATED"}]
+PASS [C] C0 同名信息整理成功
+PASS [C] C1 同名不同人建立独立人物实体
+PASS [C] C2 女朋友与同事分别指向不同实体
+  consolidate C2: ok=True kept=0 decisions=1 ms=2766 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "ambiguous", "err": "ambiguous_name_reference", "since": "c30619dc-49c7-43c2-b400-a7257990fd11", "pred": "likes", "obj": "null", "label": "喜好", "ev": "USER_STATED"}]
+PASS [C] C3 指代不清时不猜测（未写入任一实体名下，保持待澄清候选）
+
+=== D 防止错误推论 clear=True ===
+  consolidate D1: ok=True kept=0 decisions=4 ms=5827 reason=None failed=1
+  decisions: [{"i": 0, "action": "SKIP", "raw_action": "SKIP", "category": "PLAN", "status": "skipped", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "SKIP", "raw_action": "SKIP", "category": "PLAN", "status": "skipped", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 2, "action": "SKIP", "raw_action": "SKIP", "category": "FACT", "status": "skipped", "err": "", "since": "SELF", "pred": "fact", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 3, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "rejected", "err": "relation_not_supported_by_source", "since": "SELF", "pred": "GIRLFRIEND", "obj": "她", "label": "女朋友", "ev": "USER_STATED"}]
+PASS [D] D0 模型整理成功
+PASS [D] D1 不得推导用户已经领证/结婚
+
+=== E 工作变更 clear=True ===
+  consolidate E1: ok=True kept=0 decisions=1 ms=2372 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "skipped", "err": "invalid_profile_value", "since": "SELF", "pred": "employer", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [E] E0 第1步成功
+  consolidate E2: ok=True kept=1 decisions=1 ms=3216 reason=None failed=0
+  decisions: [{"i": 0, "action": "UPDATE", "raw_action": "UPDATE", "category": "PROFILE", "status": "created", "err": "", "since": "SELF", "pred": "employer", "obj": "B公司", "label": "", "ev": "USER_STATED"}]
+PASS [E] E0 第2步成功
+PASS [E] E1 当前公司=B且不再以A公司为当前
+FAIL [E] E2 历史公司=A且保留为历史记录 | 用户现在就职于B公司。/ACTIVE
+PASS [E] E3 真实模型回答当前公司=B
+
+=== F 偏好变化 clear=True ===
+  consolidate F1: ok=True kept=1 decisions=1 ms=2570 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [F] F0 初始偏好成功
+  consolidate F2: ok=True kept=2 decisions=2 ms=4765 reason=None failed=0
+  decisions: [{"i": 0, "action": "SUPERSEDE", "raw_action": "SUPERSEDE", "category": "PREFERENCE", "status": "updated", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [F] F0 变化整理成功
+PASS [F] F1 长期偏好转为茶且不再保留“喜欢喝咖啡”为当前事实
+PASS [F] F2 当前偏好检索=茶
+PASS [F] F3 真实模型回答当前偏好包含茶
+
+=== G 事件链 clear=True ===
+  consolidate G1: ok=True kept=1 decisions=2 ms=8310 reason=None failed=1
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PLAN", "status": "created", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "UPDATE", "raw_action": "UPDATE", "category": "FACT", "status": "rejected", "err": "invalid_target", "since": "SELF", "pred": "problem", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [G] G0 第1步成功
+  consolidate G2: ok=True kept=2 decisions=2 ms=3678 reason=None failed=0
+  decisions: [{"i": 0, "action": "RESOLVE", "raw_action": "RESOLVE", "category": "PLAN", "status": "resolved", "err": "", "since": "SELF", "pred": "completed", "obj": "", "label": "", "ev": "USER_CONFIRMED"}, {"i": 1, "action": "UPDATE", "raw_action": "UPDATE", "category": "EPISODIC", "status": "created", "err": "", "since": "SELF", "pred": "event", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [G] G0 第2步成功
+PASS [G] G1 已存在事件记录
+PASS [G] G2 原事件保留已解决状态(DONE)且不再作为未完成追问
+PASS [G] G3 新遇到的类似问题作为新的进行中事件
+PASS [G] G4 新事件与旧事件存在关联(related_event_id 指向已解决旧事件)
+
+=== H 隐含关联与推论 clear=True ===
+  consolidate H1: ok=True kept=4 decisions=5 ms=10362 reason=None failed=0
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "GIRLFRIEND", "obj": "小雨", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "小雨", "pred": "likes", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 2, "action": "ADD", "raw_action": "ADD", "category": "PLAN", "status": "created", "err": "", "since": "SELF", "pred": "event", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 3, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 4, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "inferred", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "INFERRED"}]
+PASS [H] H0 模型整理成功
+PASS [H] H1 形成未确认关联推论（手机/生日/礼物）
+PASS [H] H2 不得把推论当成已确认事实（未认定用户决定购买手机）
+
+=== I 家庭共同记忆 clear=True ===
+  consolidate I1: ok=True kept=6 decisions=6 ms=14184 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PLAN", "status": "created", "err": "", "since": "SELF", "pred": "plan", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "徒步", "ev": "USER_STATED"}, {"i": 2, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "拍照", "ev": "USER_STATED"}, {"i": 3, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "大理", "ev": "USER_STATED"}, {"i": 4, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "丽江", "ev": "USER_STATED"}, {"i": 5, "action": "ADD", "raw_action": "ADD", "category": "PREFERENCE", "status": "created", "err": "", "since": "SELF", "pred": "likes", "obj": "", "label": "云南", "ev": "USER_STATED"}]
+PASS [I] I0 多人交替整理成功
+PASS [I] I1 男主人可查询共同旅行计划
+PASS [I] I2 女主人可查询共同旅行计划
+PASS [I] I3 男主人个人偏好=徒步且不含拍照
+PASS [I] I4 女主人个人偏好=拍照且不含徒步
+
+=== J 遗忘/恢复/并发 clear=True ===
+  consolidate J1: ok=True kept=1 decisions=1 ms=3965 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "created", "err": "", "since": "SELF", "pred": "allergy", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [J] J1 过敏信息已记住
+  consolidate J2: ok=True kept=0 decisions=1 ms=2129 reason=None failed=0
+  decisions: [{"i": 0, "action": "FORGET", "raw_action": "FORGET", "category": "PROFILE", "status": "forgotten", "err": "", "since": "SELF", "pred": "allergy", "obj": "花生", "label": "", "ev": "USER_STATED"}]
+PASS [J] J2 遗忘后立即不可检索
+PASS [J] J3 重启APP后仍不复活
+  consolidate J4: ok=True kept=0 decisions=1 ms=2932 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "skipped", "err": "tombstone", "since": "SELF", "pred": "allergy", "obj": "null", "label": "过敏", "ev": "USER_STATED"}]
+PASS [J] J4 重新整理不能复活已遗忘内容
+  consolidate J5: ok=True kept=1 decisions=1 ms=2576 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "created", "err": "", "since": "SELF", "pred": "allergy", "obj": "null", "label": "海鲜过敏", "ev": "USER_STATED"}]
+PASS [J] J5 未知身份信息暂存待归属（不泄露给已确认成员）
+PASS [J] J6 声纹迟到后按来源回填归属
+PASS [J] J7 云端失败返回失败且不推进进度
+  consolidate J8-retry: ok=True kept=1 decisions=2 ms=4345 reason=None failed=0
+  decisions: [{"i": 0, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "skipped", "err": "invalid_profile_value", "since": "SELF", "pred": "name", "obj": "", "label": "", "ev": "USER_STATED"}, {"i": 1, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "PET", "obj": "团子", "label": "宠物", "ev": "USER_STATED"}]
+PASS [J] J8 失败后重试成功写入
+PASS [J] J9 本地模型推理与云端整理真并发（时间重叠，非串行）
+PASS [J] J10 并发期间业务读写未被阻塞（管理/查询均在合理时间内完成）
+
+=== K 实体合并与恢复 clear=True ===
+  consolidate K1: ok=True kept=2 decisions=2 ms=3908 reason=None failed=0
+  decisions: [{"i": 0, "action": "LINK", "raw_action": "LINK", "category": "RELATION", "status": "linked", "err": "", "since": "SELF", "pred": "GIRLFRIEND", "obj": "小雨", "label": "女朋友", "ev": "USER_STATED"}, {"i": 1, "action": "ADD", "raw_action": "ADD", "category": "PROFILE", "status": "created", "err": "", "since": "小雨", "pred": "nickname", "obj": "", "label": "", "ev": "USER_STATED"}]
+PASS [K] K0 模型整理成功
+PASS [K] K1 同一人物保持实体一致或可经合并收敛
+sandbox off: {'ok': True, 'sandbox': False}
+
+ACCEPT64 SUMMARY 60/61 PASS

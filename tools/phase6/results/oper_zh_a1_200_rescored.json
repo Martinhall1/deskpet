@@ -1,0 +1,18 @@
+{
+ "source": "oper_zh_a1_200.json",
+ "cases": 200,
+ "enum_note": "接受中文枚举 用户记忆/长期记忆 等价于 UserMemory/LongTermMemory",
+ "struct_success_rate": 1.0,
+ "recall": 0.989,
+ "fact_precision": 0.7763,
+ "subject_judgement_accuracy": 1.0,
+ "subject_expect_count": 55,
+ "wrong_write_rate_empty_cases": 1.0,
+ "empty_cases": 36,
+ "forbid_violation_rate": 0.3571,
+ "case_pass_rate": 0.81,
+ "latency_warm_p50_s": 6.959,
+ "latency_warm_p95_s": 10.502,
+ "latency_warm_mean_s": 7.018,
+ "total_wall_s": 1405.5
+}

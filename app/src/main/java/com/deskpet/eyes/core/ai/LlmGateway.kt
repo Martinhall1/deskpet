@@ -59,6 +59,13 @@ class LlmGateway private constructor(private val ctx: Context) {
     private val appCtx = ctx.applicationContext
     private val prefs = appCtx.getSharedPreferences("deskpet_llm", Context.MODE_PRIVATE)
     private val budget = BudgetManager(appCtx, prefs)
+    /** 最近一次失败的可诊断信息（仅 HTTP 状态码/错误类型，不含用户对话内容）。 */
+    @Volatile private var lastDetail: String = ""
+
+    fun lastDetail(): String = lastDetail
+
+    /** 仅调试/验收使用：模拟云端不可用（验证失败不推进进度、不丢待整理消息）。 */
+    fun setForceFail(on: Boolean) = prefs.edit().putBoolean("force_fail", on).apply()
 
     // ---------------- 任务模型目录 ----------------
 
@@ -104,6 +111,8 @@ class LlmGateway private constructor(private val ctx: Context) {
             ""
         }
         if (key.isEmpty()) return LlmResult(false, error = "no_api_key")
+        if (prefs.getBoolean("force_fail", false)) return LlmResult(false, error = "forced_fail")
+        lastDetail = ""
         if (budgeted && !budget.canSpend(task, estimatedTokens)) {
             Log.i(TAG, "LLM_BUDGET_BLOCK task=$task spent=${budget.spentToday()}")
             return LlmResult(false, error = "budget_exceeded", budgetBlocked = true)
@@ -126,7 +135,7 @@ class LlmGateway private constructor(private val ctx: Context) {
             val r = callOnce(url, key, model, messages, jsonMode, maxTokens, temperature, timeoutSec)
             val ms = System.currentTimeMillis() - t0
             if (r == null) {
-                lastError = "http_fail"
+                lastError = if (lastDetail.isNotBlank()) "http_fail(${lastDetail})" else "http_fail"
                 continue
             }
             val (text, tin, tout) = r
@@ -164,7 +173,8 @@ class LlmGateway private constructor(private val ctx: Context) {
             .put("result_format", "message")
             .put("max_tokens", maxTokens.coerceIn(64, 3000))
             .put("temperature", temperature.coerceIn(0.0, 1.0))
-        if (jsonMode) params.put("response_format", JSONObject().put("type", "json_object"))
+        // 注：DashScope 文本生成接口对部分模型不支持 response_format=json_object（会直接 HTTP 4xx）。
+        // JSON 约束由提示词 + 调用方容错解析（extractJsonObject）保证，这里不再下发该参数。
         val body = JSONObject()
             .put("model", model)
             .put("input", JSONObject().put("messages", arr))
@@ -183,6 +193,7 @@ class LlmGateway private constructor(private val ctx: Context) {
             client.newCall(req).execute().use { resp ->
                 val text = resp.body?.string() ?: ""
                 if (!resp.isSuccessful) {
+                    lastDetail = "http_${resp.code}:" + text.replace('\n', ' ').take(140)
                     Log.w(TAG, "LLM_HTTP ${resp.code} model=$model")
                     return null
                 }
@@ -198,6 +209,7 @@ class LlmGateway private constructor(private val ctx: Context) {
                 )
             }
         } catch (e: Exception) {
+            lastDetail = e.javaClass.simpleName + ":" + (e.message ?: "").take(140)
             Log.w(TAG, "LLM_ERR model=$model ${e.javaClass.simpleName}")
             null
         }

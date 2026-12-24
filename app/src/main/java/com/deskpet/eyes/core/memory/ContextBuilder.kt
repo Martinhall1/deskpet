@@ -58,6 +58,12 @@ class ContextBuilder(ctx: Context) {
             sb.append(profile.take(12).joinToString("；") { "${it.key}=${it.value}" })
             sb.append('\n')
         }
+        // Phase 6.4：人物与关系（当前关系/别名 + 少量未确认推论，明确与已确认事实区分）
+        try {
+            val entityBlock = MemoryEntityStore(appCtx).contextBlock(700)
+            if (entityBlock.isNotBlank()) sb.append(entityBlock).append('\n')
+        } catch (_: Exception) {
+        }
 
         // P4.7 短期/临时状态：只在未过期时注入，过期自动失效（不写入长期事实）
         val nowMs = System.currentTimeMillis()

@@ -1,6 +1,24 @@
 # 项目进度
 
-更新时间：2026-12-24（Phase 6：智能记忆系统重构 + 手机端 0.6B 模型验证）
+更新时间：2026-12-24（Phase 6.4：模型驱动的记忆理解与推论）
+
+## 2026-12-24 Phase 6.4：模型驱动记忆理解与推论（vivo 真机，真实云端 Flash，详见 docs/PHASE6_TODO.md）
+
+**Review 12 项修复（全部落地，PASS）**
+- R1 UUID/自增 ID：messages 查询统一按 uuid；R2 声纹迟到：VoiceSession 只按轮次递增应用身份 + 决策逐条按来源消息 speaker 绑定（未知→待归属、混合→共享）；R3 整理进度移到全部写入完成后推进；R4 删除全表清 PENDING，改为按候选 id 精确结案；R5 applyDecisions 返回逐决策结果并映射每消息状态；R6 owner_pending 分离待归属/家庭共享；R7 更新事实后画像/向量索引/搜索缓存同步；R8 FORGET 按身份作用域（mayModify）；R9 日志仅计数/哈希/长度；R10 普通陈述不再正则直写，仅明确记住/忘掉/纠正即时；R11 新增真实模型验收 accept64.py；R12 J9 本地推理与云端整理真并发（时间重叠实测）。
+
+**Phase 6.4 实现**
+- DB v10：memory_entities/aliases/relations/inferences/versions/entity_merges；memories 增主体/谓词/客体/证据类型/生效失效时间/取代链。
+- 决策 v2：ADD/UPDATE/MERGE/LINK/SUPERSEDE/RESOLVE/FORGET/SKIP/PENDING；固定 18 条原则（assets 与 tools 同步）+ 数据契约；来源/真实 ID 校验、关系证据校验、画像短值校验、INFERRED/UNCONFIRMED 只存推论。
+- 检索：当前/历史关系（前女友/前妻）、别名实体、一跳关联、历史有效窗口；非历史查询限定目标人物避免串人；ContextBuilder 注入人物关系与未确认推测。
+- 本地 0.6B：LocalModelServerManager 健康/启动/复用/释放/状态与失败冷却；受 SELinux 限制应用内执行 /data/local/tmp 二进制失败（error=13），预编译合集 >250MB 且无 NDK，本阶段仍由独立 llama-server 提供推理并自动降级云端；评测枚举修正后离线重评分：结构化 100%、用例通过 81%、召回 98.9%、精确率 77.63%、主体判断 100%。
+- 自主思考：ReflectionEngine/AgentBrain 提示词区分事实/推测/行动，questions/suggestions 独立存储（真实反思未对真实库执行，NOT TESTED）。
+
+**验收（真实模型集成，隔离沙盒）**
+- 全量多轮：首轮 53/61 → 修复后 60/61（E employer 被画像短值校验误拦，修复后 E 5/5）→ r4 59/61（A-F/H/I/J/K 全过，J 含真并发 10/10；仅 G3/G4 因模型用 FACT/issue 分类未建事件，程序补齐事件类谓词识别后 G 6/6 PASS）；最终代码 A-J+K 均有真实模型全流程通过证据（全量运行 + 定点复跑，无决策注入）。
+- R10 专项：普通陈述 say 不写记忆（model_required=true, 0 条）；显式“记住”直存；实体合并/恢复程序验证通过（合并→1 实体+merge 记录，restore→2 实体）。
+- 未覆盖/真人项：真实声纹迟到音频、Realtime 语音端到端、应用内自动拉起 llama-server（BLOCKED/SELinux error=13）、真实库反思（NOT TESTED）。
+- 费用：当日约 200+ 次调用估算 ≈¥0.2（限额 ¥0.5/日）；APK 80MB，增量构建 60~115s，部署 12~17s。
 
 ## 2026-12-24 Phase 6：智能记忆系统重构（vivo 真机实测，详见 docs/PHASE6_TODO.md）
 

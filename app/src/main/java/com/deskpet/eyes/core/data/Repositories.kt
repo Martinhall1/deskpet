@@ -24,13 +24,17 @@ interface MemoryRepository {
     fun insert(m: Memory): Boolean
     fun update(m: Memory): Boolean
     fun get(id: String): Memory?
+    /** 不做身份作用域过滤的原始读取（仅程序内部索引重建等使用，不用于注入上下文）。 */
+    fun getAny(id: String): Memory?
     fun listActive(userId: String = DEFAULT_USER_ID, limit: Int = 200): List<Memory>
+    /** Phase 6.4：历史事实（被取代 SUPERSEDED 的旧版本），仅在历史/时间范围查询时用于回顾，不作为当前事实。 */
+    fun listHistory(userId: String = DEFAULT_USER_ID, limit: Int = 300): List<Memory>
     /** 本地关键词/子串相关性检索，已过滤删除、过期与未确认项。 */
     fun search(query: String, userId: String = DEFAULT_USER_ID, limit: Int = 12): List<Memory>
     /** 含墓碑记录，用于阻止「已删除记忆被旧消息重新提取复活」。 */
     fun findByContent(content: String, userId: String = DEFAULT_USER_ID): Memory?
     fun softDelete(id: String): Boolean
-    fun addSource(memoryId: String, sourceType: String, sourceRef: String, excerpt: String)
+    fun addSource(memoryId: String, sourceType: String, sourceRef: String, excerpt: String, evidenceType: String = "USER_STATED", speaker: String = "")
     fun sources(memoryId: String): List<Pair<String, String>>
     fun touchUsed(ids: List<String>)
     fun statsJson(): String

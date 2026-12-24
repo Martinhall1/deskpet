@@ -35,7 +35,14 @@ enum class MemoryType {
 
 enum class MemoryScope { LOCAL_ONLY, USER_SHARED, HOUSEHOLD_SHARED }
 
-enum class MemoryStatus { ACTIVE, ARCHIVED, DELETED }
+/**
+ * 记忆状态：
+ * - ACTIVE：当前有效事实；
+ * - SUPERSEDED：被新事实取代（保留历史与有效时间，不参与当前检索，也不算遗忘）；
+ * - ARCHIVED：归档（非当前事实，例如旧画像来源）；
+ * - DELETED：用户明确遗忘（墓碑，不得被后台整理复活）。
+ */
+enum class MemoryStatus { ACTIVE, SUPERSEDED, ARCHIVED, DELETED }
 
 enum class DeviceRole {
     DESKTOP_PET, MOBILE_APP, SMART_SPEAKER, DESKTOP_COMPUTER, WEB_CLIENT, ROBOT, IOT_DEVICE;
@@ -64,7 +71,104 @@ data class Memory(
     val version: Int = 1,
     val deletedAt: Long? = null,
     val schemaVersion: Int = SCHEMA_VERSION,
+    /** Phase 6.4：事实主体（实体 id 或 SELF / 待解析名字）。 */
+    val subjectRef: String = "SELF",
+    /** Phase 6.4：归一化谓词（如 likes / birthday / location / employer）。 */
+    val predicate: String = "",
+    /** Phase 6.4：客体引用（实体 id 或属性值引用）。 */
+    val objectRef: String = "",
+    /** Phase 6.4：证据类型（USER_STATED/USER_CONFIRMED/OBSERVED/INFERRED/UNCONFIRMED）。 */
+    val evidenceType: String = "USER_STATED",
+    /** 生效时间（0=记录时间）。 */
+    val validFrom: Long = 0L,
+    /** 失效时间（0=仍有效）。 */
+    val validUntil: Long = 0L,
+    /** 本事实取代的旧事实 id。 */
+    val supersedesId: String = "",
+    /** 本事实被哪个新事实取代。 */
+    val supersededBy: String = "",
 )
+
+/** Phase 6.4 通用实体（人物/物品/地点/项目/组织等），id 稳定，不随称呼/关系变化。 */
+data class MemoryEntity(
+    val id: String,
+    val owner: String = "",
+    val kind: String = "PERSON",
+    val name: String,
+    val canonicalName: String = "",
+    val attributes: String = "{}",
+    val status: String = "ACTIVE",
+    val mergedInto: String = "",
+    val sourceMsgId: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val version: Int = 1,
+)
+
+data class MemoryEntityAlias(
+    val id: String,
+    val entityId: String,
+    val alias: String,
+    val aliasType: String = "NAME",
+    val status: String = "ACTIVE",
+    val validFrom: Long = 0L,
+    val validUntil: Long = 0L,
+    val sourceMsgId: String = "",
+)
+
+data class MemoryRelation(
+    val id: String,
+    val owner: String = "",
+    val fromEntity: String,
+    val relation: String,
+    val toEntity: String,
+    val label: String = "",
+    val status: String = "ACTIVE",
+    val validFrom: Long = 0L,
+    val validUntil: Long = 0L,
+    val sourceMsgId: String = "",
+    val evidenceType: String = "USER_STATED",
+    val confidence: Float = 0.8f,
+    val memoryId: String = "",
+)
+
+data class MemoryInference(
+    val id: String,
+    val owner: String = "",
+    val subjectRef: String = "",
+    val predicate: String = "",
+    val objectRef: String = "",
+    val inference: String,
+    val basisIds: String = "",
+    val confidence: Float = 0.5f,
+    val status: String = "UNCONFIRMED",
+    val sourceMsgId: String = "",
+    val createdAt: Long = 0L,
+)
+
+/** Phase 6.4 事实证据类型（程序校验，模型不得用推论冒充已确认事实）。 */
+object EvidenceTypes {
+    const val USER_STATED = "USER_STATED"
+    const val USER_CONFIRMED = "USER_CONFIRMED"
+    const val OBSERVED = "OBSERVED"
+    const val INFERRED = "INFERRED"
+    const val UNCONFIRMED = "UNCONFIRMED"
+    val ALL = setOf(USER_STATED, USER_CONFIRMED, OBSERVED, INFERRED, UNCONFIRMED)
+    fun isConfirmed(t: String): Boolean = t == USER_STATED || t == USER_CONFIRMED || t == OBSERVED
+    fun normalize(raw: String?): String {
+        val t = (raw ?: "").trim().uppercase()
+        if (t in ALL) return t
+        // 兼容中文枚举（部分本地模型/评测会输出中文）
+        return when {
+            t.contains("确认") -> USER_CONFIRMED
+            t.contains("用户") || t.contains("陈述") -> USER_STATED
+            t.contains("观察") -> OBSERVED
+            t.contains("推论") || t.contains("推测") || t.contains("推断") -> INFERRED
+            t.contains("待确认") || t.contains("未确认") -> UNCONFIRMED
+            else -> UNCONFIRMED
+        }
+    }
+}
 
 /** 用户画像事实（key -> value），由已确认记忆汇总而来。 */
 data class ProfileFact(

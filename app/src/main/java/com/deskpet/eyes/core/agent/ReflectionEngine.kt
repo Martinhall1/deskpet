@@ -102,11 +102,17 @@ class ReflectionEngine(private val ctx: Context) {
         if (transcript.length > 3200) transcript.setLength(3200)
 
         val sys = "你是朵朵的自我复盘助手。根据今天的真实记录写一份简短复盘，只输出 JSON。\n" +
-            "要求：只依据给出的记录，不要编造没发生过的事；没提到的字段留空数组或空字符串。\n" +
+            "要求：\n" +
+            "1. 只依据给出的记录，不要编造没发生过的事；没提到的字段留空数组或空字符串。\n" +
+            "2. 严格区分：已经发生的事实、可能存在的需求（推测）、准备执行的行动；推测只能写在 suggestions/questions 里，不得写成已发生事实或用户已确认事实。\n" +
+            "3. diary 只记录真实经历、实际行动及简短决策摘要，不要把推测/计划写成已经发生。\n" +
+            "4. 已解决的事情不要再列入未完事项；关注成员各自偏好与共同经历。\n" +
             "输出格式：{\"summary\":\"今天一两句话总结\",\"important\":[\"重要的事\"]," +
             "\"per_member\":{\"male\":[\"男主关注的事\"],\"female\":[\"女主关注的事\"]}," +
             "\"unfinished\":[\"还没做完的事\"],\"promises\":[\"答应过用户的事\"]," +
             "\"behavior\":[{\"key\":\"answer_length|humor|topics|care_time|annoyance|background\",\"value\":\"需要改进的交流方式\"}]," +
+            "\"questions\":[\"证据不足、值得下次自然澄清的问题\"]," +
+            "\"suggestions\":[\"可能的需求/值得准备的话题（未确认推测，不要当成事实）\"]," +
             "\"tomorrow\":[\"明天值得关注的事\"],\"diary\":[\"用第一人称写的今天做过的事，2~5 条\"]}"
         val user = buildString {
             append("今天：").append(DevClock.dayKey(now)).append('\n')
@@ -211,6 +217,21 @@ class ReflectionEngine(private val ctx: Context) {
             }
         }
         if (focus.isNotEmpty()) store.putKv("tomorrow_focus", focus.toString())
+        // Phase 6.4：待澄清问题与推测性建议单独保存，不写入长期事实
+        val qArr = o.optJSONArray("questions")
+        if (qArr != null) {
+            val arr = org.json.JSONArray()
+            for (i in 0 until minOf(qArr.length(), 5)) qArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { arr.put(it.take(60)) }
+            store.putKv("open_questions", arr.toString())
+        }
+        val sArr = o.optJSONArray("suggestions")
+        if (sArr != null) {
+            val arr = org.json.JSONArray()
+            for (i in 0 until minOf(sArr.length(), 5)) sArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { arr.put(it.take(60)) }
+            store.putKv("suggestions", arr.toString())
+            val first = arr.optString(0)
+            if (first.isNotBlank()) store.putKv("next_topic", first)
+        }
         store.putKv("last_reflect_at", now.toString())
         store.putKv("last_reflect_summary", summary)
         Log.i(TAG, "REFLECT_OK msgs=${messages.size} chars=${body.length} day=$day model=${r.model}")

@@ -45,6 +45,7 @@ class AgentBrain(private val ctx: Context) {
 4. 不要编造事实；不确定就留在计划里，不要当成已知事实说出口。
 5. 计划要能落地：steps 写 2~4 个具体步骤，next_check_min 写清多久后再看（分钟）。
 6. 不要自己创建大量计划；最多保留少量有价值的目标。
+7. 区分「已发生的事实 / 可能的用户需求（推测） / 自己的推论 / 准备执行的行动」：推测只能用于 PREPARE_TOPIC 的关心话题，不能当成用户已确认事实说出口；没有新信息或已处理过的事项不要重复推理/重复整理。
 
 只输出 JSON：
 {"action":"KEEP_QUIET","reason":"简短理由","speak_text":"","query":"","defer_min":0,

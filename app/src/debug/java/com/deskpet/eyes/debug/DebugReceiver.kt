@@ -26,6 +26,9 @@ class DebugReceiver : BroadcastReceiver() {
         // 可能联网/耗时的调试命令放到后台线程执行，避免主线程 NetworkOnMainThreadException
         val slow = cmd.startsWith("tool ") || cmd == "loc get" || cmd == "loc refresh" ||
             cmd.startsWith("info search") || cmd == "perf" || cmd == "mem consolidate" ||
+            // Phase 6.4：沙盒指令/模型指令可能访问本地模型或云端 API，必须在后台线程执行
+            cmd.startsWith("mem sandbox") || cmd.startsWith("mem model ") || cmd.startsWith("mem decide ") ||
+            cmd.startsWith("mem extract ") || cmd.startsWith("llm ") ||
             cmd.startsWith("mem search2") ||
             cmd.startsWith("async search") || cmd == "proactive eval" ||
             cmd.startsWith("decodebench") ||
@@ -1093,8 +1096,39 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "mem engine" -> com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).stateJson().toString()
 
             cmd == "mem model status" -> com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).stateJson()
+                .put("server", com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).status())
                 .put("local", com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).router().local.load())
                 .toString()
+
+            cmd == "mem model auto on" || cmd == "mem model auto off" -> {
+                val on = cmd.endsWith(" on")
+                com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).setAutoStart(on)
+                """{"ok":true,"auto_start":$on}"""
+            }
+
+            cmd == "mem model start" ->
+                com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).ensureRunning().toString()
+
+            cmd == "mem model stop" ->
+                com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).stop().toString()
+
+            cmd.startsWith("mem model bin ") -> {
+                val dir = cmd.removePrefix("mem model bin ").trim()
+                com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).setBinDir(dir)
+                org.json.JSONObject().put("ok", true).put("bin_dir", dir).toString()
+            }
+
+            cmd.startsWith("mem model path ") -> {
+                val p = cmd.removePrefix("mem model path ").trim()
+                com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).setModelPath(p)
+                org.json.JSONObject().put("ok", true).put("model_path", p).toString()
+            }
+
+            cmd.startsWith("mem model port ") -> {
+                val port = cmd.removePrefix("mem model port ").trim().toIntOrNull() ?: 8080
+                com.deskpet.eyes.core.memory.LocalModelServerManager.get(context).setPort(port)
+                org.json.JSONObject().put("ok", true).put("port", port).toString()
+            }
 
             cmd == "mem model on" || cmd == "mem model off" -> {
                 val on = cmd.endsWith(" on")
@@ -1152,9 +1186,11 @@ class DebugReceiver : BroadcastReceiver() {
                     sp.edit()
                         .putString("sb_backup_tombstone", sp.getString("tombstone_terms", "") ?: "")
                         .putString("sb_backup_last_mem", sp.getString("last_memory_id", "") ?: "")
+                        .putLong("sb_backup_until", sp.getLong("consolidated_until_ts", 0L))
+                        .putLong("sb_backup_last_at", sp.getLong("consolidate_last_at", 0L))
                         .putBoolean("sb_backup", true).commit()
                 }
-                sp.edit().remove("tombstone_terms").remove("last_memory_id").commit()
+                sp.edit().remove("tombstone_terms").remove("last_memory_id").remove("consolidated_until_ts").remove("consolidate_last_at").commit()
                 val ok = com.deskpet.eyes.core.data.DeskPetDb.setSandbox(context, true)
                 """{"ok":$ok,"sandbox":true}"""
             }
@@ -1164,12 +1200,17 @@ class DebugReceiver : BroadcastReceiver() {
                 try {
                     val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
                     if (sp.getBoolean("sb_backup", false)) {
-                        val e = sp.edit().remove("tombstone_terms").remove("last_memory_id")
+                        val e = sp.edit().remove("tombstone_terms").remove("last_memory_id").remove("consolidated_until_ts").remove("consolidate_last_at")
                         val t = sp.getString("sb_backup_tombstone", "")
                         if (!t.isNullOrEmpty()) e.putString("tombstone_terms", t)
                         val lm = sp.getString("sb_backup_last_mem", "")
                         if (!lm.isNullOrEmpty()) e.putString("last_memory_id", lm)
-                        e.remove("sb_backup").remove("sb_backup_tombstone").remove("sb_backup_last_mem").commit()
+                        val u = sp.getLong("sb_backup_until", 0L)
+                        if (u > 0) e.putLong("consolidated_until_ts", u)
+                        val la = sp.getLong("sb_backup_last_at", 0L)
+                        if (la > 0) e.putLong("consolidate_last_at", la)
+                        e.remove("sb_backup").remove("sb_backup_tombstone").remove("sb_backup_last_mem")
+                            .remove("sb_backup_until").remove("sb_backup_last_at").commit()
                     }
                 } catch (_: Exception) {
                 }
@@ -1179,7 +1220,9 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "mem sandbox clear" -> {
                 try {
                     context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
-                        .edit().remove("tombstone_terms").remove("last_memory_id").commit()
+                        .edit().remove("tombstone_terms").remove("last_memory_id")
+                        .remove("consolidated_until_ts").remove("consolidate_last_at").remove("recent_changes").commit()
+                    context.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE).edit().clear().commit()
                 } catch (_: Exception) {
                 }
                 """{"ok":${com.deskpet.eyes.core.data.DeskPetDb.clearSandbox(context)},"sandbox":${com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)}}"""
@@ -1249,6 +1292,132 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"forgotten":$n}"""
             }
 
+            // 真实业务输入：向沙盒库插入一条用户消息（带说话人/真实 uuid），供真实云端统一决策整理
+            cmd.startsWith("mem sandbox user ") -> {
+                val rest = cmd.removePrefix("mem sandbox user ").trim()
+                val parts = rest.split(" ", limit = 2)
+                if (parts.size < 2) {
+                    """{"ok":false,"error":"usage: mem sandbox user <owner|none> <text>"}"""
+                } else {
+                    val ownerArg = parts[0].trim().let { if (it == "none" || it == "unknown") "" else it }
+                    val text = parts[1].trim()
+                    val uuid = com.deskpet.eyes.core.domain.Ids.newId()
+                    val now = System.currentTimeMillis()
+                    try {
+                        val d = com.deskpet.eyes.core.data.DeskPetDb.get(context).writableDatabase
+                        d.insert("messages", null, android.content.ContentValues().apply {
+                            put("session_id", 1L); put("ts", now); put("role", "user"); put("text", text)
+                            put("uuid", uuid); put("conversation_id", "sandbox"); put("updated_at", now)
+                            put("version", 1); put("schema_version", 2)
+                            if (ownerArg.isNotBlank()) put("speaker", ownerArg)
+                        })
+                    } catch (e: Exception) {
+                        return """{"ok":false,"error":"insert_failed"}"""
+                    }
+                    org.json.JSONObject().put("ok", true).put("uuid", uuid).put("owner", ownerArg).toString()
+                }
+            }
+
+            // 真实模型整理：调用生产入口 MemoryConsolidator（云端 Flash 统一决策 v2 落库）
+            cmd == "mem sandbox consolidate" -> {
+                val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
+                com.deskpet.eyes.core.memory.MemoryConsolidator(context).consolidate(conv, sessionId = -1L, force = true).toString()
+            }
+
+            // 调试：云端单轮决策（不落库，仅验证模型理解）
+            cmd.startsWith("mem sandbox clouddecide ") -> {
+                val text = cmd.removePrefix("mem sandbox clouddecide ").trim()
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(context).debugCloudDecide(text).toString()
+            }
+
+            cmd == "mem sandbox entities" -> {
+                val es = com.deskpet.eyes.core.memory.MemoryEntityStore(context)
+                val ents = org.json.JSONArray()
+                for (e in es.visibleEntities(200)) {
+                    val al = org.json.JSONArray()
+                    for (a in es.aliases(e.id, includeEnded = true)) al.put(org.json.JSONObject().put("alias", a.alias).put("type", a.aliasType).put("status", a.status))
+                    ents.put(org.json.JSONObject().put("id", e.id).put("kind", e.kind).put("name", e.name).put("aliases", al).put("status", e.status))
+                }
+                val rels = org.json.JSONArray()
+                for (r in es.visibleRelations(includeEnded = true, limit = 200)) {
+                    rels.put(org.json.JSONObject().put("id", r.id).put("from", r.fromEntity).put("relation", r.relation)
+                        .put("label", r.label).put("to", r.toEntity).put("status", r.status)
+                        .put("valid_from", r.validFrom).put("valid_until", r.validUntil).put("memory_id", r.memoryId))
+                }
+                val infs = org.json.JSONArray()
+                for (i in es.visibleInferences(20)) {
+                    infs.put(org.json.JSONObject().put("id", i.id).put("inference", i.inference).put("status", i.status).put("confidence", i.confidence))
+                }
+                val merges = org.json.JSONArray()
+                for (m in es.recentMerges(10)) merges.put(m)
+                val cands = org.json.JSONArray()
+                try {
+                    com.deskpet.eyes.core.data.DeskPetDb.get(context).readableDatabase.rawQuery(
+                        "SELECT message_id,action,category,key,value,status,owner FROM memory_candidates ORDER BY created_at DESC LIMIT 20",
+                        null,
+                    ).use { c ->
+                        while (c.moveToNext()) cands.put(
+                            org.json.JSONObject().put("message_id", c.getString(0)).put("action", c.getString(1))
+                                .put("category", c.getString(2)).put("key", c.getString(3))
+                                .put("value", (c.getString(4) ?: "").take(120)).put("status", c.getString(5)).put("owner", c.getString(6) ?: "")
+                        )
+                    }
+                } catch (_: Exception) {
+                }
+                org.json.JSONObject().put("ok", true).put("entities", ents).put("relations", rels)
+                    .put("inferences", infs).put("merges", merges).put("candidates", cands).toString()
+            }
+
+            cmd.startsWith("mem sandbox versions ") -> {
+                val id = cmd.removePrefix("mem sandbox versions ").trim()
+                val vs = com.deskpet.eyes.core.memory.MemoryEntityStore(context).versionsOf(id)
+                org.json.JSONObject().put("ok", true).put("count", vs.size).put("versions", org.json.JSONArray(vs)).toString()
+            }
+
+            cmd.startsWith("mem sandbox history ") -> {
+                val q = cmd.removePrefix("mem sandbox history ").trim()
+                val sr = com.deskpet.eyes.core.memory.MemorySearch2(context).search(q, limit = 8, allowCloudRerank = false)
+                val hits = org.json.JSONArray()
+                for (h in sr.hits) {
+                    hits.put(org.json.JSONObject().put("id", h.memory.id).put("content", h.memory.content)
+                        .put("status", h.memory.status.name).put("valid_from", h.memory.validFrom).put("valid_until", h.memory.validUntil)
+                        .put("reasons", h.reasons))
+                }
+                val qe = com.deskpet.eyes.core.memory.MemoryEntityStore(context).resolveQuery(q)
+                org.json.JSONObject().put("ok", true).put("retrieval", sr.retrieval).put("historical", qe.historical)
+                    .put("current_targets", org.json.JSONArray(qe.currentTargets.map { it.name }))
+                    .put("history_targets", org.json.JSONArray(qe.historyTargets.map { it.name }))
+                    .put("hits", hits).toString()
+            }
+
+            cmd.startsWith("mem sandbox restoremerge ") -> {
+                val mid = cmd.removePrefix("mem sandbox restoremerge ").trim()
+                val ok = com.deskpet.eyes.core.memory.MemoryEntityStore(context).restoreMerge(mid)
+                org.json.JSONObject().put("ok", ok).put("merge_id", mid).toString()
+            }
+
+            // 验收用：根据当前会话上下文（ContextBuilder + 检索）让真实模型回答用户问题
+            cmd.startsWith("mem sandbox answer ") -> {
+                val q = cmd.removePrefix("mem sandbox answer ").trim()
+                val ctxText = try { com.deskpet.eyes.core.memory.ContextBuilder(context).buildForSession("", -1L) } catch (_: Exception) { "" }
+                val hits = try {
+                    com.deskpet.eyes.core.memory.MemorySearch2(context).search(q, limit = 8, allowCloudRerank = false)
+                        .hits.joinToString("\n") { "- ${it.memory.content}（状态:${it.memory.status.name}）" }
+                } catch (_: Exception) { "" }
+                val sys = "你是家庭陪伴机器人朵朵。只依据【历史参考数据】和【检索结果】回答用户问题；" +
+                    "如果其中没有提到，就如实说不记得/不知道，不要编造；已经结束的历史事实可作为过去经历回答，不要当作当前状态；" +
+                    "未被用户确认的推测不能当成事实。回答简短自然。"
+                val usr = "检索结果：\n" + hits.ifBlank { "（无）" } + "\n" + ctxText.take(2200) + "\n问题：" + q
+                val r = com.deskpet.eyes.core.ai.LlmGateway.get(context).chat(
+                    task = com.deskpet.eyes.core.ai.LlmGateway.Tasks.AGENT,
+                    messages = listOf(com.deskpet.eyes.core.ai.ChatMsg("system", sys), com.deskpet.eyes.core.ai.ChatMsg("user", usr)),
+                    jsonMode = false, maxTokens = 260, temperature = 0.1, timeoutSec = 25, budgeted = false, estimatedTokens = 1200,
+                )
+                org.json.JSONObject().put("ok", r.ok).put("answer", r.text.trim()).put("model", r.model)
+                    .put("tokens", r.tokensIn + r.tokensOut).put("error", r.error)
+                    .put("ctx_chars", ctxText.length).toString()
+            }
+
             cmd.startsWith("mem sandbox forgetid ") -> {
                 val id = cmd.removePrefix("mem sandbox forgetid ").trim()
                 val n = mm.forgetById(id)
@@ -1296,13 +1465,39 @@ class DebugReceiver : BroadcastReceiver() {
                 val arr = org.json.JSONArray()
                 for (e in list) arr.put(org.json.JSONObject().put("title", e.title).put("status", e.status.wire).put("summary", e.summary))
                 val suffix = com.deskpet.eyes.core.memory.MemoryEventStore(context).promptSuffix().trim()
-                org.json.JSONObject().put("ok", true).put("open", arr).put("prompt_suffix", suffix.take(600)).toString()
+                val all = org.json.JSONArray()
+                try {
+                    com.deskpet.eyes.core.data.DeskPetDb.get(context).readableDatabase.rawQuery(
+                        "SELECT id,owner,owner_pending,series_key,title,status,summary,related_event_id,source_msg_id,updated_at FROM memory_events WHERE valid=1 ORDER BY updated_at DESC LIMIT 30",
+                        null,
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            all.put(
+                                org.json.JSONObject().put("id", c.getString(0)).put("owner", c.getString(1) ?: "")
+                                    .put("owner_pending", c.getInt(2) != 0).put("series", c.getString(3) ?: "")
+                                    .put("title", c.getString(4) ?: "").put("status", c.getString(5) ?: "")
+                                    .put("summary", c.getString(6) ?: "").put("related_event_id", c.getString(7) ?: "")
+                                    .put("source_msg_id", c.getString(8) ?: "").put("updated_at", c.getLong(9))
+                            )
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                org.json.JSONObject().put("ok", true).put("open", arr).put("all", all).put("prompt_suffix", suffix.take(600)).toString()
             }
 
             cmd == "mem sandbox memorylist" -> {
                 val arr = org.json.JSONArray()
                 for (m in repos.memories.listActive(limit = 60)) {
-                    arr.put(org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("content", m.content))
+                    val ownerInfo = try {
+                        com.deskpet.eyes.core.data.DeskPetDb.get(context).readableDatabase.rawQuery(
+                            "SELECT owner,owner_pending FROM memories WHERE id=?", arrayOf(m.id),
+                        ).use { c -> if (c.moveToFirst()) (c.getString(0) ?: "") to (c.getInt(1) != 0) else "" to false }
+                    } catch (_: Exception) { "" to false }
+                    arr.put(org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("content", m.content)
+                        .put("subject_ref", m.subjectRef).put("predicate", m.predicate).put("evidence", m.evidenceType)
+                        .put("owner", ownerInfo.first).put("owner_pending", ownerInfo.second)
+                        .put("visibility", m.visibility.name))
                 }
                 org.json.JSONObject().put("ok", true).put("count", arr.length()).put("memories", arr).toString()
             }
@@ -1776,6 +1971,10 @@ class DebugReceiver : BroadcastReceiver() {
                         gw.setDailyBudget(v)
                         org.json.JSONObject().put("ok", true).put("budget", gw.budgetJson()).toString()
                     }
+                }
+                rest == "fail on" || rest == "fail off" -> {
+                    gw.setForceFail(rest.endsWith("on"))
+                    org.json.JSONObject().put("ok", true).put("force_fail", rest.endsWith("on")).toString()
                 }
                 rest == "budget on" || rest == "budget off" -> {
                     gw.setBudgetEnabled(rest.endsWith("on"))

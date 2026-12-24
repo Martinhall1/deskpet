@@ -3,30 +3,26 @@ package com.deskpet.eyes.core.memory
 import android.content.ContentValues
 import android.content.Context
 import android.util.Log
-import com.deskpet.eyes.BuildConfig
+import com.deskpet.eyes.core.ai.ChatMsg
+import com.deskpet.eyes.core.ai.LlmGateway
 import com.deskpet.eyes.core.data.DeskPetDb
 import com.deskpet.eyes.core.data.SqliteRepositories
 import com.deskpet.eyes.core.domain.Ids
 import com.deskpet.eyes.core.domain.MemoryType
-import com.deskpet.eyes.voice.SecureStore
-import com.deskpet.eyes.voice.VoiceStore
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import com.deskpet.eyes.core.household.MemoryScopeContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 /**
- * P4.7 / P4.11 会话结束后的「记忆整理」（借鉴 Mem0 的自动提取 + Letta 的后台整理思路，轻量本地版）。
+ * Phase 6：会话结束/累计 4 条用户消息后的「模型驱动记忆整理」。
  *
- * 策略（P4.11 调整）：
- * - 累计至少 4 条未整理的用户消息才触发一次整理；不足 4 条跨会话累积，应用重启后继续保留（按消息时间戳推进，不丢进度）；
- * - 已处理的消息不重复整理（consolidated_until_ts 只前进不后退）；
- * - 整理成功才推进进度；模型失败保持待整理状态，下次再试（不无限重试、不压测）；
- * - 用低成本文本模型（默认 qwen-flash）整理成结构化事实，经本地白名单/敏感词/墓碑词校验后写入统一去重逻辑；
- * - 整理过程在会话结束后异步执行，不阻塞对话；记录 token 与耗时，费用可核算。
+ * 分工（Phase 6.4）：
+ * - 本地 0.6B 只做异步候选提取（memory_candidates，不直接落库），作为不可信参考；
+ * - 云端 Flash 使用固定 18 条记忆管理原则 + 数据契约，结合已知实体/关系/相关记忆/时间，
+ *   输出统一决策 v2（ADD/UPDATE/MERGE/LINK/SUPERSEDE/RESOLVE/FORGET/SKIP/PENDING）；
+ * - 程序（MemoryDecisionWriter）负责来源校验、身份归属、实体/关系/时间/版本/推论隔离与事务；
+ * - Review 修复：进度只在全部写入完成后推进（R3）；只处理本批相关 PENDING（R4）；
+ *   逐条决策映射到消息状态（R5）；事件/画像按说话人归属（R2）。
  */
 class MemoryConsolidator(private val ctx: Context) {
 
@@ -50,14 +46,10 @@ class MemoryConsolidator(private val ctx: Context) {
 
     fun consolidatedUntil(): Long = prefs.getLong("consolidated_until_ts", 0L)
 
-    /** 未整理的用户消息（跨会话、跨重启累计，过滤调试/测试消息；P5.2：排除记忆关闭期间产生的消息）。 */
+    /** 未整理的用户消息（跨会话、跨重启累计，过滤调试/测试消息与记忆关闭期间消息）。 */
     fun pendingUserMessages(): List<com.deskpet.eyes.core.domain.Message> {
         val until = consolidatedUntil()
-        val enabledSince = try {
-            MemoryManager(appCtx).memoryEnabledSince()
-        } catch (_: Exception) {
-            0L
-        }
+        val enabledSince = try { memory.memoryEnabledSince() } catch (_: Exception) { 0L }
         return try {
             repos.messages.recent(400, null).filter {
                 it.role == "user" && it.createdAt > until && !isNoise(it.text) &&
@@ -68,9 +60,10 @@ class MemoryConsolidator(private val ctx: Context) {
         }
     }
 
+    /** R1：messages 用 uuid 查询说话人，不用自增 id。 */
     private fun speakerOf(messageId: String): String = try {
         DeskPetDb.get(appCtx).readableDatabase.rawQuery(
-            "SELECT speaker FROM messages WHERE id=?", arrayOf(messageId),
+            "SELECT speaker FROM messages WHERE uuid=?", arrayOf(messageId),
         ).use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() && it != "unknown" } ?: "" else ""
         }
@@ -88,7 +81,7 @@ class MemoryConsolidator(private val ctx: Context) {
 
     /**
      * 执行一次整理。
-     * @param force true 时忽略「至少 4 条」限制（记忆页手动触发/调试）；仍按未整理消息为准。
+     * @param force true 时忽略「至少 4 条」限制（记忆页手动触发/调试/验收）；仍按未整理消息为准。
      */
     fun consolidate(conversationId: String = "", sessionId: Long = -1L, force: Boolean = false): JSONObject {
         val result = JSONObject()
@@ -96,19 +89,12 @@ class MemoryConsolidator(private val ctx: Context) {
         if (!enabled() && !force) return result.put("ok", false).put("reason", "disabled")
         val pending = pendingUserMessages()
         if (!force && pending.size < MIN_USER_MSGS) {
-            return result.put("ok", false).put("reason", "insufficient")
-                .put("pending", pending.size).put("need", MIN_USER_MSGS)
+            return result.put("ok", false).put("reason", "insufficient").put("pending", pending.size).put("need", MIN_USER_MSGS)
         }
-        if (pending.isEmpty()) {
-            return result.put("ok", false).put("reason", "no_pending").put("pending", 0)
-        }
-        // P5.2 修复2：每批最多 12 条用户消息（此前 40 条 + takeLast(60)/3000 字符截断，
-        // 会遗漏前半部分内容却推进整理进度，导致漏整理）。窗口内消息全量进入转录，
-        // 超预算时只裁剪最早的朵朵回复，用户消息不丢。
+        if (pending.isEmpty()) return result.put("ok", false).put("reason", "no_pending").put("pending", 0)
         val batch = pending.take(MAX_BATCH_USERS)
         val fromTs = batch.first().createdAt
         val toTs = batch.last().createdAt
-        // 上下文只取这一批消息窗口内的对话（不发送全部聊天历史）
         val window = try {
             repos.messages.recent(400, null).filter {
                 it.createdAt in fromTs..toTs && (it.role == "user" || it.role == "assistant") && !isNoise(it.text)
@@ -117,53 +103,31 @@ class MemoryConsolidator(private val ctx: Context) {
             batch
         }
         val transcript = buildTranscript(window)
-        if (transcript.length < 20) return result.put("ok", false).put("reason", "too_short")
-        // Phase 6.2.3：带入本地 0.6B 候选（未验证提示）与历史 PENDING 候选，供云端统一决策核对
+        if (transcript.length < 8) return result.put("ok", false).put("reason", "too_short")
+        val batchSpeakers = batch.map { speakerOf(it.id) }.filter { it.isNotBlank() }.toSet()
+        val batchOwner = if (batchSpeakers.size == 1) batchSpeakers.first() else ""
         val engine = try { MemoryDecisionEngine.get(appCtx) } catch (_: Exception) { null }
         val hints = ArrayList<JSONObject>()
+        val prePendingHints = ArrayList<JSONObject>()
         try {
             engine?.candidatesFor(batch.map { it.id })?.let { hints.addAll(it) }
-            engine?.pendingCandidates(6)?.let { hints.addAll(it) }
+            val pendingHints = engine?.pendingCandidates(6).orEmpty()
+            prePendingHints.addAll(pendingHints)
+            hints.addAll(pendingHints)
         } catch (_: Exception) {
         }
-        val hintBlock = if (hints.isEmpty()) "" else buildString {
-            append(transcript)
-            append("\n[本地候选（未验证，仅供参考；与对话不符请忽略/输出SKIP，严禁照抄）]\n")
-            for (h in hints.take(10)) {
-                append("- [").append(h.optString("source_msg_id")).append("] ")
-                    .append(h.optString("category")).append(" | ")
-                    .append(h.optString("key")).append(" | ")
-                    .append(h.optString("value").take(80)).append('\n')
-            }
-        }
-
+        val input = buildModelInput(transcript, batch, hints, batchSpeakers)
         val t0 = System.currentTimeMillis()
-        val parsed = callModel(if (hintBlock.isBlank()) transcript else hintBlock)
+        val parsed = callModel(input)
         val ms = System.currentTimeMillis() - t0
         if (parsed == null) {
-            // 失败不推进进度：消息保留待整理
             Log.i(TAG, "MEM_CONSOLIDATE_FAIL ms=$ms pending=${pending.size}")
             return result.put("ok", false).put("reason", "model_failed").put("ms", ms).put("pending", pending.size)
         }
-        // 成功：推进进度到本批最后一条用户消息
-        val prevUntil = consolidatedUntil()
-        if (toTs > prevUntil) prefs.edit().putLong("consolidated_until_ts", toTs).apply()
-        prefs.edit().putLong("consolidate_last_at", System.currentTimeMillis()).apply()
-
-        // 6.0.4/6.2：后台整理按本批消息自身的声纹归属确定 owner；
-        // 本批只有同一位已确认成员时才归属给他，混合/未知一律待归属，绝不沿用最后一位说话人。
-        val batchSpeakers = batch.map { speakerOf(it.id) }.filter { it.isNotBlank() }.toSet()
-        val batchOwner = if (batchSpeakers.size == 1) batchSpeakers.first() else ""
-        val tombstones = memory.tombstoneTerms()
-        val saved = JSONArray()
-        var eventsSaved = 0
-        var traitsSaved = 0
-        // 统一决策结构：优先 decisions；兼容旧 facts 字段（映射为 ADD 决策，记录程序绑定主体）
+        // 统一决策 v2：decisions；兼容旧 facts 字段
         val decisionsArr = JSONArray()
         parsed.optJSONArray("decisions")?.let { da ->
-            for (i in 0 until minOf(da.length(), 16)) {
-                da.optJSONObject(i)?.let { decisionsArr.put(it) }
-            }
+            for (i in 0 until minOf(da.length(), 24)) da.optJSONObject(i)?.let { decisionsArr.put(it) }
         }
         if (decisionsArr.length() == 0) {
             val arr = parsed.optJSONArray("facts") ?: JSONArray()
@@ -180,9 +144,71 @@ class MemoryConsolidator(private val ctx: Context) {
                 )
             }
         }
-        val applyRes = memory.applyDecisions(decisionsArr, "consolidate:${fromTs}-$toTs", "cloud", batchOwner)
+        // 应用决策（逐条校验与写入）；失败/异常时不推进进度
+        val applyRes = try {
+            memory.applyDecisions(
+                decisionsArr, "consolidate:$fromTs-$toTs", "cloud",
+                batchOwner.ifBlank { null }, batch.map { it.id }.toSet(),
+                autoEvents = (parsed.optJSONArray("events")?.length() ?: 0) == 0,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "MEM_CONSOLIDATE_APPLY_FAIL ${e.javaClass.simpleName}")
+            return result.put("ok", false).put("reason", "apply_failed").put("ms", ms)
+        }
+        if (!applyRes.optBoolean("ok", true)) {
+            return result.put("ok", false).put("reason", "apply_failed").put("ms", ms).put("apply", applyRes)
+        }
         val kept = applyRes.optInt("created") + applyRes.optInt("updated")
         val rejected = applyRes.optInt("failed")
+        // 逐条决策结果 → 每条消息的状态与成功标记（Review R5）
+        val perMsgWritten = HashMap<String, Boolean>()
+        val perMsgOk = HashMap<String, Boolean>()
+        val perMsgInferred = HashMap<String, Boolean>()
+        val perMsgError = HashMap<String, String>()
+        val referencedOkSources = HashSet<String>()
+        val decisionDetail = JSONArray()
+        val results = applyRes.optJSONArray("results") ?: JSONArray()
+        for (i in 0 until results.length()) {
+            results.optJSONObject(i)?.let { rr ->
+                val idx = rr.optInt("index", -1)
+                val dj = if (idx >= 0) decisionsArr.optJSONObject(idx) else null
+                decisionDetail.put(
+                    JSONObject().put("i", idx).put("action", rr.optString("action"))
+                        .put("raw_action", dj?.optString("action") ?: "")
+                        .put("category", rr.optString("category")).put("status", rr.optString("status"))
+                        .put("err", rr.optString("error"))
+                        .put("since", dj?.optString("subject_ref") ?: "")
+                        .put("pred", dj?.optString("predicate", dj?.optString("key")) ?: "")
+                        .put("obj", dj?.optString("object_ref") ?: "")
+                        .put("label", dj?.optString("label") ?: "")
+                        .put("ev", dj?.optString("evidence_type") ?: "")
+                )
+            }
+        }
+        for (i in 0 until results.length()) {
+            val r = results.optJSONObject(i) ?: continue
+            val st = r.optString("status")
+            val ok = r.optBoolean("ok", false)
+            val written = r.optBoolean("written", false)
+            val isInferred = st == "inferred"
+            val sids = r.optJSONArray("source_msg_ids")
+            val ids = ArrayList<String>()
+            if (sids != null) for (j in 0 until sids.length()) sids.optString(j).takeIf { it.isNotBlank() }?.let { ids.add(it) }
+            val fallbackSrc = decisionsArr.optJSONObject(r.optInt("index", -1))?.let { d ->
+                d.optString("source_msg_id", "").ifBlank {
+                    d.optJSONArray("source_message_ids")?.let { a -> if (a.length() > 0) a.optString(0) else "" } ?: ""
+                }
+            } ?: ""
+            if (ids.isEmpty() && fallbackSrc.isNotBlank()) ids.add(fallbackSrc)
+            for (sid in ids) {
+                perMsgWritten[sid] = (perMsgWritten[sid] ?: false) || written
+                perMsgOk[sid] = (perMsgOk[sid] ?: false) || ok
+                if (isInferred) perMsgInferred[sid] = true
+                if (!ok && r.optString("error").isNotBlank()) perMsgError.putIfAbsent(sid, r.optString("error"))
+                if (ok && ST_OK_FOR_VALIDATE.contains(st)) referencedOkSources.add(sid)
+            }
+        }
+        val saved = JSONArray()
         for (i in 0 until decisionsArr.length()) {
             val d = decisionsArr.optJSONObject(i) ?: continue
             if (d.optString("value").isNotBlank()) {
@@ -193,92 +219,121 @@ class MemoryConsolidator(private val ctx: Context) {
                 )
             }
         }
-        // 候选与生命周期状态收尾：本批消息的本地候选已被云端决策校验
+        // 事件时间线（每件事保留历史；已解决不再追问）；事件归属按来源消息说话人
+        var eventsSaved = 0
         try {
-            val ids = batch.map { it.id }
-            engine?.markCandidates(ids, if (applyRes.optInt("created") + applyRes.optInt("updated") > 0) "VALIDATED" else "REJECTED")
-            engine?.resolvePendingCandidates("RESOLVED")
-            for (m in batch) {
-                var used = false
-                for (di in 0 until decisionsArr.length()) {
-                    val dd = decisionsArr.optJSONObject(di) ?: continue
-                    if (dd.optString("source_msg_id") == m.id && dd.optString("action") != "SKIP") {
-                        used = true
-                        break
+            val es0 = MemoryEventStore(appCtx)
+            val preOpenIds = HashSet<String>()
+            val preOwners: List<String> = when {
+                batchSpeakers.isNotEmpty() -> batchSpeakers.toList()
+                batchOwner.isNotBlank() -> listOf(batchOwner)
+                else -> listOf("")
+            }
+            for (o in preOwners) {
+                try {
+                    MemoryScopeContext.withScopedOwner(o) { es0.openEvents(12) }.forEach { preOpenIds.add(it.id) }
+                } catch (_: Exception) {
+                }
+            }
+            eventsSaved = writeEvents(parsed.optJSONArray("events"), batch, batchSpeakers, batchOwner)
+            // 模型用决策（如 UPDATE/SUPERSEDE predicate=completed）表达了“已解决”，但 events 未给出同系列 DONE 时，
+            // 只把本批之前就已存在的进行中事件按标题/摘要重叠标记为 DONE（绝不关闭本批新建的事件）。
+            syncCompletionDecisions(decisionsArr, batchSpeakers, batchOwner, preOpenIds)
+            // 计划/事件类决策若在 events 中没有对应条目（模型偶发省略），由程序按决策补齐事件时间线
+            eventsSaved += ensureDecisionEvents(decisionsArr, batchSpeakers, batchOwner, batch)
+        } catch (_: Exception) {
+        }
+        // 交流偏好：缓慢学习（同一位已确认成员才学习）
+        var traitsSaved = 0
+        try {
+            if (batchOwner.isNotBlank()) {
+                MemoryScopeContext.withScopedOwner(batchOwner) {
+                    val traitsArr = parsed.optJSONArray("traits") ?: JSONArray()
+                    val growth = com.deskpet.eyes.core.persona.PersonaGrowth.get(appCtx)
+                    for (i in 0 until minOf(traitsArr.length(), 5)) {
+                        val o = traitsArr.optJSONObject(i) ?: continue
+                        val key = o.optString("key").trim().lowercase().take(40)
+                        val value = o.optString("value").trim().take(80)
+                        if (key.length < 2 || value.length < 2) continue
+                        if (growth.learn(key, value, o.optDouble("confidence", 0.6).toFloat(), "consolidate")) traitsSaved++
                     }
                 }
-                engine?.markTurnState(m.id, if (used && applyRes.optInt("created") + applyRes.optInt("updated") > 0) "WRITTEN" else "SKIPPED")
             }
         } catch (_: Exception) {
         }
-        com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(batchOwner) {
-        // ---------------- P5.4 同一次调用里的结构化输出 ----------------
-        // 事件时间线：同一系列追加一行进展，保留历史；已解决的状态不会被当成"还没解决"
-        val eventStore = MemoryEventStore(appCtx)
-        val evArr = parsed.optJSONArray("events") ?: JSONArray()
-        for (i in 0 until minOf(evArr.length(), 6)) {
-            val o = evArr.optJSONObject(i) ?: continue
-            val title = o.optString("title").trim().take(60)
-            if (title.length < 2) continue
-            if (SENSITIVE.containsMatchIn(title)) continue
-            if (MemoryRules.isTombstoned(title, tombstones)) continue
-            val summary = o.optString("summary").trim().take(120)
-            val series = o.optString("series").trim().take(40)
-            val id = eventStore.append(
-                title = title,
-                status = EventStatus.from(o.optString("status")),
-                summary = summary,
-                seriesKey = series,
-                source = "USER_STATEMENT",
-                confidence = 0.8f,
-                importance = 0.55f,
-            )
-            if (id != null) {
-                eventsSaved++
-                if (summary.length >= 4) eventStore.linkByContent(id, summary)
-            }
-        }
-        // 交流偏好：缓慢学习（需要多次证据才落到提示词，单次偶然反馈不会改变长期人格）
-        val traitsArr = parsed.optJSONArray("traits") ?: JSONArray()
-        val growth = com.deskpet.eyes.core.persona.PersonaGrowth.get(appCtx)
-        for (i in 0 until minOf(traitsArr.length(), 5)) {
-            val o = traitsArr.optJSONObject(i) ?: continue
-            val key = o.optString("key").trim().lowercase().take(40)
-            val value = o.optString("value").trim().take(80)
-            if (key.length < 2 || value.length < 2) continue
-            if (growth.learn(key, value, o.optDouble("confidence", 0.6).toFloat(), "consolidate")) traitsSaved++
-        }
-        // 关注点 / 情绪：只作为短期状态，丢失也无所谓（不写长期事实）
-        val focusArr = parsed.optJSONArray("focus") ?: JSONArray()
-        val emotion = parsed.optString("user_emotion", "").trim().take(20)
+        // 关注点 / 情绪（短期状态，不写长期事实）
         try {
+            val focusArr = parsed.optJSONArray("focus") ?: JSONArray()
+            val emotion = parsed.optString("user_emotion", "").trim().take(20)
             val focus = JSONArray()
             for (i in 0 until minOf(focusArr.length(), 3)) {
                 val s = focusArr.optString(i).trim().take(60)
                 if (s.isNotEmpty()) focus.put(s)
             }
             val p = appCtx.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE)
-            p.edit()
-                .putString("focus_items", focus.toString())
-                .putString("last_emotion", emotion)
-                .putLong("focus_at", System.currentTimeMillis())
-                .apply()
+            p.edit().putString("focus_items", focus.toString()).putString("last_emotion", emotion)
+                .putLong("focus_at", System.currentTimeMillis()).apply()
         } catch (_: Exception) {
         }
-        // 画像：身份未确认时先写为待归属画像，后续身份确认/迟到回填时归属
-        val profileArr = parsed.optJSONArray("profile") ?: JSONArray()
-        for (i in 0 until minOf(profileArr.length(), 5)) {
-            val o = profileArr.optJSONObject(i) ?: continue
-            val k = o.optString("key").trim().take(20)
-            val v = o.optString("value").trim().take(60)
-            if (k.length in 1..20 && v.length in 1..60 && !SENSITIVE.containsMatchIn(v)) {
-                try {
-                    repos.profiles.put(k, v, 0.8f, null)
-                } catch (_: Exception) {
+        // 画像：仅本批只有单一说话人（或全部未知）时同步，避免多人对话把某人画像串给另一人
+        try {
+            if (batchSpeakers.size <= 1) {
+                val profileArr = parsed.optJSONArray("profile") ?: JSONArray()
+                val tmpTomb = try { memory.tombstoneTerms() } catch (_: Exception) { emptyList() }
+                MemoryScopeContext.withScopedOwner(batchOwner) {
+                    for (i in 0 until minOf(profileArr.length(), 5)) {
+                        val o = profileArr.optJSONObject(i) ?: continue
+                        val k = o.optString("key").trim().take(20)
+                        val v = o.optString("value").trim().take(60)
+                        if (k.isEmpty() || v.isEmpty() || SENSITIVE.containsMatchIn(v)) continue
+                        // 已遗忘内容不得通过画像数组复活
+                        if (MemoryRules.isTombstoned(k + v, tmpTomb) || memory.containsTombstone(v, tmpTomb)) continue
+                        // 与决策入口共用同一画像短值校验，避免把说话人标签/长句写进画像；保留已有来源记忆链接
+                        val (pk, pv) = memory.decisionProfile("PROFILE", k, v)
+                        if (pk != null && pv != null) {
+                            try { repos.profiles.put(pk, pv, 0.8f, null) } catch (_: Exception) {}
+                        }
+                    }
                 }
             }
+        } catch (_: Exception) {
         }
+        // 生命周期收尾（Review R4/R5）：逐消息状态；只处理本批引用到的 PENDING 候选
+        try {
+            for (m in batch) {
+                val written = perMsgWritten[m.id] == true
+                val ok = perMsgOk[m.id] == true
+                val inferred = perMsgInferred[m.id] == true
+                val state = when {
+                    written -> "WRITTEN"
+                    inferred -> "INFERRED"
+                    ok -> "SKIPPED"
+                    perMsgError.containsKey(m.id) -> "SKIPPED"
+                    else -> "SKIPPED"
+                }
+                engine?.markTurnState(m.id, state, perMsgError[m.id] ?: "")
+                engine?.markCandidates(listOf(m.id), if (written) "VALIDATED" else "REJECTED")
+            }
+            // 之前批次遗留的 PENDING 候选：只有在本批被明确引用并校验成功时才按候选 id 精确结案；
+            // 本批新产生的 ambiguous/PENDING 候选保持待澄清，不因同批其他决策成功而被一并清除。
+            val resolveIds = ArrayList<String>()
+            val batchIds = batch.map { it.id }.toSet()
+            for (h in prePendingHints) {
+                val sid = h.optString("source_msg_id")
+                val cid = h.optString("id")
+                if (cid.isNotBlank() && sid.isNotBlank() && sid !in batchIds && referencedOkSources.contains(sid)) {
+                    resolveIds.add(cid)
+                }
+            }
+            if (resolveIds.isNotEmpty()) {
+                engine?.resolvePendingCandidateIds(resolveIds.distinct(), "RESOLVED")
+            }
+        } catch (_: Exception) {
         }
+        // R3：全部实际写入完成后才推进整理进度（本批最后一条用户消息）
+        val prevUntil = consolidatedUntil()
+        if (toTs > prevUntil) prefs.edit().putLong("consolidated_until_ts", toTs).apply()
+        prefs.edit().putLong("consolidate_last_at", System.currentTimeMillis()).apply()
         try {
             com.deskpet.eyes.core.metrics.LatencyRegistry.record("mem_consolidate", ms)
         } catch (_: Exception) {
@@ -291,30 +346,147 @@ class MemoryConsolidator(private val ctx: Context) {
         return result.put("ok", true).put("users", batch.size).put("decisions", decisionsArr.length())
             .put("kept", kept).put("rejected", rejected).put("events", eventsSaved)
             .put("traits", traitsSaved).put("ms", ms).put("model", model())
-            .put("apply", applyRes)
+            .put("apply", applyRes).put("decisions_detail", decisionDetail)
             .put("saved", saved).put("pending_left", pendingUserMessages().size)
             .put("until_ts", consolidatedUntil())
     }
 
+    // ---------------- 提示词输入 ----------------
+
+    private fun buildModelInput(
+        transcript: String, batch: List<com.deskpet.eyes.core.domain.Message>,
+        hints: List<JSONObject>, batchSpeakers: Set<String>,
+    ): String {
+        val sb = StringBuilder()
+        sb.append("当前时间：").append(formatNow()).append('\n')
+        sb.append("对话（仅用户消息带真实消息 id；source_message_ids 必须引用这些 id）：\n")
+        sb.append(transcript.take(3600)).append('\n')
+        // 已知实体/关系/推论/相关记忆：按本批参与者可见范围汇总（混合说话人时取并集去重）
+        val ownerScopes: List<String> = when {
+            batchSpeakers.size > 1 -> batchSpeakers.toList()
+            batchSpeakers.size == 1 -> listOf(batchSpeakers.first())
+            else -> listOf("")
+        }
+        val es = MemoryEntityStore(appCtx)
+        val entityLines = LinkedHashSet<String>()
+        val relationLines = LinkedHashSet<String>()
+        val historyRelLines = LinkedHashSet<String>()
+        val inferenceLines = LinkedHashSet<String>()
+        for (owner in ownerScopes) {
+            MemoryScopeContext.withScopedOwner(owner) {
+                es.promptEntitiesBlock(14).lines().drop(1).forEach { if (it.isNotBlank()) entityLines.add(it) }
+                es.promptRelationsBlock(24).lines().drop(1).forEach { if (it.isNotBlank()) relationLines.add(it) }
+                es.promptInferencesBlock(6).lines().drop(1).forEach { if (it.isNotBlank()) inferenceLines.add(it) }
+            }
+        }
+        if (entityLines.isNotEmpty()) {
+            sb.append("已知实体（只能用这些真实 id，不能编造 id）：\n")
+            entityLines.take(20).forEach { sb.append(it).append('\n') }
+        }
+        if (relationLines.isNotEmpty()) {
+            sb.append("当前关系（ACTIVE；关系变化请保留历史，不要重复建立同一关系）：\n")
+            relationLines.take(28).forEach { sb.append(it).append('\n') }
+        }
+        if (inferenceLines.isNotEmpty()) {
+            sb.append("已有未确认推论（仅供参考，不得当作事实或作为证据反复强化）：\n")
+            inferenceLines.take(6).forEach { sb.append(it).append('\n') }
+        }
+        // 现有事件时间线（让模型复用同一 series、识别已解决状态与相似旧事件）
+        val eventLines = LinkedHashSet<String>()
+        for (owner in ownerScopes) {
+            MemoryScopeContext.withScopedOwner(owner) {
+                try {
+                    val es2 = MemoryEventStore(appCtx)
+                    for (e in es2.recent(12)) {
+                        eventLines.add(
+                            "- series=${e.seriesKey} | status=${e.status.wire} | title=${e.title.take(30)}" +
+                                (if (e.summary.isNotBlank()) " | ${e.summary.take(50)}" else "")
+                        )
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        if (eventLines.isNotEmpty()) {
+            sb.append("现有事件（同一件事请复用同一 series；已解决/完成的保持 DONE；新的类似问题用新 series 并填 related_series）：\n")
+            eventLines.take(12).forEach { sb.append(it).append('\n') }
+        }
+        // 已有相关记忆（真实 id，供 UPDATE/SUPERSEDE/MERGE/RESOLVE/FORGET 引用）
+        val mems = collectRelatedMemories(ownerScopes, transcript)
+        if (mems.isNotEmpty()) {
+            sb.append("已有相关记忆（只能引用其中真实 id；与当前对话无关的不要改动）：\n")
+            for (m in mems) {
+                sb.append("- id=").append(m.id).append(" | type=").append(m.type.name)
+                if (!m.subjectRef.startsWith("self:")) sb.append(" | subject_ref=").append(m.subjectRef)
+                if (m.predicate.isNotBlank()) sb.append(" | predicate=").append(m.predicate)
+                if (m.objectRef.isNotBlank()) sb.append(" | object_ref=").append(m.objectRef)
+                sb.append(" | ").append(m.content.take(90)).append('\n')
+            }
+        }
+        if (hints.isNotEmpty()) {
+            sb.append("[本地候选（未验证，仅供参考；与对话不符请忽略/输出SKIP，严禁照抄）]\n")
+            for (h in hints.take(10)) {
+                sb.append("- [").append(h.optString("source_msg_id")).append("] ")
+                    .append(h.optString("category")).append(" | ")
+                    .append(h.optString("key")).append(" | ")
+                    .append(h.optString("value").take(80)).append('\n')
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun collectRelatedMemories(ownerScopes: List<String>, transcript: String): List<com.deskpet.eyes.core.domain.Memory> {
+        val all = LinkedHashMap<String, com.deskpet.eyes.core.domain.Memory>()
+        for (owner in ownerScopes) {
+            MemoryScopeContext.withScopedOwner(owner) {
+                try {
+                    for (m in repos.memories.listActive(limit = 200)) all.putIfAbsent(m.id, m)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        if (all.isEmpty()) return emptyList()
+        val tokens = MemoryRules.keywordsOf(transcript).split(",").filter { it.length >= 2 }
+        val scored = all.values.map { m ->
+            val hay = m.content + " " + m.keywords
+            var s = m.importance
+            for (t in tokens) if (hay.contains(t)) s += 1.5f
+            m to s
+        }.sortedByDescending { it.second }
+        return scored.filter { it.second >= 1.2f }.take(16).map { it.first }
+            .ifEmpty { scored.take(6).map { it.first } }
+    }
+
+    private fun formatNow(): String = try {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm EEE", java.util.Locale.CHINA).format(java.util.Date())
+    } catch (_: Exception) {
+        System.currentTimeMillis().toString()
+    }
+
     /**
-     * P5.2 修复2：转录构建——全部用户消息保留（每条最多 160 字），超出字符预算时
-     * 从最早的朵朵回复开始丢弃；仍超预算时再收紧更早的用户消息长度。
+     * 转录构建：全部用户消息保留（每条最多 160 字），带真实消息 id/说话人/时间；
+     * 超出字符预算时从最早的朵朵回复开始丢弃。
      */
     private fun buildTranscript(window: List<com.deskpet.eyes.core.domain.Message>): String {
         val budget = 3600
         val users = window.filter { it.role == "user" }
         val assistants = window.filter { it.role == "assistant" }
+        fun ts(ms: Long): String = try {
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(ms))
+        } catch (_: Exception) {
+            ""
+        }
         fun line(m: com.deskpet.eyes.core.domain.Message, cap: Int): String {
             if (m.role != "user") return "朵朵：" + m.text.replace('\n', ' ').take(cap) + "\n"
             val spk = speakerOf(m.id)
             val who = when (spk) {
                 "owner_male" -> "男主人"
                 "owner_female" -> "女主人"
-                else -> "未知"
+                else -> "未知说话人"
             }
-            return "用户[消息id=${m.id}][说话人=$who]：" + m.text.replace('\n', ' ').take(cap) + "\n"
+            return "用户[消息id=${m.id}][说话人=$who][时间=${ts(m.createdAt)}]：" + m.text.replace('\n', ' ').take(cap) + "\n"
         }
-        var assistantBudget = (budget - users.sumOf { 36 + minOf(160, it.text.length) }).coerceAtLeast(0)
+        var assistantBudget = (budget - users.sumOf { 48 + minOf(160, it.text.length) }).coerceAtLeast(0)
         val keptAssistants = HashSet<com.deskpet.eyes.core.domain.Message>()
         for (a in assistants.asReversed()) {
             val cost = 8 + a.text.length
@@ -331,40 +503,227 @@ class MemoryConsolidator(private val ctx: Context) {
         }
     }
 
-    private fun callModel(transcript: String): JSONObject? {
-        val settings = VoiceStore(appCtx).load()
-        val system = "你是家庭陪伴机器人朵朵的记忆决策助手。从对话中输出统一记忆决策与结构化信息，只输出 JSON，不要解释。\n" +
-            "要求：\n" +
-            "1. decisions：统一记忆决策，支持一条消息多条、以及空结果。\n" +
-            "   action 只能是 ADD（新增）/UPDATE（纠正或更新旧事实）/MERGE（合并重复）/FORGET（用户要求遗忘）/SKIP（闲聊、提问、假设、客套、无价值）/RESOLVE（已解决事项）/PENDING（信息不完整待补充）。\n" +
-            "   category 只能是 PROFILE（姓名/称呼/身份/住处/工作/生日/健康约束）、CORE（核心画像）、PREFERENCE（喜好/厌恶/习惯）、RELATION（家人朋友宠物及关系）、FACT（物品位置等事实）、PLAN（计划）、EPISODIC（已发生事件）、TEMPORARY（临时状态）、SELF（朵朵自身）。\n" +
-            "   不记录寒暄、感谢、提问、假设、助手自己的话、一次性安排、密码/验证码/证件/银行卡/密钥等敏感信息；同一主题只保留一条最新事实；用第三人称「用户…」或姓名描述，保留否定含义（如不喜欢香菜、对花生过敏）。\n" +
-            "   subject 写说话人或被谈论者姓名，谈自己写 SELF；多人对话必须按“消息id/说话人”区分，不得把甲的偏好写给乙。\n" +
-            "   source_msg_id 必须引用对话中标注的真实消息id；有对应旧记忆时 UPDATE 填 target_memory_id（只能引用系统提供的相关记忆 id）。\n" +
-            "   importance/confidence 为 0~1；expires_at 仅临时状态填写毫秒时间戳或 null。\n" +
-            "2. events：值得持续跟踪的事情（正在做的事、计划、遇到的问题），同一件事必须复用同一个 series（稳定的英文短标签）。\n" +
-            "   status 只能是 PLANNED/ACTIVE/DONE/POSTPONED/CANCELLED/UNKNOWN；用户说已解决/完成时 status 必须是 DONE，之后不得再当作未解决追问。\n" +
-            "3. traits：用户对交流方式的偏好（回答长度、幽默、话题、关心时间、忌讳、知识背景），只在明确表达或明显反馈时输出，key 用英文短语。\n" +
-            "4. user_emotion：用户当前情绪（一个词，没有留空）。5. focus：值得关注但不确定的事项（最多 3 条）。\n" +
-            "6. profile：核心画像键值（如 姓名/称呼/城市/职业/生日/过敏，没有就空数组）。\n" +
-            "全部字段可为空。没有值得记的内容时输出 {\"decisions\":[],\"events\":[],\"traits\":[],\"focus\":[],\"profile\":[]}。\n" +
-            "输出格式：{\"decisions\":[{\"action\":\"ADD\",\"category\":\"PREFERENCE\",\"subject\":\"SELF\",\"key\":\"饮品偏好\",\"value\":\"用户喜欢喝拿铁\",\"target_memory_id\":null,\"importance\":0.7,\"confidence\":0.9,\"expires_at\":null,\"source_msg_id\":\"消息id\"}]," +
-            "\"events\":[{\"series\":\"pcie_debug\",\"title\":\"调试PCIe\",\"status\":\"DONE\",\"summary\":\"地址映射问题已修复\"}]," +
-            "\"traits\":[{\"key\":\"answer_length\",\"value\":\"用户希望回答尽量短\",\"confidence\":0.7}]," +
-            "\"user_emotion\":\"平静\",\"focus\":[\"关注元旦出行计划\"],\"profile\":[{\"key\":\"姓名\",\"value\":\"小李\"}]}\n" +
-            "只根据对话明确出现的内容输出；不要推测、不要编造；如果输入含“本地候选（未验证）”仅作参考，必须核对对话真实内容，不符则忽略或 SKIP。"
-        val r = com.deskpet.eyes.core.ai.LlmGateway.get(appCtx).chat(
-            task = com.deskpet.eyes.core.ai.LlmGateway.Tasks.CONSOLIDATE,
+    private fun bindEventOwner(src: String, batchSpeakers: Set<String>, batchOwner: String): Pair<String, Boolean> {
+        val real = src.isNotBlank() && try {
+            DeskPetDb.get(appCtx).readableDatabase.rawQuery(
+                "SELECT 1 FROM messages WHERE uuid=? AND deleted_at IS NULL LIMIT 1", arrayOf(src),
+            ).use { it.moveToFirst() }
+        } catch (_: Exception) {
+            false
+        }
+        if (real) {
+            val spk = speakerOf(src)
+            return if (spk.isNotBlank()) spk to false else "" to true
+        }
+        return if (batchSpeakers.size > 1) "" to false
+        else if (batchOwner.isNotBlank()) batchOwner to false
+        else "" to true
+    }
+
+    private fun writeEvents(events: JSONArray?, batch: List<com.deskpet.eyes.core.domain.Message>, batchSpeakers: Set<String>, batchOwner: String): Int {
+        if (events == null) return 0
+        val tombstones = memory.tombstoneTerms()
+        val eventStore = MemoryEventStore(appCtx)
+        var saved = 0
+        for (i in 0 until minOf(events.length(), 8)) {
+            val o = events.optJSONObject(i) ?: continue
+            val title = o.optString("title").trim().take(60)
+            if (title.length < 2) continue
+            if (SENSITIVE.containsMatchIn(title)) continue
+            if (MemoryRules.isTombstoned(title, tombstones)) continue
+            val summary = o.optString("summary").trim().take(120)
+            if (summary.isNotBlank() && MemoryRules.isTombstoned(summary, tombstones)) continue
+            val series = o.optString("series").trim().take(40)
+            val srcRaw = o.optString("source_msg_id", "").trim()
+            val src = if (srcRaw.isNotBlank() && batch.any { it.id == srcRaw }) srcRaw
+            else if (srcRaw.isNotBlank() && isRealUserMessage(srcRaw)) srcRaw
+            else if (batchSpeakers.size <= 1) batch.lastOrNull()?.id.orEmpty()
+            else ""
+            val (owner, pending) = bindEventOwner(src, batchSpeakers, batchOwner)
+            var relatedEventId = ""
+            val relSeries = o.optString("related_series", "").trim()
+            if (relSeries.isNotBlank()) {
+                try {
+                    relatedEventId = MemoryScopeContext.withScopedOwner(owner) {
+                        eventStore.lastOfSeries(relSeries)?.id ?: ""
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            val id = eventStore.append(
+                title = title,
+                status = EventStatus.from(o.optString("status")),
+                summary = summary,
+                seriesKey = series,
+                source = "USER_STATEMENT",
+                confidence = 0.8f,
+                importance = 0.55f,
+                ownerOverride = owner,
+                ownerPending = pending,
+                sourceMsgId = src,
+                relatedEventId = relatedEventId,
+            )
+            if (id != null) {
+                saved++
+                if (summary.length >= 4) {
+                    try {
+                        MemoryScopeContext.withScopedOwner(owner) { eventStore.linkByContent(id, summary) }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        return saved
+    }
+
+    private fun eventTokens(text: String): Set<String> {
+        val out = HashSet<String>()
+        val lower = text.lowercase()
+        Regex("[a-z0-9]{3,}").findAll(lower).forEach { out.add(it.value) }
+        val cjk = lower.filter { it.code in 0x4E00..0x9FFF }
+        for (i in 0 until cjk.length - 1) out.add(cjk.substring(i, i + 2))
+        return out
+    }
+
+    private fun syncCompletionDecisions(decisions: JSONArray, batchSpeakers: Set<String>, batchOwner: String, preOpenIds: Set<String>) {
+        if (preOpenIds.isEmpty()) return
+        val completed = setOf("completed", "done", "resolved", "finished", "resolved_issue", "解决", "完成", "已完成", "已解决")
+        val owners: List<String> = when {
+            batchSpeakers.isNotEmpty() -> batchSpeakers.toList()
+            batchOwner.isNotBlank() -> listOf(batchOwner)
+            else -> listOf("")
+        }
+        val es = MemoryEventStore(appCtx)
+        for (i in 0 until decisions.length()) {
+            val d = MemoryDecision.fromJson(decisions.optJSONObject(i) ?: continue) ?: continue
+            val pred = d.effectivePredicate().lowercase()
+            val isDoneDecision = d.action == "RESOLVE" || pred in completed || d.label.lowercase() in completed
+            if (!isDoneDecision && d.action != "RESOLVE") continue
+            if (d.action == "RESOLVE" && pred in setOf("plan") && d.category == "PLAN" && d.value.isBlank()) continue
+            val text = (d.label + " " + d.value).trim()
+            if (text.length < 2) continue
+            val tokens = eventTokens(text)
+            if (tokens.isEmpty()) continue
+            val src = d.effectiveSources().firstOrNull { s -> batchSpeakers.isNotEmpty() && isRealUserMessage(s) } ?: ""
+            for (owner in owners) {
+                try {
+                    val open = MemoryScopeContext.withScopedOwner(owner) { es.openEvents(12) }.filter { it.id in preOpenIds }
+                    for (e in open) {
+                        val et = eventTokens(e.title + " " + e.summary)
+                        val overlap = et.intersect(tokens)
+                        if (overlap.size < 2 && overlap.none { it.length >= 4 }) continue
+                        val (evOwner, evPending) = bindEventOwner(src, batchSpeakers, batchOwner)
+                        es.append(
+                            title = e.title, status = EventStatus.DONE,
+                            summary = if (d.value.isNotBlank()) d.value.take(120) else "已解决",
+                            seriesKey = e.seriesKey, source = "USER_STATEMENT",
+                            confidence = d.confidence.coerceAtLeast(0.8f), importance = e.importance.coerceAtLeast(0.5f),
+                            ownerOverride = evOwner.ifBlank { e.owner }, ownerPending = evPending && evOwner.isBlank(),
+                            sourceMsgId = src, evidenceType = d.evidenceType,
+                        )
+                        Log.i(TAG, "MEM_EVENT_AUTO_DONE series=${e.seriesKey} overlap=${overlap.size}")
+                        break
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun ensureDecisionEvents(decisions: JSONArray, batchSpeakers: Set<String>, batchOwner: String, batch: List<com.deskpet.eyes.core.domain.Message>): Int {
+        val es = MemoryEventStore(appCtx)
+        val completed = setOf("completed", "done", "resolved", "finished", "resolved_issue", "解决", "完成", "已完成", "已解决")
+        val owners: List<String> = when {
+            batchSpeakers.isNotEmpty() -> batchSpeakers.toList()
+            batchOwner.isNotBlank() -> listOf(batchOwner)
+            else -> listOf("")
+        }
+        var added = 0
+        val eventish = setOf(
+            "plan", "event", "issue", "problem", "problem_found", "bug", "task", "progress",
+            "topic", "debug", "incident", "work_topic", "matter", "project", "plan_progress",
+        )
+        for (i in 0 until decisions.length()) {
+            val d = MemoryDecision.fromJson(decisions.optJSONObject(i) ?: continue) ?: continue
+            val pred = d.effectivePredicate().lowercase()
+            val isEventishCat = d.category == "PLAN" || d.category == "EPISODIC" || pred in eventish || pred.startsWith("problem_")
+            if (!isEventishCat) continue
+            if (d.action == "RESOLVE" || d.action == "SKIP" || d.action == "FORGET") continue
+            if (pred in completed) continue
+            val text = (d.label + " " + d.key + " " + d.value).trim()
+            if (text.length < 4) continue
+            val tokens = eventTokens(text)
+            if (tokens.isEmpty()) continue
+            var covered = false
+            var relatedId = ""
+            for (owner in owners) {
+                try {
+                    val open = MemoryScopeContext.withScopedOwner(owner) { es.openEvents(20) }
+                    if (open.any { e -> eventTokens(e.title + " " + e.summary + " " + e.seriesKey).let { et -> et.intersect(tokens).let { ov -> ov.size >= 2 || ov.any { t -> t.length >= 4 } } } }) {
+                        covered = true
+                        break
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            if (covered) continue
+            // 关联到最近一个已解决/结束且内容相似的事件
+            outer@ for (owner in owners) {
+                try {
+                    val recent = MemoryScopeContext.withScopedOwner(owner) { es.recent(30) }
+                    for (e in recent) {
+                        if (e.status != EventStatus.DONE && e.status != EventStatus.CANCELLED) continue
+                        val ov = eventTokens(e.title + " " + e.summary).intersect(tokens)
+                        if (ov.size >= 2 || ov.any { it.length >= 4 }) { relatedId = e.id; break@outer }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            val src = d.effectiveSources().firstOrNull { s -> isRealUserMessage(s) }
+                ?: (if (batchSpeakers.size <= 1) batch.lastOrNull()?.id.orEmpty() else "")
+            val (owner, pending) = bindEventOwner(src, batchSpeakers, batchOwner)
+            val genericPred = pred in setOf("plan", "event", "fact", "action", "issue", "problem", "task", "progress")
+            val title = d.label.trim().ifBlank { d.key.trim() }.ifBlank { if (!genericPred && pred.isNotBlank()) d.effectivePredicate() else d.value.take(20) }.take(60)
+            val series = d.label.trim().ifBlank { if (!genericPred) d.effectivePredicate() else "" }.ifBlank { title }
+                .lowercase().replace(Regex("\\s+"), "_").take(40)
+            val status = if (d.category == "PLAN") EventStatus.PLANNED else EventStatus.ACTIVE
+            val id = es.append(
+                title = title, status = status, summary = d.value.take(120), seriesKey = series,
+                source = "USER_STATEMENT", confidence = d.confidence.coerceAtLeast(0.7f),
+                importance = d.importance.coerceAtLeast(0.5f),
+                ownerOverride = owner, ownerPending = pending, sourceMsgId = src,
+                relatedEventId = relatedId, evidenceType = d.evidenceType,
+            )
+            if (id != null) {
+                added++
+                Log.i(TAG, "MEM_EVENT_FROM_DECISION status=${status.wire} related=${relatedId.isNotBlank()}")
+            }
+        }
+        return added
+    }
+
+    private fun isRealUserMessage(uuid: String): Boolean = try {
+        DeskPetDb.get(appCtx).readableDatabase.rawQuery(
+            "SELECT role FROM messages WHERE uuid=? AND deleted_at IS NULL LIMIT 1", arrayOf(uuid),
+        ).use { c -> c.moveToFirst() && (c.getString(0) ?: "") == "user" }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun callModel(modelInput: String): JSONObject? {
+        val settings = com.deskpet.eyes.voice.VoiceStore(appCtx).load()
+        val r = LlmGateway.get(appCtx).chat(
+            task = LlmGateway.Tasks.CONSOLIDATE,
             messages = listOf(
-                com.deskpet.eyes.core.ai.ChatMsg("system", system),
-                com.deskpet.eyes.core.ai.ChatMsg("user", transcript),
+                ChatMsg("system", MemoryPrompts.cloudSystem(appCtx)),
+                ChatMsg("user", modelInput),
             ),
             jsonMode = true,
-            maxTokens = 900,
-            temperature = 0.1,
+            maxTokens = 1800,
+            temperature = 0.0,
             timeoutSec = settings.idleTimeoutSec.coerceIn(12, 30),
             budgeted = false,
-            estimatedTokens = transcript.length / 2 + 900,
+            estimatedTokens = modelInput.length / 2 + 1400,
         )
         Log.i(TAG, "MEM_CONSOLIDATE_CALL ok=${r.ok} model=${r.model} tokens=${r.tokensIn}/${r.tokensOut} ms=${r.ms}")
         if (!r.ok) return null
@@ -395,24 +754,6 @@ class MemoryConsolidator(private val ctx: Context) {
         return null
     }
 
-    private fun recordUsage(tin: Int, tout: Int, ttotal: Int, outChars: Int) {
-        try {
-            DeskPetDb.get(appCtx).writableDatabase.insert("usage_records", null, ContentValues().apply {
-                put("id", Ids.newId())
-                put("session_id", "consolidate")
-                put("conversation_id", "")
-                put("model", "consolidate:${model()}")
-                put("input_tokens", tin)
-                put("output_tokens", tout)
-                put("total_tokens", if (ttotal > 0) ttotal else tin + tout)
-                put("cost_status", "ESTIMATE")
-                put("created_at", System.currentTimeMillis())
-            })
-        } catch (_: Exception) {
-        }
-        Log.i(TAG, "MEM_CONSOLIDATE_USAGE tokens=$tin/$tout/$ttotal out_chars=$outChars")
-    }
-
     fun statsJson(): String {
         val last = prefs.getLong("consolidate_last_at", 0L)
         val pending = pendingUserMessages().size
@@ -424,7 +765,7 @@ class MemoryConsolidator(private val ctx: Context) {
             .put("consolidated_until_ts", consolidatedUntil())
             .put("last_age_min", if (last > 0) (System.currentTimeMillis() - last) / 60_000L else -1)
             .put("latency", com.deskpet.eyes.core.metrics.LatencyRegistry.stats("mem_consolidate"))
-            .put("note", "会话结束后异步整理；累计≥4条未整理用户消息触发一次，跨会话/重启保留待整理状态；不阻塞对话")
+            .put("note", "会话结束后异步整理；累计>=4条未整理用户消息触发；模型理解与推论，程序校验与落库；进度仅在写入完成后推进")
             .toString()
     }
 
@@ -434,18 +775,7 @@ class MemoryConsolidator(private val ctx: Context) {
         private const val MIN_USER_MSGS = 4
         private const val MAX_BATCH_USERS = 12
         private const val MAX_FACTS = 8
-        private val ALLOWED_TYPES = setOf(
-            MemoryType.BASIC_INFO, MemoryType.PREFERENCE, MemoryType.RELATIONSHIP,
-            MemoryType.ITEM_LOCATION, MemoryType.PROJECT, MemoryType.GOAL,
-            MemoryType.HABIT, MemoryType.EVENT, MemoryType.INTEREST,
-        )
+        private val ST_OK_FOR_VALIDATE = setOf("created", "updated", "linked", "merged", "duplicate", "resolved", "ended", "forgotten")
         private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
-        private val client: OkHttpClient by lazy {
-            OkHttpClient.Builder()
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(true)
-                .build()
-        }
     }
 }

@@ -169,6 +169,8 @@ class VoiceSession(
         com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
     @Volatile private var sessionLastKnownSpeaker: com.deskpet.eyes.core.household.SpeakerId =
         com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+    /** Phase 6.4（Review R2）：已应用到全局身份的最新声纹轮次，防止迟到的旧轮次覆盖当前说话人。 */
+    @Volatile private var lastAppliedSpeakerTurnId = 0
     private val deliveryPlaybackTimeout = Runnable {
         if (!deliveryPlaybackAwaiting) return@Runnable
         deliveryPlaybackAwaiting = false
@@ -390,11 +392,21 @@ class VoiceSession(
                                 com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx).onSpeakerClaimed(uuid, owner)
                             } catch (_: Exception) {
                             }
+                            // 回填后刷新后续会话上下文（只在下一次身份刷新时生效，不覆盖当前说话人）
+                            main.post {
+                                try { refreshIdentityContext() } catch (_: Exception) {}
+                            }
                         }
                     }
                 }
                 pendingAttribution.entries.removeAll { System.currentTimeMillis() - it.value.second > 60_000L }
-                applyIdentity(turn.speakerId)
+                // R2：迟到的旧轮次声纹不得覆盖更新的说话人身份（只按 turnId 递增应用）
+                if (id > lastAppliedSpeakerTurnId) {
+                    lastAppliedSpeakerTurnId = id
+                    applyIdentity(turn.speakerId)
+                } else {
+                    Log.i(TAG, "SPEAKER_STALE_IGNORE turn=$id latest=$lastAppliedSpeakerTurnId")
+                }
                 try {
                     household.onSpeakerTurn(turn)
                 } catch (_: Exception) {
@@ -1661,6 +1673,7 @@ class VoiceSession(
         com.deskpet.eyes.core.household.MemoryScopeContext.reset()
         identitySpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         sessionLastKnownSpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
+        lastAppliedSpeakerTurnId = 0
         // P4.6.3 本地工具：全部在手机本地执行，不依赖服务器配对/连接状态
         if (p is QwenOmniProvider) {
             val executor = com.deskpet.eyes.core.tools.ToolExecutor(appCtx, engine)

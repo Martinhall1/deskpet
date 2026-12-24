@@ -33,6 +33,7 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
         migrateV6toV7(db)
         migrateV7toV8(db)
         migrateV8toV9(db)
+        migrateV9toV10(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -45,6 +46,151 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
         if (oldVersion < 7) migrateV6toV7(db)
         if (oldVersion < 8) migrateV7toV8(db)
         if (oldVersion < 9) migrateV8toV9(db)
+        if (oldVersion < 10) migrateV9toV10(db)
+    }
+
+    /**
+     * v10（Phase 6.4）：通用实体/关系模型 + 时间状态演变 + 证据与推论。
+     * - memories 增加 subject_ref/predicate/object_ref/evidence_type/valid_from/valid_until/supersedes_id/superseded_by；
+     * - memory_sources 增加 evidence_type/speaker；memory_decisions 增加 evidence_type；
+     * - memory_candidates 增加 evidence_type/subject_ref；memory_events 增加 owner_pending/related_event_id/source_msg_id/evidence_type；
+     * - 新表：memory_entities / memory_entity_aliases / memory_relations / memory_inferences /
+     *   memory_versions（历史版本） / memory_entity_merges（错误合并恢复）。
+     * 全部幂等加列/建表，不删旧数据；历史记忆 subject_ref 默认 SELF、evidence_type 默认 USER_STATED。
+     */
+    private fun migrateV9toV10(db: SQLiteDatabase) {
+        addColumn(db, "memories", "subject_ref TEXT NOT NULL DEFAULT 'SELF'")
+        addColumn(db, "memories", "predicate TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memories", "object_ref TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memories", "evidence_type TEXT NOT NULL DEFAULT 'USER_STATED'")
+        addColumn(db, "memories", "valid_from INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "memories", "valid_until INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "memories", "supersedes_id TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memories", "superseded_by TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_sources", "evidence_type TEXT NOT NULL DEFAULT 'USER_STATED'")
+        addColumn(db, "memory_sources", "speaker TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_decisions", "evidence_type TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_candidates", "evidence_type TEXT NOT NULL DEFAULT 'UNCONFIRMED'")
+        addColumn(db, "memory_candidates", "subject_ref TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_events", "owner_pending INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "memory_events", "related_event_id TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_events", "source_msg_id TEXT NOT NULL DEFAULT ''")
+        addColumn(db, "memory_events", "evidence_type TEXT NOT NULL DEFAULT 'USER_STATED'")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_subject ON memories(subject_ref, status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_pred ON memories(subject_ref, predicate, status)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_entities(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                owner_pending INTEGER NOT NULL DEFAULT 0,
+                kind TEXT NOT NULL DEFAULT 'PERSON',
+                name TEXT NOT NULL,
+                canonical_name TEXT NOT NULL DEFAULT '',
+                attributes TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                merged_into TEXT NOT NULL DEFAULT '',
+                source_msg_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ment_owner ON memory_entities(owner, status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ment_name ON memory_entities(name)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_entity_aliases(
+                id TEXT PRIMARY KEY,
+                entity_id TEXT NOT NULL,
+                owner TEXT NOT NULL DEFAULT '',
+                alias TEXT NOT NULL,
+                alias_type TEXT NOT NULL DEFAULT 'NAME',
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                valid_from INTEGER NOT NULL DEFAULT 0,
+                valid_until INTEGER NOT NULL DEFAULT 0,
+                source_msg_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_malias_entity ON memory_entity_aliases(entity_id, status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_malias_alias ON memory_entity_aliases(alias)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_relations(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                owner_pending INTEGER NOT NULL DEFAULT 0,
+                from_entity TEXT NOT NULL,
+                relation TEXT NOT NULL,
+                to_entity TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                valid_from INTEGER NOT NULL DEFAULT 0,
+                valid_until INTEGER NOT NULL DEFAULT 0,
+                source_msg_id TEXT NOT NULL DEFAULT '',
+                evidence_type TEXT NOT NULL DEFAULT 'USER_STATED',
+                confidence REAL NOT NULL DEFAULT 0.8,
+                memory_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mrel_from ON memory_relations(from_entity, status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mrel_to ON memory_relations(to_entity, status)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_inferences(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                owner_pending INTEGER NOT NULL DEFAULT 0,
+                subject_ref TEXT NOT NULL DEFAULT '',
+                predicate TEXT NOT NULL DEFAULT '',
+                object_ref TEXT NOT NULL DEFAULT '',
+                inference TEXT NOT NULL,
+                basis_ids TEXT NOT NULL DEFAULT '',
+                confidence REAL NOT NULL DEFAULT 0.5,
+                status TEXT NOT NULL DEFAULT 'UNCONFIRMED',
+                source_msg_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_minf_owner ON memory_inferences(owner, status)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_versions(
+                id TEXT PRIMARY KEY,
+                memory_id TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                op TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                subject_ref TEXT NOT NULL DEFAULT '',
+                predicate TEXT NOT NULL DEFAULT '',
+                object_ref TEXT NOT NULL DEFAULT '',
+                valid_from INTEGER NOT NULL DEFAULT 0,
+                valid_until INTEGER NOT NULL DEFAULT 0,
+                evidence_type TEXT NOT NULL DEFAULT '',
+                source_msg_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_mver_memory ON memory_versions(memory_id, created_at)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS memory_entity_merges(
+                id TEXT PRIMARY KEY,
+                owner TEXT NOT NULL DEFAULT '',
+                from_entity TEXT NOT NULL,
+                to_entity TEXT NOT NULL,
+                moved_memory_ids TEXT NOT NULL DEFAULT '',
+                moved_alias_ids TEXT NOT NULL DEFAULT '',
+                moved_relation_ids TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                reverted_at INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        val now = System.currentTimeMillis()
+        db.execSQL(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at, note) VALUES (10, $now, 'v10 generic entity/relation/temporal/evidence model')"
+        )
+        Log.i(TAG, "DB_MIGRATED v10")
     }
 
     /**
@@ -661,7 +807,7 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 9
+        const val DB_VERSION = 10
 
         const val SANDBOX_NAME = "deskpet_mem6_sandbox.db"
         const val PREFS_SANDBOX = "deskpet_mem6"
@@ -707,7 +853,9 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
             return try {
                 val d = get(ctx).writableDatabase
                 for (t in listOf("memories", "memory_sources", "user_profiles", "memory_vectors", "memory_tombstones",
-                    "memory_events", "memory_turn_state", "memory_candidates", "memory_decisions",
+                    "memory_events", "memory_event_links", "memory_turn_state", "memory_candidates", "memory_decisions",
+                    "memory_entities", "memory_entity_aliases", "memory_relations", "memory_inferences",
+                    "memory_versions", "memory_entity_merges",
                     "household_messages", "household_receipts", "messages", "sessions", "usage_records", "memory_changes")) {
                     try {
                         d.delete(t, null, null)

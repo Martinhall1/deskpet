@@ -1,4 +1,9 @@
-"""Phase 6 端到端验收（隔离沙盒数据库，vivo 真机或 WSA）。
+"""Phase 6 端到端链路回归（隔离沙盒数据库，vivo 真机或 WSA）。
+
+注意（Phase 6.4 Review R11）：本脚本通过 mem sandbox apply 注入决策，仅用于验证「程序链路」
+（身份作用域/画像/检索/遗忘/事件/异常恢复）；模型理解与推论能力验收请使用真实模型入口
+tools/phase6/accept64.py（自然语言 → 云端 Flash 决策 → 程序落库 → 检索/回答）。
+
 
 - 所有记忆写入/读取都在 sandbox 数据库（deskpet_mem6_sandbox.db）内完成，不触碰真实数据；
 - 业务入口：MemoryManager.processUserMessage（语音轮次路径）、MemoryManager.applyDecisions（统一决策入口）、

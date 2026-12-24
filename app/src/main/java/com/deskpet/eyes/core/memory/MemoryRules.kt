@@ -1,5 +1,6 @@
 package com.deskpet.eyes.core.memory
 
+import android.content.ContentValues
 import android.content.Context
 import android.util.Log
 import com.deskpet.eyes.BuildConfig
@@ -58,6 +59,12 @@ object MemoryRules {
     private val FORGET = Regex("^(?:请|你)?(?:帮我)?(?:忘掉|忘记|别记|不要记|删除记忆)\\s*(.+)")
     private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
     private val CORRECTION = Regex("(刚才|刚刚|我)说错了|记错了|说错了")
+
+    /** 是否明确要求记住（"记住…/帮我记住…/记得…"），只有这类即时指令才走本地直存。 */
+    fun isExplicitRemember(raw: String): Boolean {
+        val t = raw.trim()
+        return REMEMBER.containsMatchIn(t)
+    }
     private val CORRECTION_CUE = Regex("(其实|现在|目前|如今|更喜欢|改成|换成|改为|不喜欢了|变了)")
 
     // ---- P4.7 新类型：人物关系 / 物品位置 / 经历 / 项目进展 / 临时状态 / 习惯 / 计划 ----
@@ -297,7 +304,7 @@ object MemoryRules {
         "户每", "户最", "户在", "户做", "户上", "户去", "户母", "户父", "户平", "户有", "户说",
         "户想", "户要", "我的", "你的", "他的", "她的", "我们", "你们", "他们", "她们", "自己",
         "的妈", "妈妈", "爸爸", "妈叫", "爸叫", "名叫", "名为", "叫做", "叫什", "叫啥", "名字",
-        "称呼", "母亲", "父亲", "家人", "问题", "事情", "东西",
+        "称呼", "母亲", "父亲", "家人", "问题", "事情", "东西", "过敏", "过敏原", "健康", "饮食", "口味", "爱好",
         // 位置/家具/房间通用词
         "位置", "在哪", "哪里", "哪儿", "地方", "抽屉", "桌子", "柜子", "房间", "书房", "卧室",
         "客厅", "厨房", "餐厅", "阳台", "卫生间", "沙发", "椅子", "床头", "冰箱", "茶几", "电视",
@@ -311,8 +318,11 @@ object MemoryRules {
         "打算", "计划", "没有", "不是",
     )
 
+    /** 模型表示“没有信息”的占位值，不得写入用户画像。 */
+    val PLACEHOLDER_PROFILE_VALUES = setOf("未提供", "未知", "无", "暂无", "不详", "不知道", "未提及", "未说明", "none", "null", "n/a", "na", "unknown", "-")
+
     /** 含这些虚词/数量/人称字的多为跨词边界的碎片二元组，不作为墓碑强匹配词。 */
-    private const val TOMBSTONE_BOUNDARY_CHARS = "的了的在是有把被和与及就都也还又很太更最不没会能要想去来上下里外中边这那一二三两第个么吗呢吧啊呀户我你他她们"
+    private const val TOMBSTONE_BOUNDARY_CHARS = "的了的在是有把被和与及就都也还又很太更最不没会能要想去来上下里外中边这那一二三两第个么吗呢吧啊呀户我你他她们人对主需避免食用过给跟"
 
     fun isTombstoned(text: String, tombstones: List<String>): Boolean {
         if (text.isBlank() || tombstones.isEmpty()) return false
@@ -402,13 +412,18 @@ class MemoryManager(private val ctx: Context) {
         }
     }
 
-    /** 处理单条用户消息。返回动作摘要 JSON，便于日志与自动化断言。 */
+    /**
+     * 处理单条用户消息。返回动作摘要 JSON，便于日志与自动化断言。
+     *
+     * Phase 6.4（Review R10）：旧正则语义识别不再直接写入长期记忆。
+     * - 明确记忆指令（记住… / 忘掉… / 刚才说错了）立即处理；
+     * - 其他普通陈述交给模型决策链路（本地 0.6B 候选 + 云端 Flash 统一决策），
+     *   由 MemoryDecisionEngine / MemoryConsolidator 异步完成，本方法只返回 model_required 标记。
+     * - 身份由调用方按 turnId 绑定（MemoryScopeContext.withScopedOwner），避免异步竞争。
+     */
     fun processUserMessage(text: String, sourceRef: String = ""): JSONObject {
         val result = JSONObject()
         if (!isMemoryAllowed()) return result.put("skipped", "memory_disabled")
-        // P5.7.1 家庭友好模式：身份未确认时也提取并暂存有效事实（owner_pending=1），
-        // 后续声纹确认 / 姓名介绍自动归属到对应成员，不再直接丢弃有价值的信息。
-        // 身份由调用方按 turnId 绑定（MemoryScopeContext.withScopedOwner），避免异步竞争。
         val ex = extractor.extract(text)
         val actions = JSONArray()
         if (ex.rejectedSensitive) {
@@ -421,17 +436,22 @@ class MemoryManager(private val ctx: Context) {
         }
         for (q in ex.forgetQueries) {
             val n = forget(q)
-            actions.put(JSONObject().put("op", "forget").put("query", q).put("count", n))
+            actions.put(JSONObject().put("op", "forget").put("count", n))
         }
-        for (f in ex.facts) {
-            actions.put(saveFact(f, sourceRef))
+        // 仅“明确要求记住”时即时处理；普通陈述（我叫…/我喜欢…等）不在此处直写长期记忆
+        val explicitRemember = MemoryRules.isExplicitRemember(text)
+        if (explicitRemember) {
+            for (f in ex.facts) {
+                val r = saveFact(f, sourceRef)
+                actions.put(JSONObject().put("op", r.optString("op")).put("len", f.content.length))
+            }
         }
         result.put("actions", actions)
+        result.put("model_required", !explicitRemember && actions.length() == 0 && ex.forgetQueries.isEmpty() && !ex.correction)
         if (!com.deskpet.eyes.core.household.MemoryScopeContext.identityKnown && actions.length() > 0) {
             result.put("pending_identity", true)
         }
         if (actions.length() > 0) {
-            // P5.2 修复5：只记动作类型计数，不落记忆正文
             val ops = JSONObject()
             for (i in 0 until actions.length()) {
                 val op = actions.optJSONObject(i)?.optString("op") ?: "?"
@@ -493,173 +513,22 @@ class MemoryManager(private val ctx: Context) {
     }
 
     /**
-     * Phase 6.2.3 统一写入入口：本地 0.6B / 云端 Flash / 用户显式指令的决策都经这里落库。
-     * - 身份与归属一律由程序按来源消息声纹绑定，严禁使用模型自报的 owner/证明；
-     * - 动作支持 ADD / UPDATE / MERGE / FORGET / SKIP / RESOLVE / PENDING；
-     * - 幂等：同一消息来源 + 相同内容去重；墓碑内容不会被重新写入；
-     * - 只记录计数与类型，不输出真实记忆正文日志。
+     * Phase 6.4 统一写入入口（决策 v2）：本地 0.6B / 云端 Flash / 用户显式指令/测试都经这里落库。
+     * 实际执行由 MemoryDecisionWriter 完成：来源校验、身份绑定、实体/关系/时间/推论/版本、
+     * 画像/向量索引/检索缓存同步，并返回逐条决策结果。
      */
     fun applyDecisions(
         decisions: JSONArray,
         defaultSourceRef: String = "",
         origin: String = "cloud",
         defaultOwner: String? = null,
+        allowedMessageIds: Set<String>? = null,
+        autoEvents: Boolean = true,
     ): JSONObject {
-        if (!isMemoryAllowed()) return JSONObject().put("ok", false).put("error", "memory_disabled")
-        val sensitive = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s?key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
-        val counts = JSONObject()
-            .put("ok", true).put("created", 0).put("updated", 0).put("forgotten", 0)
-            .put("skipped", 0).put("pending", 0).put("failed", 0)
-        val tombstones = try { tombstoneTerms() } catch (_: Exception) { emptyList() }
-        val engine = try { MemoryDecisionEngine.get(appCtx) } catch (_: Exception) { null }
-        val auditList = ArrayList<MemoryDecision>()
-        fun inc(k: String) = counts.put(k, counts.optInt(k) + 1)
-        for (i in 0 until decisions.length()) {
-            val decObj = decisions.optJSONObject(i) ?: continue
-            val d = MemoryDecision.fromJson(decObj, defaultSourceRef) ?: continue
-            auditList.add(d)
-            val ref = d.sourceMessageId
-            // 身份绑定：优先来源消息自身声纹，其次调用方指定（批量上下文），绝不采用模型自报身份
-            val msgSpeaker = if (ref.isNotBlank()) messageSpeaker(ref) else ""
-            val owner = msgSpeaker.ifBlank { defaultOwner ?: "" }
-            when (d.action) {
-                "SKIP" -> inc("skipped")
-                "PENDING" -> {
-                    if (d.value.isNotBlank() && engine != null) {
-                        engine.storeCandidate(ref, owner, d.copy(action = "PENDING"), status = "PENDING")
-                    }
-                    inc("pending")
-                }
-                "FORGET" -> {
-                    var n = 0
-                    val tid = d.targetMemoryId
-                    if (!tid.isNullOrBlank()) n += forgetById(tid)
-                    if (n == 0 && d.value.isNotBlank()) n += forget(d.value.take(40))
-                    if (n == 0 && d.key.isNotBlank()) n += forget(d.key.take(30))
-                    if (n == 0 && d.subject.isNotBlank() && d.subject != "SELF") n += forget(d.subject.take(20))
-                    if (n > 0) counts.put("forgotten", counts.optInt("forgotten") + n) else inc("skipped")
-                }
-                "ADD", "UPDATE", "MERGE", "RESOLVE" -> {
-                    val value = d.value.trim().take(200)
-                    if (value.isEmpty() || sensitive.containsMatchIn(value)) {
-                        inc("failed")
-                        continue
-                    }
-                    if (containsTombstone(value, tombstones)) {
-                        inc("skipped")
-                        continue
-                    }
-                    // UPDATE：有合法目标 id（且属于可见归属）时原地更新，保留版本历史
-                    val tid = d.targetMemoryId
-                    if (d.action == "UPDATE" && !tid.isNullOrBlank()) {
-                        val old = try {
-                            com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(owner) {
-                                repos.memories.get(tid)
-                            }
-                        } catch (_: Exception) {
-                            null
-                        }
-                        if (old != null && old.status == MemoryStatus.ACTIVE && old.deletedAt == null && old.content != value) {
-                            val owned = try {
-                                com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase.rawQuery(
-                                    "SELECT owner FROM memories WHERE id=?", arrayOf(tid),
-                                ).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
-                            } catch (_: Exception) {
-                                ""
-                            }
-                            if (owned == owner) {
-                                val now = System.currentTimeMillis()
-                                val ok = repos.memories.update(
-                                    old.copy(
-                                        content = value,
-                                        keywords = MemoryRules.keywordsOf(value),
-                                        importance = maxOf(old.importance, d.importance),
-                                        updatedAt = now, version = old.version + 1,
-                                    )
-                                )
-                                if (ok) {
-                                    if (ref.isNotBlank()) repos.memories.addSource(old.id, "message", ref, value)
-                                    recordChange("updated", value, old.id)
-                                    counts.put("updated", counts.optInt("updated") + 1)
-                                    continue
-                                }
-                            }
-                        }
-                    }
-                    val type = decisionType(d.category, d.key, value)
-                    val (pk, pv) = decisionProfile(d.category, d.key, value)
-                    val subjectKw = if (d.subject.isNotBlank() && d.subject != "SELF") d.subject + "," else ""
-                    val f = ExtractedFact(
-                        type = type,
-                        content = value,
-                        keywords = subjectKw + (if (d.key.isNotBlank()) d.key + "," else "") + MemoryRules.keywordsOf(value),
-                        importance = d.importance.coerceIn(0.1f, 1f),
-                        profileKey = pk,
-                        profileValue = pv,
-                        replaceOldPreference = d.category == "PREFERENCE" && (d.action == "UPDATE" || d.action == "MERGE"),
-                        ttlMs = if (d.category == "TEMPORARY" && d.expiresAt != null) (d.expiresAt - System.currentTimeMillis()).coerceAtLeast(60_000L) else 0L,
-                    )
-                    val r = com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(owner) {
-                        saveFact(f, ref, allowRevive = d.action == "UPDATE" || d.action == "RESOLVE" || origin == "user")
-                    }
-                    when (r.optString("op")) {
-                        "created", "revived" -> counts.put("created", counts.optInt("created") + 1)
-                        "updated" -> counts.put("updated", counts.optInt("updated") + 1)
-                        "duplicate", "blocked_tombstone" -> inc("skipped")
-                        else -> inc("failed")
-                    }
-                    if (r.optString("op") == "created" || r.optString("op") == "revived" || r.optString("op") == "updated") {
-                        // 6.3：计划/事件类决策同步事件时间线，保留进展并标识已完成，避免已解决事项被反复追问
-                        if (d.category == "PLAN" || d.category == "EPISODIC" || d.action == "RESOLVE") {
-                            try {
-                                val es = MemoryEventStore(appCtx)
-                                val status = when {
-                                    d.action == "RESOLVE" -> EventStatus.DONE
-                                    value.contains("回来") || value.contains("完成") || value.contains("结束") ||
-                                        value.contains("已经回来") || value.contains("搞定") -> EventStatus.DONE
-                                    d.category == "PLAN" && (value.contains("计划") || value.contains("准备") || value.contains("打算")) -> EventStatus.PLANNED
-                                    else -> EventStatus.ACTIVE
-                                }
-                                val title = (if (d.key.isNotBlank()) d.key else value.take(18)).take(60)
-                                val series = (if (d.key.isNotBlank()) d.key else (if (d.subject != "SELF") d.subject else title))
-                                    .lowercase().replace(Regex("\\s+"), "_").take(40)
-                                es.append(
-                                    title = title,
-                                    status = status,
-                                    summary = value.take(120),
-                                    seriesKey = series,
-                                    source = "USER_STATEMENT",
-                                    confidence = d.confidence.coerceAtLeast(0.7f),
-                                    importance = d.importance.coerceAtLeast(0.5f),
-                                )
-                            } catch (_: Exception) {
-                            }
-                        }
-                    }
-                }
-                else -> inc("skipped")
-            }
-        }
-        try {
-            if (engine != null && auditList.isNotEmpty()) engine.audit(defaultSourceRef, defaultOwner ?: "", origin, "APPLIED", auditList, 0)
-        } catch (_: Exception) {
-        }
-        Log.i(
-            TAG,
-            "MEM_DECISIONS origin=$origin n=${decisions.length()} created=${counts.optInt("created")} " +
-                "updated=${counts.optInt("updated")} forgotten=${counts.optInt("forgotten")} " +
-                "skipped=${counts.optInt("skipped")} pending=${counts.optInt("pending")} failed=${counts.optInt("failed")}",
-        )
-        if (counts.optInt("created") + counts.optInt("updated") > 0) {
-            try {
-                com.deskpet.eyes.core.agent.AgentRuntime.get(appCtx).notify("memory_changed")
-            } catch (_: Exception) {
-            }
-        }
-        return counts
+        return MemoryDecisionWriter(appCtx).apply(decisions, defaultSourceRef, origin, defaultOwner, allowedMessageIds, autoEvents)
     }
 
-    private fun decisionType(category: String, key: String, value: String): MemoryType = when (category) {
+    internal fun decisionType(category: String, key: String, value: String): MemoryType = when (category) {
         "PREFERENCE" -> MemoryType.PREFERENCE
         "RELATION" -> MemoryType.RELATIONSHIP
         "PLAN" -> MemoryType.GOAL
@@ -672,29 +541,67 @@ class MemoryManager(private val ctx: Context) {
     }
 
     /** 核心画像同步：姓名/称呼/住处/职业/生日/过敏等常驻画像由统一决策入口同步到 user_profiles。 */
-    private fun decisionProfile(category: String, key: String, value: String): Pair<String?, String?> {
+    internal fun decisionProfile(category: String, key: String, value: String): Pair<String?, String?> {
         if (category != "PROFILE" && category != "CORE") return null to null
-        val k = key.trim()
-        val candidates = listOf(
-            Triple("姓名", listOf("姓名", "名字", "叫"), listOf("用户的名字是", "用户姓名是", "用户叫", "名字是", "姓名是")),
-            Triple("称呼", listOf("称呼", "昵称", "叫我"), listOf("用户希望被称呼为", "用户称呼是", "称呼是")),
-            Triple("城市", listOf("城市", "住在", "住址", "居住地"), listOf("用户住在", "用户居住在", "用户的城市是", "城市是")),
-            Triple("职业", listOf("职业", "工作"), listOf("用户的职业是", "用户职业是", "用户是做", "职业是")),
-            Triple("生日", listOf("生日"), listOf("用户的生日是", "用户生日是", "生日是")),
-            Triple("过敏", listOf("过敏"), listOf("用户对", "用户过敏原", "过敏原")),
-        )
-        for ((profileKey, keys, prefixes) in candidates) {
-            if (keys.any { k.contains(it) } || (category == "PROFILE" && prefixes.any { value.startsWith(it) })) {
-                var v = value
-                for (p in prefixes) if (v.startsWith(p)) { v = v.removePrefix(p); break }
-                v = v.trim().trim('。', '，', ',', '.', '！', '!').take(40)
-                if (profileKey == "过敏" && v.endsWith("过敏")) v = v.removeSuffix("过敏")
-                if (profileKey == "姓名" && (v.contains("叫") || v.length > 12)) return null to null
-                if (v.length !in 1..20) return null to null
-                return profileKey to v
-            }
+        val k = key.trim().lowercase()
+        val pk = when {
+            k.contains("nickname") || k.contains("称呼") || k.contains("昵称") -> "称呼"
+            k.contains("name") || k.contains("姓名") || k.contains("名字") || k == "叫" -> "姓名"
+            k.contains("birthday") || k.contains("生日") -> "生日"
+            k.contains("city") || k.contains("城市") || k.contains("住") -> "城市"
+            k.contains("job") || k.contains("职业") || k.contains("工作") -> "职业"
+            k.contains("allergy") || k.contains("过敏") -> "过敏"
+            else -> null
+        }
+        if (pk != null) {
+            val r = profileResidual(pk, value)
+            return if (r != null) pk to r else null to null
+        }
+        // key 为空/泛化时按 value 的固定前缀识别（仅 PROFILE 分类）
+        for (p in listOf("姓名", "称呼", "生日", "城市", "职业", "过敏")) {
+            val r = profileResidual(p, value)
+            if (r != null) return p to r
         }
         return null to null
+    }
+
+    /**
+     * 提取画像短值并做形态校验：只接受真正的属性短值（如 张三 / 8月15日 / 北京 / 程序员），
+     * 拒绝描述他人的句子（如“小雨是男主人的女朋友，名字为小雨。”），避免把他人信息写成本人画像。
+     */
+    internal fun profileResidual(pk: String, valueRaw: String): String? {
+        // 先取第一个短句（例如“用户对花生过敏，需避免食用”取“用户对花生过敏”），再剥离前缀做短值校验
+        val firstClause = valueRaw.trim().split(Regex("[，,。；;\\n\\r]")).firstOrNull { it.isNotBlank() }?.trim() ?: valueRaw.trim()
+        var v = firstClause.trim('。', '，', ',', '.', '！', '!', '；', ';').trim()
+        val prefixes = when (pk) {
+            "姓名" -> listOf("用户的名字叫做", "用户的名字叫", "用户的名字是", "用户姓名是", "用户名字叫", "用户叫作", "用户叫", "名字叫做", "名字叫", "名字是", "姓名是", "叫")
+            "称呼" -> listOf("用户希望被称呼为", "用户称呼是", "希望被称呼为", "称呼是", "叫我", "喊我")
+            "生日" -> listOf("用户的生日是", "用户生日是", "生日是", "生日为", "生日")
+            "城市" -> listOf("用户居住在", "用户住在", "用户的城市是", "城市是", "居住地是", "住在", "居住在")
+            "职业" -> listOf("用户的职业是", "用户职业是", "用户是做", "用户是一名", "用户是", "职业是", "工作是", "是做")
+            "过敏" -> listOf("用户过敏原", "用户对", "对")
+            else -> emptyList()
+        }
+        for (p in prefixes.sortedByDescending { it.length }) {
+            if (v.startsWith(p)) { v = v.removePrefix(p).trim(); break }
+        }
+        if (pk == "过敏") v = v.removeSuffix("过敏").trim()
+        v = v.trim('。', '，', ',', '.', '！', '!').trim()
+        if (v.isEmpty()) return null
+        if (v.lowercase() in MemoryRules.PLACEHOLDER_PROFILE_VALUES) return null
+        if (Regex("[，。；;,!?！？\\n\\r]").containsMatchIn(v)) return null
+        // 注：多句值已在上面截取首句；首句仍含标点的属异常文本，拒绝写入画像
+        val badWords = listOf("女朋友", "男朋友", "老婆", "老公", "朋友", "同事", "男主人", "女主人", "名字为", "处于", "关系")
+        if (badWords.any { v.contains(it) }) return null
+        return when (pk) {
+            "姓名" -> if (v.length in 1..12 && !v.contains("是") && !v.contains("的") && !v.contains("叫")) v else null
+            "称呼" -> if (v.length in 1..12 && !v.contains("是") && !v.contains("的")) v else null
+            "生日" -> if (v.length in 1..16 && Regex("[0-9〇一二三四五六七八九十]|[月日号]").containsMatchIn(v)) v else null
+            "城市" -> if (v.length in 1..12 && !v.contains("的")) v else null
+            "职业" -> if (v.length in 1..16 && !v.contains("的")) v else null
+            "过敏" -> if (v.length in 1..12) v else null
+            else -> null
+        }
     }
 
     /** P4.7 关联检索：直接命中 + 共享关键词的一跳关联（不引入向量库）。 */
@@ -964,6 +871,8 @@ class MemoryManager(private val ctx: Context) {
             } catch (_: Exception) {
             }
         }
+        // R7：事实变化后使检索缓存失效
+        MemorySearch2.invalidateCaches(appCtx)
     }
 
     fun recentChanges(limit: Int = 20): List<JSONObject> = try {
@@ -1118,6 +1027,54 @@ class MemoryManager(private val ctx: Context) {
         return JSONObject().put("op", "created").put("id", m.id).put("content", m.content)
     }
 
+    /** 当前身份作用域是否允许修改这条记忆（R8：禁止跨成员遗忘/修改他人私有或待归属记忆）。 */
+    private fun mayModify(memoryId: String): Boolean {
+        return try {
+            val db = com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase
+            db.rawQuery("SELECT owner,owner_pending,status FROM memories WHERE id=?", arrayOf(memoryId)).use { c ->
+                if (!c.moveToFirst()) return false
+                val owner = c.getString(0) ?: ""
+                val pending = c.getInt(1) != 0
+                val status = c.getString(2) ?: "ACTIVE"
+                if (status != "ACTIVE") return false
+                val scope = com.deskpet.eyes.core.household.MemoryScopeContext
+                if (!scope.identityKnown) owner == "" && pending
+                else (owner == scope.currentOwner && !pending) || (owner == "" && !pending)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun cleanupAfterForget(m: Memory, focus: String = "") {
+        if (focus.isBlank()) recordTombstone(m) else recordTombstoneFocused(m, focus)
+        recordChange("forgotten", m.content, m.id)
+        val now = System.currentTimeMillis()
+        try {
+            val db = com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).writableDatabase
+            db.execSQL(
+                "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 WHERE source_memory_id=? AND deleted_at IS NULL",
+                arrayOf(now.toString(), now.toString(), m.id),
+            )
+            // 兜底：画像由模型 profile 数组等无来源链接写入时，按值包含关系一并清理（避免遗忘后画像残留）
+            db.execSQL(
+                "UPDATE user_profiles SET deleted_at=?, updated_at=?, version=version+1 " +
+                    "WHERE deleted_at IS NULL AND source_memory_id IS NULL AND value<>'' AND ? LIKE '%' || value || '%'",
+                arrayOf(now.toString(), now.toString(), m.content),
+            )
+        } catch (_: Exception) {
+        }
+        try {
+            com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).writableDatabase.execSQL(
+                "UPDATE memory_relations SET status='ENDED', valid_until=?, updated_at=? WHERE memory_id=? AND status='ACTIVE'",
+                arrayOf(now.toString(), now.toString(), m.id),
+            )
+        } catch (_: Exception) {
+        }
+        MemoryEntityStore(appCtx).recordVersion(m.copy(version = m.version + 1), "forget", "")
+        EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", m.id))
+    }
+
     fun forget(query: String): Int {
         val q = query.trim()
         if (q.isEmpty()) return 0
@@ -1129,21 +1086,17 @@ class MemoryManager(private val ctx: Context) {
         }
         var n = 0
         for (m in hits) {
+            if (!mayModify(m.id)) continue
             if (repos.memories.softDelete(m.id)) {
                 n++
-                recordTombstone(m)
-                recordChange("forgotten", m.content, m.id)
-                for (f in repos.profiles.all()) {
-                    if (f.sourceMemoryId == m.id) repos.profiles.remove(f.key)
-                }
-                EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", m.id))
+                cleanupAfterForget(m, q)
             }
         }
         if (n > 0) Log.i(TAG, "MEMORY_FORGET qlen=${q.length} count=$n")
         return n
     }
 
-    /** P5.7.1：来源消息声纹确认后，把该消息产生的待归属记忆/画像归属给成员（解决身份迟到竞态）。 */
+    /** P5.7.1 / 6.4：来源消息声纹确认后，把该消息产生的待归属记忆/画像/事件/实体/关系/推论归属给成员。 */
     fun claimPendingBySource(sourceRef: String, owner: String): Int {
         if (sourceRef.isBlank() || owner.isBlank()) return 0
         val m = try {
@@ -1156,20 +1109,34 @@ class MemoryManager(private val ctx: Context) {
         } catch (_: Exception) {
             0
         }
-        if (m > 0 || p > 0) Log.i(TAG, "MEMORY_CLAIM memories=$m profiles=$p owner_len=${owner.length}")
+        var extra = 0
+        try {
+            extra += MemoryEventStore(appCtx).claimPendingBySource(sourceRef, owner)
+        } catch (_: Exception) {
+        }
+        try {
+            val db = com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).writableDatabase
+            val now = System.currentTimeMillis()
+            for (t in listOf("memory_entities", "memory_relations", "memory_inferences")) {
+                extra += db.update(
+                    t,
+                    ContentValues().apply { put("owner", owner); put("owner_pending", 0); put("updated_at", now) },
+                    "owner_pending=1 AND owner='' AND source_msg_id=?",
+                    arrayOf(sourceRef),
+                )
+            }
+        } catch (_: Exception) {
+        }
+        if (m > 0 || p > 0 || extra > 0) Log.i(TAG, "MEMORY_CLAIM memories=$m profiles=$p extra=$extra owner_len=${owner.length}")
         return m
     }
 
     fun forgetById(id: String): Int {
+        if (!mayModify(id)) return 0
         val m = repos.memories.get(id) ?: return 0
         if (m.status != MemoryStatus.ACTIVE) return 0
         if (!repos.memories.softDelete(id)) return 0
-        recordTombstone(m)
-        recordChange("forgotten", m.content, m.id)
-        for (f in repos.profiles.all()) {
-            if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
-        }
-        EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", id))
+        cleanupAfterForget(m)
         Log.i(TAG, "MEMORY_FORGET_BY_ID id=$id")
         return 1
     }
@@ -1177,22 +1144,19 @@ class MemoryManager(private val ctx: Context) {
     /** 「刚才说错了」：遗忘最近一条自动提取的记忆，并回滚它关联的画像。 */
     fun forgetLast(): Int {
         val id = prefs.getString("last_memory_id", null) ?: return 0
+        if (!mayModify(id)) return 0
         val m = repos.memories.get(id) ?: return 0
         if (m.status != MemoryStatus.ACTIVE) return 0
         val ok = repos.memories.softDelete(id)
         if (ok) {
-            recordTombstone(m)
-            recordChange("forgotten", m.content, m.id)
-            for (f in repos.profiles.all()) {
-                if (f.sourceMemoryId == id) repos.profiles.remove(f.key)
-            }
+            cleanupAfterForget(m)
             prefs.edit().remove("last_memory_id").apply()
-            EventBus.emit(EventBus.Types.MEMORY_DELETED, JSONObject().put("id", id).put("reason", "correction"))
         }
         return if (ok) 1 else 0
     }
 
     fun updateMemory(id: String, newContent: String): Boolean {
+        if (!mayModify(id)) return false
         val m = repos.memories.get(id) ?: return false
         val content = newContent.trim().take(200)
         if (content.isEmpty()) return false
@@ -1208,6 +1172,12 @@ class MemoryManager(private val ctx: Context) {
         )
         val ok = repos.memories.update(updated)
         if (ok) {
+            // 历史版本
+            try {
+                MemoryEntityStore(appCtx).recordVersion(m, "manual_old", "")
+                MemoryEntityStore(appCtx).recordVersion(updated, "manual_update", "")
+            } catch (_: Exception) {
+            }
             // 更新关联画像值（若该记忆是画像来源）
             for (f in repos.profiles.all()) {
                 if (f.sourceMemoryId == id) {
@@ -1217,6 +1187,7 @@ class MemoryManager(private val ctx: Context) {
             }
             EventBus.emit(EventBus.Types.MEMORY_UPDATED, JSONObject().put("id", id))
             Log.i(TAG, "MEMORY_UPDATED id=$id len=${content.length}")
+            // 同步：向量索引 + 检索缓存失效（R7）
             recordChange("updated", content, id)
         }
         return ok
@@ -1257,6 +1228,16 @@ class MemoryManager(private val ctx: Context) {
         recordTombstoneTerms(MemoryRules.tombstoneTermsOf(m.content, m.keywords))
     }
 
+    /**
+     * 遗忘时记录墓碑：优先使用用户明确指向的内容（如“花生”）做墓碑词，
+     * 避免把整句里的抽象词（健康/确认/约束等）都记为墓碑导致误拦无关的新记忆。
+     */
+    fun recordTombstoneFocused(m: Memory, focus: String) {
+        val f = focus.trim()
+        if (f.isNotEmpty()) recordTombstoneTerms(MemoryRules.tombstoneTermsOf(f))
+        else recordTombstone(m)
+    }
+
     fun recordTombstoneTerms(terms: List<String>) {
         if (terms.isEmpty()) return
         val cur = tombstoneTerms().toMutableList()
@@ -1286,7 +1267,12 @@ class MemoryManager(private val ctx: Context) {
         prefs.edit().remove("tombstone_terms").apply()
     }
 
-    /** 会话结束后的异步批处理（由后台线程调用）。 */
+    /**
+     * 会话结束后的收尾（由后台线程调用）。
+     * Phase 6.4（Review R10）：不再用本地正则批量直写长期记忆；
+     * 普通对话的语义提取统一交给 MemoryConsolidator → 云端统一决策（置信来源与历史判断由模型完成），
+     * 明确记忆指令在对话当轮已由 processUserMessage 立即处理。这里只生成会话摘要。
+     */
     fun onSessionEnd(conversationId: String, sessionId: Long) {
         try {
             if (!isMemoryAllowed()) return
@@ -1296,29 +1282,16 @@ class MemoryManager(private val ctx: Context) {
                 Log.i(TAG, "MEMORY_SKIP mock_or_test")
                 return
             }
-            val tombstones = tombstoneTerms()
-            for (m in msgs) {
-                if (m.role != "user") continue
-                // 已遗忘主题的旧消息不再参与批处理提取，避免被摘要/历史重新恢复
-                if (containsTombstone(m.text, tombstones)) continue
-                val ref = m.id
-                if (alreadyProcessed(ref)) continue
-                // 按该条消息自身归属的身份处理（未知则待归属），不沿用会话最后一位说话人
-                val spk = messageSpeaker(ref)
-                com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(spk) {
-                    processUserMessage(m.text, ref)
-                }
-            }
             if (msgs.size >= 2) generateSummary(conversationId)
         } catch (e: Exception) {
             Log.w(TAG, "MEMORY_SESSION_END_FAIL ${e.javaClass.simpleName}")
         }
     }
 
-    /** 读取某条消息绑定的说话人（异常/未识别返回空，视为待归属）。 */
+    /** 读取某条消息绑定的说话人（异常/未识别返回空，视为待归属）。R1：按 uuid 查询，不用自增 id。 */
     fun messageSpeaker(messageId: String): String = try {
         com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase.rawQuery(
-            "SELECT speaker FROM messages WHERE id=?", arrayOf(messageId),
+            "SELECT speaker FROM messages WHERE uuid=?", arrayOf(messageId),
         ).use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() && it != "unknown" } ?: "" else ""
         }
@@ -1351,7 +1324,7 @@ class MemoryManager(private val ctx: Context) {
         return summary
     }
 
-    private fun containsTombstone(text: String, tombstones: List<String>): Boolean =
+    internal fun containsTombstone(text: String, tombstones: List<String>): Boolean =
         MemoryRules.isTombstoned(text, tombstones)
 
     /** 导出结构化 JSON（不含 API Key / 录音等敏感凭证）。 */

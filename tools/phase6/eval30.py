@@ -32,8 +32,33 @@ def norm(s):
     return re.sub(r'\s+', '', str(s or ''))
 
 
+TYPE_MAP = {
+    'usermemory': 'UserMemory',
+    'longtermmemory': 'LongTermMemory',
+    '用户记忆': 'UserMemory',
+    '用户': 'UserMemory',
+    '长期记忆': 'LongTermMemory',
+    '长时记忆': 'LongTermMemory',
+    'long_term_memory': 'LongTermMemory',
+    'long_term': 'LongTermMemory',
+}
+
+
+def normalize_type(v):
+    """中英文枚举归一：MemOperator 在中文提示词下会输出「用户记忆/长期记忆」，语义与 UserMemory/LongTermMemory 等价。"""
+    s = str(v or '').strip()
+    return TYPE_MAP.get(s.lower(), TYPE_MAP.get(s, s))
+
+
 def item_text(it):
-    return norm(it.get('key', '')) + norm(it.get('value', '')) + norm(' '.join(it.get('tags') or []))
+    extra = norm(it.get('key', '')) + norm(it.get('value', '')) + norm(' '.join(it.get('tags') or []))
+    if 'subject_ref' in it or 'subject' in it:
+        extra += norm(it.get('subject_ref', '')) + norm(it.get('subject', ''))
+    if 'object_ref' in it:
+        extra += norm(it.get('object_ref', ''))
+    if 'label' in it:
+        extra += norm(it.get('label', ''))
+    return extra
 
 
 def match_expect(it, e):
@@ -88,7 +113,7 @@ def main():
         items = parsed.get('memory list') if (schema_ok and not is_decisions) else (parsed.get('decisions') if schema_ok else [])
         if is_decisions:
             # 决策型输出：SKIP/FORGET/PENDING 不产生记忆条目
-            items = [it for it in items if isinstance(it, dict) and it.get('action') in ('ADD', 'UPDATE', 'MERGE', 'RESOLVE')]
+            items = [it for it in items if isinstance(it, dict) and it.get('action') in ('ADD', 'UPDATE', 'MERGE', 'LINK', 'SUPERSEDE', 'RESOLVE')]
         type_ok = True
         if schema_ok:
             for it in items:
@@ -96,14 +121,14 @@ def main():
                     type_ok = False
                     continue
                 if is_decisions:
-                    if it.get('action') not in ('ADD', 'UPDATE', 'MERGE', 'RESOLVE', 'FORGET', 'SKIP', 'PENDING', 'SKIP'):
+                    if it.get('action') not in ('ADD', 'UPDATE', 'MERGE', 'LINK', 'SUPERSEDE', 'RESOLVE', 'FORGET', 'SKIP', 'PENDING'):
                         type_ok = False
-                    if it.get('category') not in ('PROFILE', 'PREFERENCE', 'RELATION', 'FACT', 'PLAN', 'EPISODIC'):
+                    if it.get('category') not in ('PROFILE', 'CORE', 'PREFERENCE', 'RELATION', 'FACT', 'PLAN', 'EPISODIC', 'TEMPORARY', 'SELF'):
                         type_ok = False
                 else:
                     if not all(k in it for k in ('key', 'value', 'memory_type', 'tags')):
                         type_ok = False
-                    if it.get('memory_type') not in ('UserMemory', 'LongTermMemory'):
+                    if normalize_type(it.get('memory_type')) not in ('UserMemory', 'LongTermMemory'):
                         type_ok = False
         expects = c.get('expect') or []
         forbids = c.get('forbid') or []

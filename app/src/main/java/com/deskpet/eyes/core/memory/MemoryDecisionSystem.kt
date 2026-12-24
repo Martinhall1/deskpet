@@ -8,6 +8,7 @@ import com.deskpet.eyes.core.ai.ChatMsg
 import com.deskpet.eyes.core.ai.LlmGateway
 import com.deskpet.eyes.core.data.DeskPetDb
 import com.deskpet.eyes.core.data.SqliteRepositories
+import com.deskpet.eyes.core.domain.EvidenceTypes
 import com.deskpet.eyes.core.domain.Ids
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -70,7 +71,28 @@ data class MemoryDecision(
     val confidence: Float = 0.6f,
     val expiresAt: Long? = null,
     val sourceMessageId: String = "",
+    // ---- Phase 6.4 决策 v2 ----
+    val subjectRef: String = "",
+    val predicate: String = "",
+    val objectRef: String = "",
+    val label: String = "",
+    val relationStatus: String = "",
+    val targetEntityId: String? = null,
+    val sourceMessageIds: List<String> = emptyList(),
+    val evidenceType: String = "USER_STATED",
+    val validFrom: Long? = null,
+    val validUntil: Long? = null,
+    val subjectKind: String = "",
 ) {
+    fun effectiveSubjectRef(): String = subjectRef.ifBlank { subject.ifBlank { "SELF" } }
+    fun effectivePredicate(): String = predicate.ifBlank { key }
+    fun effectiveSources(): List<String> {
+        val out = LinkedHashSet<String>()
+        for (s in sourceMessageIds) if (s.isNotBlank()) out.add(s)
+        if (sourceMessageId.isNotBlank()) out.add(sourceMessageId)
+        return out.toList()
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("action", action)
         .put("category", category)
@@ -82,27 +104,152 @@ data class MemoryDecision(
         .put("confidence", confidence.toDouble())
         .put("expires_at", expiresAt ?: JSONObject.NULL)
         .put("source_msg_id", sourceMessageId)
+        .put("subject_ref", effectiveSubjectRef())
+        .put("predicate", effectivePredicate())
+        .put("object_ref", objectRef)
+        .put("label", label)
+        .put("relation_status", relationStatus)
+        .put("target_entity_id", targetEntityId ?: JSONObject.NULL)
+        .put("source_message_ids", JSONArray(sourceMessageIds))
+        .put("evidence_type", evidenceType)
+        .put("valid_from", validFrom ?: JSONObject.NULL)
+        .put("valid_until", validUntil ?: JSONObject.NULL)
 
     companion object {
-        val ACTIONS = setOf("ADD", "UPDATE", "MERGE", "FORGET", "SKIP", "RESOLVE", "PENDING")
-        val CATEGORIES = setOf("PROFILE", "CORE", "PREFERENCE", "RELATION", "FACT", "PLAN", "EPISODIC", "TEMPORARY", "SELF")
+        val ACTIONS = setOf("ADD", "UPDATE", "MERGE", "LINK", "SUPERSEDE", "RESOLVE", "FORGET", "SKIP", "PENDING")
+        val CATEGORIES = setOf("PROFILE", "PREFERENCE", "RELATION", "FACT", "PLAN", "EPISODIC", "TEMPORARY", "SELF")
+
+        /** 模型常把空值输出为字符串 "null"/"NULL"，统一清理为空白。 */
+        private fun clean(raw: String): String {
+            val t = raw.trim()
+            return if (t.equals("null", true) || t.equals("none", true)) "" else t
+        }
+
+        private val INFER_ACTIONS = setOf("INFER", "INFERENCE", "SUGGEST", "SUGGESTION", "PROPOSE", "GUESS", "NOTE")
+        private val ADD_ALIAS_ACTIONS = setOf("PLAN", "EVENT", "FACT", "REMEMBER", "RECORD", "MEMORY", "INTENT", "NEED")
+
+        private fun normalizeAction(raw: String): String {
+            val t = raw.trim().uppercase()
+            if (t in ACTIONS) return t
+            if (t in INFER_ACTIONS || t in ADD_ALIAS_ACTIONS) return "ADD"
+            if (t in setOf("RELATE", "LINK_RELATION", "RELATIONSHIP")) return "LINK"
+            if (t in setOf("RESOLVE_ISSUE", "COMPLETE", "DONE", "FINISH")) return "RESOLVE"
+            if (t in setOf("ASK", "CLARIFY", "QUESTION", "UNCERTAIN", "TO_CONFIRM")) return "PENDING"
+            return when {
+                t.contains("推论") || t.contains("推测") || t.contains("建议") || t.contains("猜测") -> "ADD"
+                t.contains("新增") || t.contains("添加") || t.contains("记录") -> "ADD"
+                t.contains("更新") || t.contains("纠正") || t.contains("修改") -> "UPDATE"
+                t.contains("合并") -> "MERGE"
+                t.contains("关联") || t.contains("关系") || t.contains("链接") -> "LINK"
+                t.contains("取代") || t.contains("替换") || t.contains("变更") -> "SUPERSEDE"
+                t.contains("遗忘") || t.contains("删除") || t.contains("忘掉") -> "FORGET"
+                t.contains("跳过") || t.contains("忽略") -> "SKIP"
+                t.contains("待确认") || t.contains("暂存") || t.contains("待补充") -> "PENDING"
+                t.contains("解决") || t.contains("完成") -> "RESOLVE"
+                else -> t
+            }
+        }
+
+        private fun normalizeCategory(raw: String, memoryType: String, key: String, value: String): String {
+            val c = raw.trim().uppercase()
+            if (c in CATEGORIES) return c
+            return when (c) {
+                "CORE" -> "PROFILE"
+                "RELATIONSHIP" -> "RELATION"
+                "GOAL", "TASK", "INTENT" -> "PLAN"
+                "EVENT", "EPISODE", "MILESTONE" -> "EPISODIC"
+                "PREFERENCE" -> "PREFERENCE"
+                else -> mapLegacyCategory(memoryType, key, value)
+            }
+        }
+
+        /** 解析时间：毫秒数 / 秒数 / ISO 日期（yyyy-MM-dd[ HH:mm]） / 中文年月日。不可解析返回 null。 */
+        fun parseTime(raw: Any?): Long? {
+            if (raw == null || raw == JSONObject.NULL) return null
+            if (raw is Number) {
+                val v = raw.toLong()
+                if (v <= 0) return null
+                return if (v in 1..99_999_999_999L) v * 1000 else v
+            }
+            val s = raw.toString().trim()
+            if (s.isEmpty() || s == "null") return null
+            s.toLongOrNull()?.let { v -> if (v <= 0) return null else return if (v in 1..99_999_999_999L) v * 1000 else v }
+            val patterns = listOf(
+                Regex("(\\d{4})[-/.年](\\d{1,2})[-/.月](\\d{1,2})日?(?:\\s+(\\d{1,2}):(\\d{2}))?"),
+                Regex("(\\d{1,2})月(\\d{1,2})日"),
+            )
+            patterns[0].find(s)?.let { m ->
+                return try {
+                    val cal = java.util.Calendar.getInstance()
+                    cal.clear()
+                    cal.set(m.groupValues[1].toInt(), m.groupValues[2].toInt() - 1, m.groupValues[3].toInt(),
+                        m.groupValues[4].toIntOrNull() ?: 0, m.groupValues[5].toIntOrNull() ?: 0)
+                    cal.timeInMillis
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            patterns[1].find(s)?.let { m ->
+                return try {
+                    val cal = java.util.Calendar.getInstance()
+                    cal.clear()
+                    val year = cal.get(java.util.Calendar.YEAR)
+                    cal.set(year, m.groupValues[1].toInt() - 1, m.groupValues[2].toInt())
+                    cal.timeInMillis
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            return null
+        }
 
         fun fromJson(o: JSONObject, defaultSourceMsg: String = ""): MemoryDecision? {
-            val action = o.optString("action", "ADD").trim().uppercase()
+            val rawAction = o.optString("action", "ADD").trim()
+            val action = normalizeAction(rawAction)
             if (action !in ACTIONS) return null
-            var cat = o.optString("category", "FACT").trim().uppercase()
-            if (cat !in CATEGORIES) cat = mapLegacyCategory(o.optString("memory_type", ""), o.optString("key", ""), o.optString("value", ""))
+            val rawEvidence = o.optString("evidence_type", o.optString("evidence", "")).trim()
+            // 模型用 INFER/SUGGEST 之类动作表达推测时，强制归为未确认推论（不得当作已确认事实）
+            val evidence = if (rawEvidence.isBlank() && rawAction.uppercase() in INFER_ACTIONS) EvidenceTypes.INFERRED
+            else EvidenceTypes.normalize(rawEvidence.ifBlank { "USER_STATED" })
+            val cat = normalizeCategory(
+                o.optString("category", ""), o.optString("memory_type", ""),
+                o.optString("key", o.optString("predicate", "")), o.optString("value", ""),
+            )
+            val ids = ArrayList<String>()
+            o.optJSONArray("source_message_ids")?.let { a ->
+                for (i in 0 until minOf(a.length(), 6)) {
+                    val s = a.optString(i, "").trim()
+                    if (s.isNotBlank()) ids.add(s)
+                }
+            }
+            if (ids.isEmpty()) o.optString("source_message_ids", "").split(",").forEach { if (it.isNotBlank()) ids.add(it.trim()) }
+            val single = o.optString("source_msg_id", "").trim()
+            if (single.isNotBlank() && single != "null" && single !in ids) ids.add(single)
+            if (ids.isEmpty() && defaultSourceMsg.isNotBlank()) ids.add(defaultSourceMsg)
+            val subject = clean(o.optString("subject", "SELF")).take(40).ifBlank { "SELF" }
+            val subjectRef = clean(o.optString("subject_ref", "")).take(64)
             return MemoryDecision(
                 action = action,
                 category = cat,
-                subject = o.optString("subject", "SELF").trim().take(24).ifBlank { "SELF" },
-                key = o.optString("key", "").trim().take(40),
-                value = o.optString("value", "").trim().take(200),
-                targetMemoryId = o.optString("target_memory_id", "").takeIf { it.isNotBlank() && it != "null" },
+                subject = subject,
+                key = clean(o.optString("key", "")).take(40),
+                value = clean(o.optString("value", "")).take(200),
+                targetMemoryId = clean(o.optString("target_memory_id", "")).takeIf { it.isNotBlank() },
                 importance = o.optDouble("importance", 0.6).toFloat().coerceIn(0.05f, 1f),
                 confidence = o.optDouble("confidence", 0.6).toFloat().coerceIn(0.0f, 1f),
-                expiresAt = if (o.has("expires_at") && !o.isNull("expires_at")) o.optLong("expires_at").takeIf { it > 0 } else null,
-                sourceMessageId = o.optString("source_msg_id", "").trim().ifBlank { defaultSourceMsg },
+                expiresAt = if (o.has("expires_at")) parseTime(o.opt("expires_at")) else null,
+                sourceMessageId = ids.firstOrNull { it != defaultSourceMsg } ?: defaultSourceMsg,
+                subjectRef = subjectRef.ifBlank { if (subject == "SELF") "" else subject },
+                predicate = clean(o.optString("predicate", "")).take(60),
+                objectRef = clean(o.optString("object_ref", "")).take(64),
+                label = clean(o.optString("label", "")).take(24),
+                relationStatus = clean(o.optString("relation_status", "")).uppercase().take(12),
+                targetEntityId = clean(o.optString("target_entity_id", "")).takeIf { it.isNotBlank() },
+                sourceMessageIds = ids,
+                evidenceType = evidence,
+                validFrom = if (o.has("valid_from")) parseTime(o.opt("valid_from")) else null,
+                validUntil = if (o.has("valid_until")) parseTime(o.opt("valid_until")) else null,
+                subjectKind = clean(o.optString("subject_kind", "")).uppercase().take(16),
             )
         }
 
@@ -116,7 +263,7 @@ data class MemoryDecision(
                 t.contains("喜欢") || t.contains("不喜欢") || t.contains("讨厌") || t.contains("爱吃") || t.contains("爱喝") -> "PREFERENCE"
                 t.contains("老婆") || t.contains("老公") || t.contains("妈妈") || t.contains("爸爸") ||
                     t.contains("女儿") || t.contains("儿子") || t.contains("朋友") || t.contains("同事") ||
-                    t.contains("猫") || t.contains("狗") -> "RELATION"
+                    t.contains("猫") || t.contains("狗") || t.contains("女朋友") || t.contains("男朋友") -> "RELATION"
                 t.contains("计划") || t.contains("准备") || t.contains("打算") || t.contains("下周") || t.contains("要去") -> "PLAN"
                 t.contains("已经") || t.contains("昨天") || t.contains("上周") || t.contains("回来") -> "EPISODIC"
                 t.contains("放在") || t.contains("位置") -> "FACT"
@@ -198,34 +345,28 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
         return refreshHealth()
     }
 
-    /** 预加载/探活（第一版由 ADB 启动 llama-server，这里只做模型可用性确认与预热）。 */
+    /** 预加载：委托本地服务管理器启动/探活（模型独立目录，不打包 APK；失败安全降级）。 */
     fun load(): JSONObject {
+        val mgr = LocalModelServerManager.get(appCtx)
+        val server = mgr.ensureRunning()
         healthAt = 0L
-        val ok = if (Looper.myLooper() == Looper.getMainLooper()) {
-            try {
-                probeExec.submit<Boolean> {
-                    healthAt = 0L
-                    refreshHealth()
-                }.get(4, TimeUnit.SECONDS)
-            } catch (_: Exception) {
-                false
-            }
-        } else {
-            refreshHealth()
-        }
-        return JSONObject().put("ok", ok).put("base_url", baseUrl()).put("model_dir", modelDir())
+        val ok = refreshHealth()
+        return JSONObject().put("ok", ok || server.optBoolean("ok", false))
+            .put("base_url", baseUrl()).put("model_dir", modelDir())
             .put("health_detail", lastHealthDetail)
+            .put("server", server)
     }
 
-    /** 释放：清理客户端连接状态与健康缓存（不结束外部调试进程）。 */
+    /** 释放：结束应用启动的本地推理进程并清理连接/健康缓存。 */
     fun release(): JSONObject {
+        val stopped = try { LocalModelServerManager.get(appCtx).stop() } catch (_: Exception) { JSONObject().put("ok", false) }
         healthAt = 0L
         healthOk = false
         try {
             client.connectionPool.evictAll()
         } catch (_: Exception) {
         }
-        return JSONObject().put("ok", true).put("released", true)
+        return JSONObject().put("ok", true).put("released", true).put("server", stopped)
     }
 
     override fun infer(input: MemoryInferInput): MemoryInferenceResult {
@@ -281,11 +422,15 @@ class LocalModelInference(private val ctx: Context) : MemoryInference {
                     action = "ADD",
                     category = cat,
                     subject = if (input.speakerLabel.isNotBlank()) input.speakerLabel else "SELF",
+                    subjectRef = "SELF",
+                    predicate = key,
                     key = key,
                     value = value,
                     importance = imp,
                     confidence = 0.55f,
                     sourceMessageId = input.messageId,
+                    sourceMessageIds = listOf(input.messageId),
+                    evidenceType = EvidenceTypes.UNCONFIRMED,
                 )
             )
         }
@@ -379,14 +524,24 @@ class CloudModelInference(private val ctx: Context) : MemoryInference {
 
     override fun infer(input: MemoryInferInput): MemoryInferenceResult {
         val t0 = System.currentTimeMillis()
-        val system = DECISION_SYSTEM
+        val system = MemoryPrompts.cloudSystem(appCtx)
         val user = StringBuilder()
         user.append("当前时间：").append(formatTime(input.now)).append('\n')
         user.append("当前说话人：").append(input.speakerLabel.ifBlank { "未知" }).append('\n')
+        try {
+            val es = MemoryEntityStore(appCtx)
+            val ents = es.promptEntitiesBlock(12)
+            if (ents.isNotBlank()) user.append(ents)
+            val rels = es.promptRelationsBlock(16)
+            if (rels.isNotBlank()) user.append(rels)
+            val infs = es.promptInferencesBlock(5)
+            if (infs.isNotBlank()) user.append(infs)
+        } catch (_: Exception) {
+        }
         if (input.related.isNotEmpty()) {
             user.append("已有相关记忆（只能引用其中真实 id，不能编造 id）：\n")
-            for ((id, content) in input.related.take(6)) {
-                user.append("- ").append(id).append("：").append(content.take(70)).append('\n')
+            for ((id, content) in input.related.take(8)) {
+                user.append("- id=").append(id).append(" | ").append(content.take(80)).append('\n')
             }
         }
         user.append("对话：\n").append(input.transcript.take(4000)).append('\n')
@@ -421,26 +576,13 @@ class CloudModelInference(private val ctx: Context) : MemoryInference {
     companion object {
         private const val TAG = "DeskPetVoice"
 
-        /** 统一决策提示词（6.2.2 结构；本地候选作为不可信参考）。 */
-        const val DECISION_SYSTEM = """你是家庭陪伴机器人“朵朵”的记忆管理模块。请根据对话输出记忆决策，只输出一个 JSON 对象。
-规则：
-1. 记录长期有价值信息：姓名、称呼、身份、关系、偏好、厌恶、健康约束、住处、工作、生日、计划、事件、物品位置等。
-2. 纯闲聊、感谢、寒暄、提问、假设（如果…就…）、遗忘指令不得产生 ADD 新事实；没有可记内容时输出 SKIP 或空数组。
-3. 遗忘指令输出 FORGET（target_memory_id 或 value 指明遗忘内容）。
-4. 用户纠正/更新旧信息时输出 UPDATE（有对应 target_memory_id 时填写），value 只写最新状态，可注明历史变化。
-5. 否定含义必须保留（如“不喜欢香菜”“对花生过敏”）。
-6. 多人对话严格区分主体：subject 写说话人或被谈论者姓名，谈自己写 SELF。不能把助手的话当成用户事实。
-7. 一条消息可输出多条决策；不确定或信息不完整时用 PENDING；若对话是已回答旧事件/已解决事项用 RESOLVE。
-8. 只输出 JSON，不要解释。结构：
-{"decisions":[{"action":"ADD","category":"PROFILE","subject":"SELF","key":"姓名","value":"用户叫张三","target_memory_id":null,"importance":0.9,"confidence":0.95,"expires_at":null,"source_msg_id":"消息id"}]}
-category 只能取 PROFILE/CORE/PREFERENCE/RELATION/FACT/PLAN/EPISODIC/TEMPORARY/SELF。
-source_msg_id 必须来自输入对话中标注的消息 id；若无法确定则留空。"""
+        /** 统一决策提示词固定由 MemoryPrompts 提供（18 条原则 + 数据契约）。 */
 
         fun parseDecisions(obj: JSONObject, defaultMsgId: String): List<MemoryDecision> {
             val out = ArrayList<MemoryDecision>()
             val arr = obj.optJSONArray("decisions")
             if (arr != null) {
-                for (i in 0 until minOf(arr.length(), 12)) {
+                for (i in 0 until minOf(arr.length(), 24)) {
                     val d = arr.optJSONObject(i) ?: continue
                     MemoryDecision.fromJson(d, defaultMsgId)?.let { out.add(it) }
                 }
@@ -655,6 +797,7 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
             upsertState(messageId, sessionId, turnId, owner, "SKIPPED", 0, 0, "memory_disabled", 0)
             return
         }
+        ensureLocalServer()
         if (!router.localEnabled() || !router.local.available()) {
             // 本地模型不可用：交给后台云端整理（累计 4 条统一决策），不阻塞、不逐句调用云端
             upsertState(messageId, sessionId, turnId, owner, "WAIT_CLOUD", 0, 0, "", 0)
@@ -664,8 +807,10 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
         upsertState(messageId, sessionId, turnId, owner, "RUNNING", 0, 0, "", 0)
         val transcript = buildTranscript(messageId)
         val related = try {
-            MemorySearch2(appCtx).search(text, limit = 5, allowCloudRerank = false)
-                .hits.map { it.memory.id to it.memory.content }
+            com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(owner) {
+                MemorySearch2(appCtx).search(text, limit = 5, allowCloudRerank = false)
+                    .hits.map { it.memory.id to it.memory.content }
+            }
         } catch (_: Exception) {
             emptyList()
         }
@@ -766,6 +911,7 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
             db.insert("memory_candidates", null, ContentValues().apply {
                 put("id", Ids.newId()); put("message_id", messageId); put("owner", owner)
                 put("action", d.action); put("category", d.category); put("subject", d.subject)
+                put("subject_ref", d.effectiveSubjectRef()); put("evidence_type", d.evidenceType)
                 put("key", d.key); put("value", d.value); put("importance", d.importance)
                 put("confidence", d.confidence); put("status", status); put("origin", "local")
                 put("created_at", now); put("updated_at", now)
@@ -797,13 +943,33 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
         return out
     }
 
-    fun resolvePendingCandidates(status: String = "RESOLVED") {
+    /**
+     * Phase 6.4（Review R4）：只处理指定消息的 PENDING 候选，绝不一次性清空全表。
+     * 未在本批出现的 PENDING 候选保持原状，等待包含其来源消息的批次再核对。
+     */
+    /** 按候选 id 精确结案（仅用于之前批次遗留、在本批被明确校验到的 PENDING 候选）。 */
+    fun resolvePendingCandidateIds(ids: List<String>, status: String = "RESOLVED") {
+        if (ids.isEmpty()) return
         try {
-            DeskPetDb.get(appCtx).writableDatabase.update(
-                "memory_candidates",
-                ContentValues().apply { put("status", status); put("updated_at", System.currentTimeMillis()) },
-                "status='PENDING'", null,
-            )
+            val db = DeskPetDb.get(appCtx).writableDatabase
+            val cv = ContentValues().apply { put("status", status); put("updated_at", System.currentTimeMillis()) }
+            for (id in ids.distinct()) db.update("memory_candidates", cv, "id=? AND status='PENDING'", arrayOf(id))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun resolvePendingCandidates(status: String = "RESOLVED", messageIds: List<String>? = null) {
+        if (messageIds != null && messageIds.isEmpty()) return
+        try {
+            val db = DeskPetDb.get(appCtx).writableDatabase
+            val cv = ContentValues().apply { put("status", status); put("updated_at", System.currentTimeMillis()) }
+            if (messageIds == null) {
+                db.update("memory_candidates", cv, "status='PENDING'", null)
+            } else {
+                for (mid in messageIds) {
+                    db.update("memory_candidates", cv, "status='PENDING' AND message_id=?", arrayOf(mid))
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -859,7 +1025,8 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
                     put("id", Ids.newId()); put("message_id", messageId); put("owner", owner)
                     put("action", d.action); put("category", d.category); put("subject", d.subject)
                     put("key", d.key); put("value_hash", sha(d.value)); put("value_len", d.value.length)
-                    put("origin", origin); put("status", status); put("latency_ms", latencyMs); put("created_at", now)
+                    put("origin", origin); put("status", status); put("latency_ms", latencyMs)
+                    put("evidence_type", d.evidenceType); put("created_at", now)
                 })
             }
         } catch (_: Exception) {
@@ -877,9 +1044,23 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
         }
     }
 
+    /** 本地服务不可用时按配置尝试自动拉起（异常恢复），失败不影响云端降级与语音主链路。 */
+    private fun ensureLocalServer() {
+        try {
+            if (!router.localEnabled()) return
+            val mgr = LocalModelServerManager.get(appCtx)
+            if (mgr.autoStart() && !mgr.health()) {
+                val r = mgr.ensureRunning()
+                if (!r.optBoolean("ok", false)) MemoryInferenceRouter.stats.lastError = "local_server:" + r.optString("error")
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun resumePending(): JSONObject {
         val out = JSONObject()
         if (!memory.isMemoryAllowed()) return out.put("ok", false, ).put("reason", "memory_disabled")
+        ensureLocalServer()
         val db = DeskPetDb.get(appCtx).readableDatabase
         val stale = System.currentTimeMillis() - 15_000L
         val rows = ArrayList<Triple<String, String, Int>>()
@@ -925,9 +1106,10 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
         return out
     }
 
+    /** Phase 6.4（Review R1）：messages 的自增 id 与 uuid 不可混用，按 uuid 精确查询。 */
     private fun messageText(messageId: String): String = try {
         DeskPetDb.get(appCtx).readableDatabase.rawQuery(
-            "SELECT text FROM messages WHERE id=?", arrayOf(messageId),
+            "SELECT text FROM messages WHERE uuid=?", arrayOf(messageId),
         ).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
     } catch (_: Exception) {
         ""
@@ -938,16 +1120,28 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
         try {
             val db = DeskPetDb.get(appCtx).readableDatabase
             val rows = ArrayList<Triple<String, String, String>>()
-            db.rawQuery(
-                "SELECT m.role,m.text,COALESCE(m.speaker,'') FROM messages m " +
-                    "WHERE m.deleted_at IS NULL AND m.id<=? ORDER BY m.id DESC LIMIT 6",
-                arrayOf(messageId),
-            ).use { c ->
-                while (c.moveToNext()) rows.add(Triple(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: ""))
+            // R1：先按 uuid 定位自增 id，再按自增 id 取同一会话时间顺序（不再拿 uuid 与整数 id 比较）
+            val anchorId = db.rawQuery("SELECT id FROM messages WHERE uuid=?", arrayOf(messageId)).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else -1L
+            }
+            if (anchorId > 0) {
+                db.rawQuery(
+                    "SELECT m.role,m.text,COALESCE(m.speaker,'') FROM messages m " +
+                        "WHERE m.deleted_at IS NULL AND m.id<=? ORDER BY m.id DESC LIMIT 6",
+                    arrayOf(anchorId.toString()),
+                ).use { c ->
+                    while (c.moveToNext()) rows.add(Triple(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: ""))
+                }
+            } else {
+                db.rawQuery(
+                    "SELECT m.role,m.text,COALESCE(m.speaker,'') FROM messages m " +
+                        "WHERE m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 6", null,
+                ).use { c ->
+                    while (c.moveToNext()) rows.add(Triple(c.getString(0), c.getString(1) ?: "", c.getString(2) ?: ""))
+                }
             }
             for ((role, text, spk) in rows.reversed()) {
                 val who = if (spk.isNotBlank() && spk != "unknown") "$role(${ownerLabel(spk)})" else role
-                val time = ""
                 sb.append(who).append(": ").append(text.take(300)).append('\n')
             }
         } catch (_: Exception) {
@@ -965,6 +1159,26 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
     fun debugDecide(text: String): JSONObject {
         val t0 = System.currentTimeMillis()
         val r = router.awaitLocal(MemoryInferInput("debug", text, "user: $text", "", emptyList()), 45000L)
+        val arr = JSONArray()
+        for (d in r.decisions) arr.put(d.toJson())
+        return JSONObject()
+            .put("ok", r.ok).put("error", r.error).put("model", r.model)
+            .put("latency_ms", r.latencyMs).put("wall_ms", System.currentTimeMillis() - t0)
+            .put("tokens_in", r.tokensIn).put("tokens_out", r.tokensOut)
+            .put("decisions", arr)
+    }
+
+    /** 调试/验收：对一段文本同步走云端 Flash 决策（真实模型理解，不落库，由调用方决定是否应用）。 */
+    fun debugCloudDecide(text: String, messageId: String = "debug", transcript: String = ""): JSONObject {
+        val t0 = System.currentTimeMillis()
+        val related = try {
+            MemorySearch2(appCtx).search(text, limit = 6, allowCloudRerank = false)
+                .hits.map { it.memory.id to it.memory.content }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val tr = transcript.ifBlank { "user: $text" }
+        val r = router.inferCloud(MemoryInferInput(messageId, text, tr, "", related))
         val arr = JSONArray()
         for (d in r.decisions) arr.put(d.toJson())
         return JSONObject()

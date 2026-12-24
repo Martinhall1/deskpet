@@ -100,21 +100,49 @@ class MemoryEventStore(private val ctx: Context) {
         importance: Float = 0.5f,
         occurredAt: Long = 0L,
         ownerOverride: String? = null,
+        ownerPending: Boolean = false,
+        sourceMsgId: String = "",
+        relatedEventId: String = "",
+        evidenceType: String = "USER_STATED",
     ): String? {
         val t = title.trim().take(60)
         if (t.length < 2) return null
         val now = System.currentTimeMillis()
         val owner = ownerOverride ?: MemoryScopeContext.writeOwner(false)
+        val pending = ownerPending && owner.isBlank()
         val key = seriesKey.trim().ifBlank { seriesKeyOf(t) }.take(60)
+        val s = summary.trim().take(200)
         return try {
+            // 去重：同一 owner+系列的最新状态相同（且 2 分钟内或标题/摘要一致）时不重复追加，
+            // 避免统一决策与 events 数组双写产生重复进展行。
+            try {
+                db().rawQuery(
+                    "SELECT id,status,title,summary,updated_at FROM memory_events WHERE owner=? AND owner_pending=? AND series_key=? AND valid=1 " +
+                        "ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+                    arrayOf(owner, if (pending) "1" else "0", key),
+                ).use { c ->
+                    if (c.moveToNext()) {
+                        val latest = c.getString(0)
+                        val sameStatus = c.getString(1) == status.wire
+                        val sameText = c.getString(2) == t && c.getString(3) == s
+                        val recent = now - c.getLong(4) < 120_000L
+                        if (sameStatus && (sameText || recent)) {
+                            Log.i(TAG, "MEVENT_DEDUP series=$key status=${status.wire}")
+                            return latest
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
             val id = Ids.newId()
             db().insert("memory_events", null, ContentValues().apply {
                 put("id", id)
                 put("owner", owner)
+                put("owner_pending", if (pending) 1 else 0)
                 put("series_key", key)
                 put("title", t)
                 put("status", status.wire)
-                put("summary", summary.trim().take(200))
+                put("summary", s)
                 put("source", source)
                 put("confidence", confidence.coerceIn(0f, 1f))
                 put("importance", importance.coerceIn(0f, 1f))
@@ -122,12 +150,34 @@ class MemoryEventStore(private val ctx: Context) {
                 put("created_at", now)
                 put("updated_at", now)
                 put("valid", 1)
+                put("source_msg_id", sourceMsgId)
+                put("related_event_id", relatedEventId)
+                put("evidence_type", evidenceType)
             })
             Log.i(TAG, "MEVENT_APPEND status=${status.wire} source=$source series=$key len=${t.length}")
             id
         } catch (e: Exception) {
             Log.w(TAG, "MEVENT_APPEND_FAIL ${e.javaClass.simpleName}")
             null
+        }
+    }
+
+    private fun scopeClause(alias: String = ""): Pair<String, List<String>> {
+        val p = if (alias.isBlank()) "" else "$alias."
+        val c = MemoryScopeContext
+        return if (!c.identityKnown) "(${p}owner='')" to emptyList()
+        else "(${p}owner IN ('', ?) AND ${p}owner_pending=0)" to listOf(c.currentOwner)
+    }
+
+    /** 声纹迟到后按来源消息把待归属事件回填给成员。 */
+    fun claimPendingBySource(sourceRef: String, owner: String): Int {
+        if (sourceRef.isBlank() || owner.isBlank()) return 0
+        return try {
+            db().update("memory_events",
+                ContentValues().apply { put("owner", owner); put("owner_pending", 0); put("updated_at", System.currentTimeMillis()) },
+                "owner_pending=1 AND owner='' AND source_msg_id=?", arrayOf(sourceRef))
+        } catch (_: Exception) {
+            0
         }
     }
 
@@ -169,13 +219,12 @@ class MemoryEventStore(private val ctx: Context) {
 
     /** 某个系列的全部历史（旧 → 新）。 */
     fun history(seriesKey: String, limit: Int = 30): List<MemoryEventRow> {
-        val owners = MemoryScopeContext.allowedOwners()
-        val ph = owners.joinToString(",") { "?" }
+        val (clause, owners) = scopeClause()
         val out = ArrayList<MemoryEventRow>()
         try {
             db().rawQuery(
                 "SELECT id,owner,series_key,title,status,summary,source,confidence,importance,occurred_at,created_at,updated_at " +
-                    "FROM memory_events WHERE series_key=? AND valid=1 AND owner IN ($ph) ORDER BY updated_at ASC LIMIT ?",
+                    "FROM memory_events WHERE series_key=? AND valid=1 AND $clause ORDER BY updated_at ASC LIMIT ?",
                 (listOf(seriesKey) + owners + limit.toString()).toTypedArray(),
             ).use { c -> while (c.moveToNext()) out.add(read(c)) }
         } catch (_: Exception) {
@@ -183,19 +232,18 @@ class MemoryEventStore(private val ctx: Context) {
         return out
     }
 
-    /** 每个系列的最新一行（= 当前状态），按更新时间倒序。按成员+系列聚合，避免跨成员串状态。 */
+    /** 每个系列的最新一行（= 当前状态），按更新时间倒序。按成员+待归属+系列聚合，避免跨成员串状态。 */
     fun latestPerSeries(limit: Int = 40): List<MemoryEventRow> {
-        val owners = MemoryScopeContext.allowedOwners()
-        val ph = owners.joinToString(",") { "?" }
+        val (clause, owners) = scopeClause("e")
         val out = ArrayList<MemoryEventRow>()
         try {
             db().rawQuery(
                 "SELECT e.id,e.owner,e.series_key,e.title,e.status,e.summary,e.source,e.confidence,e.importance," +
                     "e.occurred_at,e.created_at,e.updated_at FROM memory_events e " +
-                    "JOIN (SELECT owner, series_key, MAX(updated_at) AS mx FROM memory_events WHERE valid=1 " +
-                    "      GROUP BY owner, series_key) x " +
-                    "ON e.series_key=x.series_key AND e.owner=x.owner AND e.updated_at=x.mx " +
-                    "WHERE e.valid=1 AND e.owner IN ($ph) ORDER BY e.updated_at DESC LIMIT ?",
+                    "JOIN (SELECT owner, owner_pending, series_key, MAX(updated_at) AS mx, MAX(rowid) AS mr FROM memory_events WHERE valid=1 " +
+                    "      GROUP BY owner, owner_pending, series_key) x " +
+                    "ON e.series_key=x.series_key AND e.owner=x.owner AND e.owner_pending=x.owner_pending AND e.rowid=x.mr " +
+                    "WHERE e.valid=1 AND $clause ORDER BY e.updated_at DESC LIMIT ?",
                 (owners + limit.toString()).toTypedArray(),
             ).use { c -> while (c.moveToNext()) out.add(read(c)) }
         } catch (_: Exception) {
@@ -262,9 +310,8 @@ class MemoryEventStore(private val ctx: Context) {
 
     fun clearAll(): Int = try {
         // 只清理当前身份可见的事件，不跨身份删数据
-        val owners = MemoryScopeContext.allowedOwners()
-        val ph = owners.joinToString(",") { "?" }
-        db().delete("memory_events", "owner IN ($ph)", owners.toTypedArray())
+        val (clause, owners) = scopeClause()
+        db().delete("memory_events", clause, owners.toTypedArray())
     } catch (_: Exception) {
         0
     }

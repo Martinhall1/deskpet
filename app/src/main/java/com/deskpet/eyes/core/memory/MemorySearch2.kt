@@ -52,13 +52,33 @@ class MemorySearch2(private val ctx: Context) {
             }
             return Result(list.map { Hit(it, it.importance, "recent") }, "recent", 0, list.size, 0, false, 0)
         }
-        val terms = MemoryManager(appCtx).expandTerms(query)
+        val baseTerms = MemoryManager(appCtx).expandTerms(query)
         val actives = try {
             repos.memories.listActive(limit = 1000)
         } catch (_: Exception) {
             emptyList()
         }
-        if (actives.isEmpty()) return Result(emptyList(), "empty", System.currentTimeMillis() - t0, 0, 0, false, 0)
+        // Phase 6.4：实体/关系感知（当前关系、历史关系、别名、一跳关联、时间范围）
+        val entityStore = MemoryEntityStore(appCtx)
+        val qe = entityStore.resolveQuery(query)
+        val historyMode = qe.historical || qe.historyTargets.isNotEmpty()
+        val entityTerms = LinkedHashSet<String>()
+        for (e in (qe.currentTargets + qe.historyTargets + qe.mentioned + qe.oneHop).distinctBy { it.id }) {
+            if (e.name.length >= 2) entityTerms.add(e.name)
+            try {
+                entityStore.aliases(e.id).take(3).forEach { if (it.alias.length >= 2) entityTerms.add(it.alias) }
+            } catch (_: Exception) {
+            }
+        }
+        val terms = (baseTerms + entityTerms.take(12)).distinct()
+        val history = if (historyMode) {
+            try { repos.memories.listHistory(limit = 300) } catch (_: Exception) { emptyList() }
+        } else emptyList()
+        val pool = (actives + history).distinctBy { it.id }
+        if (pool.isEmpty()) return Result(emptyList(), "empty", System.currentTimeMillis() - t0, 0, 0, false, 0)
+        val currentTargetIds = (qe.currentTargets + qe.mentioned).map { it.id }.toSet()
+        val historyTargetIds = qe.historyTargets.map { it.id }.toSet()
+        val oneHopIds = qe.oneHop.map { it.id }.toSet()
 
         // 1) 向量召回
         val vecScores = HashMap<String, Float>()
@@ -82,10 +102,15 @@ class MemorySearch2(private val ctx: Context) {
         } catch (_: Exception) {
         }
 
-        val owner = MemoryScopeContext.owner
+        val owner = MemoryScopeContext.currentOwner
         val now = System.currentTimeMillis()
         val scored = ArrayList<Hit>()
-        for (m in actives) {
+        val restrictPerson = currentTargetIds.isNotEmpty() && !historyMode
+        for (m in pool) {
+            // 当前关系/实体查询（非历史）：只保留目标人物与自身相关事实，避免把同名/旧人的属性混入
+            if (restrictPerson && m.subjectRef != "SELF" && !m.subjectRef.startsWith("self:") &&
+                m.subjectRef !in currentTargetIds && m.subjectRef !in oneHopIds
+            ) continue
             var score = 0f
             val reasons = StringBuilder()
 
@@ -112,6 +137,33 @@ class MemorySearch2(private val ctx: Context) {
                 reasons.append("vec").append(String.format("%.2f", vs)).append(' ')
             }
 
+            // 实体/关系关联加权
+            if (m.status == com.deskpet.eyes.core.domain.MemoryStatus.SUPERSEDED) {
+                if (!historyMode) continue
+                score += 2.0f
+                reasons.append("history ")
+            }
+            if (m.subjectRef in currentTargetIds) {
+                score += 3.5f
+                reasons.append("subj ")
+            }
+            if (historyMode && m.subjectRef in historyTargetIds) {
+                score += 4.0f
+                reasons.append("hist_subj ")
+            }
+            if (historyMode && m.objectRef.isNotBlank() && m.objectRef in historyTargetIds) {
+                score += 2.5f
+                reasons.append("hist_obj ")
+            }
+            if (m.subjectRef in oneHopIds) {
+                score += 1.6f
+                reasons.append("hop ")
+            }
+            if (m.objectRef.isNotBlank() && (m.objectRef in currentTargetIds || (historyMode && m.objectRef in historyTargetIds))) {
+                score += 1.6f
+                reasons.append("obj ")
+            }
+
             if (score <= 0f) continue
 
             // 重要度 / 时效 / 人物 / 事件关联
@@ -121,6 +173,11 @@ class MemorySearch2(private val ctx: Context) {
                 ageDays <= 7 -> score += 0.9f
                 ageDays <= 30 -> score += 0.45f
                 ageDays > 180 -> score -= 0.3f
+            }
+            if (historyMode && m.status == com.deskpet.eyes.core.domain.MemoryStatus.SUPERSEDED) {
+                // 历史回顾：越接近当前的有效期加权，避免很久以前的不相关旧值压过近期历史
+                val agoDays = ((now - m.validUntil).coerceAtLeast(0L)) / 86_400_000L
+                if (agoDays < 90) score += 1.2f else if (agoDays < 365) score += 0.6f
             }
             if (owner.isNotBlank() && m.visibility == com.deskpet.eyes.core.domain.MemoryScope.LOCAL_ONLY) score += 0.35f
             if (m.id in openMemories) {
@@ -255,6 +312,23 @@ class MemorySearch2(private val ctx: Context) {
         private const val TAG = "DeskPetVoice"
         /** 云端重排预算开关（可由调试通道关闭，避免意外费用）。 */
         @Volatile var BUDGET_ALLOWED = true
+
+        /** R7：事实修改/遗忘后清理检索缓存（sem_ 语义结果缓存与 rr_ 重排缓存）。 */
+        fun invalidateCaches(ctx: Context) {
+            try {
+                val app = ctx.applicationContext
+                for (name in listOf("deskpet_memory", "deskpet_mem2")) {
+                    val sp = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+                    val keys = sp.all.keys.filter { it.startsWith("sem_") || it.startsWith("rr_") }
+                    if (keys.isNotEmpty()) {
+                        val e = sp.edit()
+                        for (k in keys) e.remove(k)
+                        e.apply()
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 }
 
@@ -281,7 +355,8 @@ object MemoryIndexer {
         val appCtx = ctx.applicationContext
         worker.execute {
             try {
-                val m = SqliteRepositories.get(appCtx).memories.get(memoryId)
+                // R7/索引作用域：后台线程不继承会话身份，按 id 原始读取，避免因 owner 作用域取不到而误删向量
+                val m = SqliteRepositories.get(appCtx).memories.getAny(memoryId)
                 if (m == null || m.status != com.deskpet.eyes.core.domain.MemoryStatus.ACTIVE) {
                     MemoryVectorStore(appCtx).delete(memoryId)
                     return@execute

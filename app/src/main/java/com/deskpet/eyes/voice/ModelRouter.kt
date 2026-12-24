@@ -47,30 +47,19 @@ object ModelRouter {
         return (quota - usedTokens(ctx, info.id)).coerceAtLeast(0L)
     }
 
-    /** 为本次新会话选择模型：手动指定优先；auto 时免费额度优先、轮换、付费兜底。 */
+    /**
+     * Phase 7.12 模型选择原则（调整原先单纯免费额度优先）：
+     * 1 满足回答质量 → 2 交互自然度与响应速度 → 3 质量相近时优先免费额度 → 4 成本更低。
+     * auto 不再为了消耗免费额度在两个质量/表现有差异的模型间频繁轮换：稳定使用主选模型，
+     * 手动指定仍完全保留；主选不可用时由现有错误处理/用户手动切换回退。
+     */
     fun selectForSession(ctx: Context, configured: String): String {
         val cfg = configured.trim()
         if (cfg.isNotEmpty() && cfg != VoiceModels.AUTO) return cfg
-        val prefs = ctx.getSharedPreferences("deskpet_voice", Context.MODE_PRIVATE)
-        val idx = prefs.getInt("model_rotation_index", 0)
-        val rotation = VoiceModels.rotationModels().ifEmpty { VoiceModels.PRESETS.map { it.id } }
-        val freeAvailable = rotation.filter { id ->
-            val info = VoiceModels.find(id)
-            val quota = info?.freeQuotaTokens ?: 0L
-            quota > 0 && usedTokens(ctx, id) < quota * 95 / 100
-        }
-        val pool = if (freeAvailable.isNotEmpty()) {
-            freeAvailable
-        } else {
-            // 免费额度估算耗尽：按音频输入+输出单价从低到高选择低成本付费模型
-            rotation.sortedBy { id ->
-                val i = VoiceModels.find(id)
-                (i?.inputAudioPrice ?: 6.0) + (i?.outputAudioPrice ?: 12.0)
-            }
-        }
-        val picked = pool[Math.floorMod(idx, pool.size)]
-        prefs.edit().putInt("model_rotation_index", Math.floorMod(idx + 1, pool.size)).apply()
-        Log.i(TAG, "MODEL_ROUTER auto picked=$picked free_pool=${freeAvailable.size} pool=${pool.size}")
+        val picked = VoiceModels.PREFERRED_AUTO_MODEL
+        val info = VoiceModels.find(picked)
+        val freeLeft = info?.let { remainingFreeEstimate(ctx, it) } ?: -1L
+        Log.i(TAG, "MODEL_ROUTER auto quality_first picked=$picked free_left_est=$freeLeft")
         return picked
     }
 

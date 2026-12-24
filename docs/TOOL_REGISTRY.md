@@ -99,3 +99,16 @@
 | 语音调试新增 | `voice desktop gate on|off`、`voice stayquiet [reason]`、`voice identity male|female|unknown` | PASS |
 | 偏好调试 | `prefs list / set <key> <value> [scope] / reset <key> [scope] / clear_chats / clear_pause`；业务工具 `manage_preferences / schedule_chat / explain_reminder / get_pending_items` | PASS |
 | 测试清理调试 | `msg del <文本片段>`（仅 Debug，清理测试注入转录；本轮已用于清理并恢复） | PASS |
+
+## Phase 7.10～7.13 新增（采集 / 唤醒 / 评测 / 远场）
+
+| 脚本/入口 | 用途 | 状态 |
+|---|---|---|
+| tools/phase7/capture_tool.py | 采集数据 PC 工具：export（增量/去重/校验/markexported）、list、show、play、mark、snapshot、stats；归档默认 D:\Codex\22-手机宠物-data\capture_archive（仓库外） | PASS（49 文件/10.8MB，failed=0） |
+| tools/phase7/farfield_sim.py | TTS 音频衰减(-6~-24dB)/加噪/AGC 近似，真机回放对比 VAD 参数与 KWS 召回；结果 results/farfield_sim.json | PASS（修复后 SNR10 噪声可检出） |
+| tools/phase7/eval7_run.py | 对话智力评测运行器：probe 模型可用性、run A/B/D/E、report 典型对比；结果 results/eval7_*.json | PASS（A/B/D/E 各20题） |
+| tools/phase7/accept_p7b.py | 7.10～7.13 零费用验收（采集/快照/标记/开关、KWS 共享路径与优先级、远场参数与噪声/衰减检测、默认模型） | PASS 20/20 |
+| 采集调试命令 | `capture state|on|off|export [n]|mark <label>|markexported <ids>|prune|retention <d>|maxgb <g>|snapshot <hash>`；`voice capture on|off|state` | PASS |
+| 唤醒调试命令 | `voice desktop kws on|off|threshold|score`、`voice kws feed <wav>`、`voice kws wake mock|real`、`voice desktop sim <wav> [threshold] [confirm] [rmsRatio]` | PASS |
+| 评测调试命令 | `llm probe <model>`、`eval7 run <A|B|D|E> [model] [limit]`（结果写外部文件 eval7_*.json） | PASS |
+| 采集存储 | 设备外部私有目录 `Android/data/com.deskpet.eyes/files/captures/{audio/YYYY-MM-DD,index/YYYY-MM-DD.jsonl}`；DB `deskpet_capture.db`；默认30天/20GB | PASS（平均写 0.32~0.38ms/帧） |

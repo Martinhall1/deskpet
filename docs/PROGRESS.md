@@ -1,6 +1,32 @@
 # 项目进度
 
-更新时间：2026-12-24（Phase 7：日常体验与自主智能优化）
+更新时间：2026-12-24（Phase 7.10～7.13：真实数据采集、单次朵朵唤醒、对话智力评估、远场拾音）
+
+## 2026-12-24 Phase 7.10～7.13（详见 docs/PHASE7_TODO.md 后半部分）
+
+**7.10 真实交互数据采集（PASS）**
+- 新增 `core/capture/CaptureStore.kt`：独立 SQLite `deskpet_capture.db`（会话/轮次/事件/提示词快照/标记）+ 外部私有目录 WAV（raw 增益前 / proc 处理后 / assistant 24k / 语音片段）+ 按天 JSONL 导出索引；异步单线程写入（实测 0.32~0.38ms/帧，0 错误）；默认保留 30 天、上限 20GB，超限优先删已导出→最旧，支持 `capture state/on/off/prune/retention/maxgb/export/mark/markexported/snapshot` 与设置页采集开关。
+- 语音片段：DesktopListener 环形预录 + VAD 捕获 `triggered/rejected_short/kws_wake/weak_voice/noise_only`（raw+proc 双路），不存长静音；对话每轮记录模型/音色/提示词哈希快照/上下文/工具调用(脱敏)/声纹分数/门控/记忆结果/耗时/Token/费用/错误/打断/播放字节；修复背景旁聊污染：语义门控静默的首轮不写记忆且删除正式聊天转录（`ambient_discarded`）。
+- PC 工具 `tools/phase7/capture_tool.py`：增量导出（索引大小增量、音频按文件大小+manifest sha1 去重、.part 校验 RIFF 后原子替换、失败列表、成功后 markexported）、list/show/play/mark/snapshot/stats；归档默认仓库外 `D:\Codex\22-手机宠物-data\capture_archive`（不入 Git）。实测增量导出 49 文件 10.8MB、refs=70、failed=[]；设备 11 场/7 轮/20 片段/≈11MB。
+- 分类：real/auto_test/mock/audio_inject/debug/eval_real；工具 `mark_feedback` + 调试/PC 标记；验收 `accept_p7b.py` 20/20 PASS。
+
+**7.11 单次“朵朵”自然唤醒（PASS 逻辑/离线；真机远场真人待测）**
+- WakeWordEngine 新增共享麦克风模式 `prepareShared/feedShared/releaseShared`；DesktopListener 以 100ms 帧喂入增益后音频，与 VAD 并行；KWS 命中优先于语义门控（gate_armed=false），环形缓冲交接首句；冷却+会话期停喂保证重复呼叫只触发一次；播放/会话时停止本地监听避免自唤醒。
+- 单次“朵朵”阈值 #0.58→#0.48（召回优先），KWS 参数/词表可调试调整；提示词新增被叫名字回应规则（单叫“嗯？我在呀”后聆听；带问题直接回答不重复应答）。
+- 真机共享路径离线验证：kws_duoduo.wav → 朵朵；kws_weather.wav → 朵朵；`voice kws wake mock` 进入会话且 gate=false；TTS 衰减 -18dB 仍命中，强噪声(-12dB+10dB SNR)下多字变体命中、单字偶漏。
+
+**7.12 对话智力评估与模型优化（PASS 评估+简单方案落地）**
+- 实际输入审查：提示词强制1~3句 + 人格简短 + 门控安静偏好导致回答短浅；auto 轮换造成模型差异；当前句记忆检索晚于回答开始（改为识别预览 700ms 提前刷新+偏好/计划常驻）。默认模型配置 v2.1 提示词快照可还原。
+- 模型探测：qwen-flash/qwen-plus/qwen-max 可用，qwen-turbo 404；qwen-audio-3.1-realtime-plus 握手成功；qwen-audio-3.1-live 非当前实时协议路径（不接入）。
+- 20题四方案评测（文本、同背景资料，全部 20/20 成功）：A(flash+旧提示词) avg 780ms/877 out tok/¥0.0021；B(flash+新提示词) 2276ms/4398/¥0.0079；D(plus+新提示词) 7534ms/6319/¥0.0194；E(plus+后台专家口吻) 7175ms/6008/¥0.0194。B 相比 A 明显更有判断/结构/背景结合；D/E 更深但慢 3.3 倍且编造具体票价/天气风险 → 采用简单方案：新提示词 v2.1（含禁编造具体数据/禁星号井号emoji）+ 默认固定 `qwen-audio-3.1-realtime-flash`（质量优先，保留手动切换），不新增双模型架构/Live 委派。
+
+**7.13 远场拾音与自然发音（PASS 离线优化；真人距离验收待做）**
+- 根因定位：Desktop RMS 门限 0.22 过严 → 0.12；Desktop/AudioEngine AGC 对持续底噪也放大导致噪声底抬高 → 改为仅放大显著高于原始噪声底(max(45,floor×2.2))的帧；上传 natural 增益上限 8→24/目标 7000，新增 farfield 实验 profile；默认桌面 VAD 0.08→0.06、确认 300→250ms（旧默认自动迁移）。
+- 离线衰减/加噪回放（真机同一套代码）：修复前 -12dB+10dB SNR 全 0 检出，修复后 chat_work 6 窗/ask_time 1/kws_duoduo 1/chat_breakfast 5 检出；纯静音/软噪声/室内噪声 0 误触发；KWS att-18 命中；分层诊断字段（VAD/拒绝/弱人声/KWS/触发/门控）与采集片段可用于后续真实录音参数优化。
+
+**真人最小清单**：见 docs/PHASE7_TODO.md 7.10–7.13 末尾（距离 0.3~3m 唤醒与首句、只叫朵朵/连续指令、新提示词体感、差评标记、采集开关/归档确认）。
+
+## 2026-12-24 Phase 7：运行观测 + 无唤醒词语义门控 + 记忆主动运用 + 智能体闭环 + 自然语言管理（vivo 真机，详见 docs/PHASE7_TODO.md）
 
 ## 2026-12-24 Phase 7：运行观测 + 无唤醒词语义门控 + 记忆主动运用 + 智能体闭环 + 自然语言管理（vivo 真机，详见 docs/PHASE7_TODO.md）
 

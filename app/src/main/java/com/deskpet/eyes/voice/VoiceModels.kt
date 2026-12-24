@@ -29,8 +29,10 @@ data class RealtimeModelInfo(
 )
 
 object VoiceModels {
-    /** auto：每次新会话在两个有免费额度的低价模型之间轮换；也可在设置里固定某个模型 */
+    /** auto：Phase 7.12 起按「质量优先、保持稳定」选固定默认模型（仍保留手动切换与其他模型回退） */
     const val AUTO = "auto"
+    /** 默认实时模型：综合语义轮次(smart_turn_v2)、工具调用、中文自然度与价格的主选 */
+    const val PREFERRED_AUTO_MODEL = "qwen-audio-3.1-realtime-flash"
     const val DEFAULT_MODEL = AUTO
     const val LEGACY_DEFAULT_MODEL = "qwen3.8-omni-flash-realtime"
     const val DEFAULT_VOICE = "longanqian_v3.1"

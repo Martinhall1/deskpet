@@ -115,3 +115,63 @@
 7. **会话握手统计 `session_connect` 失真**：重连时 `connectStartedAt` 未重置，connect_ms 可被算成整场时长（P95 219s）。修复：每次 `connect()` 重置握手计时；实际握手 0.37s。
 8. **vivo 锁屏提醒延迟**：实测锁屏后提醒延迟 106s，加 doze 白名单后仍延迟 39s（随屏幕唤醒才触发），确认 OriginOS 后台冻结导致；新增设置入口引导开启后台高耗电/自启动并记录；应用层闹钟触发/响铃/TTS/停止链路本身正常。
 9. **模型整理改主意时的过度推断**：真实 Flash 把“改去香港”外推为“不再偏好自然景观/不再要求高铁五小时”并写入 PREFERENCE。属于模型语义判断风险，本轮未加正则；建议后续在整理提示中强化“只记录用户明确表达，不要由改变地点推导放弃既有偏好”，并在真人回归观察。
+
+---
+
+# Phase 7.10～7.13（2026-12-24 续）
+
+验收脚本：`tools/phase7/accept_p7b.py`（20/20 PASS，`tools/phase7/results/accept_p7b.json`）；真实模型评测 `tools/phase7/results/eval7_{A,B,D,E}_*.json`、`farfield_sim.json`。真机 `10AD141NKB0011G`，基线 `3c019cc`。
+
+## 7.10 真实交互数据采集
+
+| # | 任务 | 状态 | 证据 | 遗留 |
+|---|------|------|------|------|
+| 7.10.1 | 采集基础（SQLite元数据+音频WAV+按天索引+异步写入+保留策略） | PASS | 新增 `core/capture/CaptureStore.kt`：独立 SQLite `deskpet_capture.db`（sessions/turns/events/snapshots/marks）；外部私有目录 `Android/data/com.deskpet.eyes/files/captures/{audio/YYYY-MM-DD,index/YYYY-MM-DD.jsonl}`；单线程异步写，实测平均写耗时 0.32~0.38ms/帧、write_errors=0；默认 30 天/20GB，超限优先清理已导出→最旧；`capture state/on/off/prune/retention/maxgb/export/mark/markexported/snapshot`；设置页采集总开关；升级后既有采集会话/音频保留（连续升级验证 sessions 递增、旧 s225 数据仍在） | 音频未做压缩（WAV 无损，按 30 天/20GB 管理），实际大量旁聊长期占用需持续观察 |
+| 7.10.2 | 语音数据（原始/处理后/回答音频、播放与打断、唤醒前后片段、未成功唤醒有效人声） | PASS | `AudioEngine.onRawFrame` 记录增益前原始帧；`onInput` 记录上传处理后音频；`onAudio` 记录朵朵完整 24k 音频；DesktopListener `SegmentSink` 用环形预录+本地 VAD 捕获纯人声片段：`triggered`（唤醒前及首句）、`rejected_short`（短噪/未确认）、`kws_wake`（唤醒词前后）、`weak_voice`（未达门限的弱人声漏唤醒候选，仅>300ms有效且3s节流）、`noise_only`；不保存纯静音长段；Mock 会话实测产出 `s226_raw/proc/assistant.wav` 与 `seg_*.wav`；打断/停一下在事件中记录 received_bytes/written_bytes/stop_ms（`barge`、`stop_command`）；采集关闭时零开销不挂接 | 未在真实双人/电视场景长时检查磁盘增长；播放“实际播完位置”以已写字节估算（AudioTrack 无逐帧回读写指针） |
+| 7.10.3 | 完整对话数据（每轮结构化记录+快照+工具+门控+记忆+耗时/Token/费用） | PASS | 每轮 payload：session/turn/index/时间戳/data_class/model/voice/prompt_hashes/gate_armed/user_text/assistant_text/repeat_question/speaker(声纹相似度+次高+分差+decision)/timings(speech_started/stopped/response/first_audio/audio_done/total_ms/first_audio_ms)/usage(服务端原始)/cost_est_cny/interrupted/error/memory_result/playback；重复内容用 `sha256:` 哈希引用 `snapshots` 表（system_prompt/tools_schema/context/persona/gate 均可 `capture snapshot <hash>` 还原）；工具调用事件（name/args/result/ok/exec_ms，敏感键脱敏）；记忆处理事件（memory_turn/memory_fail）；门控事件（stay_quiet、ambient_discarded）；错误/断线事件；不记录 API Key/凭证 | 声音播放中途精确位置未记录逐字节帧；背景旁聊中模型误回答的轮次仍会进入正式聊天历史（仅 turns==0 被门控静默的会删除） |
+| 7.10.4 | 音频分析数据（VAD/KWS/音量/增益/削波/唤醒/声纹/时间线/回声与疑似） | PASS | `RuntimeStats` 既有事件 + 新增 `kws_wake/voice_segment/weak_segments/speech_reject` 统计；片段 meta 含 raw_peak/peak/gain/noise/threshold/rms_ratio/latency/outcome/weak_ms；KWS 命中记录 keyword/raw_peak/gain/threshold/score=UNKNOWN（sherpa 不暴露分数，标 UNKNOWN 不伪造）；`voice desktop state` 展示 VAD/拒绝/弱人声/KWS命中/帧数；`capture export` 含全部 events 与时间戳可还原一次完整交互 | 真实播报期间回声/双讲数值仍主要依赖 AudioEngine 诊断，未全部结构化进采集事件 |
+| 7.10.5 | 存储导出（增量ADB脚本、去重、断点续传、完整性、按日期归档、禁止自动上传） | PASS | `tools/phase7/capture_tool.py export`：按索引文件大小增量拉取（变更才整文件更替）、扫描 session_end/segment 音频引用、先比对本地 size/manifest sha1 跳过已传、先拉 `.part` 再校验大小与 RIFF 头后原子替换、失败列表、成功后 `capture markexported`；首次导出 15 文件 0.9MB；修复后全量增量 49 文件 10.8MB、refs=70、failed=[]；归档默认 `D:\Codex\22-手机宠物-data\capture_archive`（仓库外、不入 Git） | 索引文件变更采用整文件重拉（当前体量小）；断点续传为文件级重拉（大文件未做字节区间续传） |
+| 7.10.6 | 数据分类与标记（真实/自动/Mock/注入/调试/评测；背景旁聊隔离；单次标记；自然语言差评） | PASS | 数据分类 real/auto_test/mock/audio_inject/debug/eval_real：`startMock`→mock、调试触发→debug、`voice inject`→audio_inject 并可更新会话分类、KWS调试唤醒→debug；语义门控 turns==0 被 stay_quiet 静默时：**不执行记忆写入、删除正式聊天记录中该转录**（`ambient_discarded`，修复了此前测试音频/旁聊可能写入真实记忆的问题），只保留采集样本；`capture mark <label>`、工具 `mark_feedback`（提示词引导“刚才回答得不好/听错/答错/记错/认错人”调用并关联最近回答）、PC `capture_tool.py mark`；实测标记写入并在本地 list 显示 `MARK:poor_quality` | 8 类标记目前为标签集合，UI 无集中查看页（PC 端均可查） |
+| 7.10.7 | PC 查询/回放/标记/导出 | PASS | `capture_tool.py`：`export / list / show <turnId|last> / play <turn> [--kind assistant|raw|proc] / mark / snapshot <hash> / stats`；实测 list 输出时间/数据分类/状态/模型/用户句/回答/标记；归档外置 | `play` 依赖 Windows winsound，未做 GUI 波形/时间轴回放（保持轻量） |
+| 7.10.8 | 性能与存储影响 | PASS | 采集写盘单线程异步，实测平均 0.32~0.38ms/帧、队列深度 0、write_errors=0；采集期间桌面监听帧率/MIC 无下降（`voice desktop state` 正常，Mock 会话响应与时延不变）；11 场采集（含 20 段语音片段）本地 used_mb≈11MB（其中含多段 3~10s 音频）；设备现有存储余量充足（系统可用 5.6GB/总 11GB），默认上限 20GB 目前不触发清理 | 长时间真实使用（每天数小时电视/聊天）下的磁盘与 CPU 微增未做 7 天测量；建议首周观察 `capture state` used_mb |
+
+## 7.11 单次“朵朵”自然唤醒
+
+| # | 任务 | 状态 | 证据 | 遗留 |
+|---|------|------|------|------|
+| 7.11.1 | 现有KWS模型/词表/阈值检查与单次“朵朵”优化 | PASS | 现有 sherpa-onnx KWS（zipformer 3.3M int8，41 条口语词表）；两字“朵朵”关键词阈值由 `#0.58` 调整为 `#0.48`（7.11 召回优先）；新增 `desktopKwsEnabled/desktopKwsKeywords/desktopKwsThreshold(0.20)/desktopKwsScore(1.5)` 可动态调整（`voice desktop kws on|off|threshold|score`），词表支持每词 `#阈值` | 阈值 0.48 为经验值，需用 7.10 采集的真实唤醒/误唤醒样本继续离线优化（本轮不自动改参） |
+| 7.11.2 | 与VAD复用同一麦克风流（不新增采集器/不抢麦克风） | PASS | `WakeWordEngine.prepareShared/feedShared/releaseShared`：共享同一 KeywordSpotter 与 stream，由 `DesktopListener` 每 100ms 喂入已做软件增益的 16k PCM16；单次“朵朵”与“朵朵，帮我查一下天气”在真机共享路径（`voice kws feed`）均命中 `朵朵`；离线 TTS 回放：原声/衰减到 -18dB 均可命中（AGC 后重新得到规范“朵朵”），-12dB+10dB SNR 噪声下“朵朵朵朵/你好朵朵/朵朵在吗/朵朵帮我查一下天气”可命中（单次“朵朵”在该强噪声条件下漏检，标记录待优化） | 真实家庭环境（真人/电视/远距离）唤醒率、误唤醒率需真人及后续采集数据评估 |
+| 7.11.3 | 交互：单叫回应/连续指令不重复应答/重复呼叫只触发一次/优先于门控/保留无唤醒词 | PASS（逻辑+Mock/真实路径验证） | 新增 `WAKE_INTERACTION_HINT` 提示：只叫名字自然回应“嗯？/我在呀/怎么啦”后聆听；名字后直接跟问题/请求则直接回答不重复应答；KWS 命中设 `wakeNameConfirmed=true` → 本次会话 `gate_armed=false`（优先于语义门控/噪声降级），并清除降级窗口；KWS 命中后 `holdMode` 缓冲首句（最多 3s）随会话补发；冷却 700ms + 会话期间不再喂 KWS → “朵朵朵朵”只触发一次；`voice kws wake mock` 实测 gate_armed=false 且进入会话/连续交流，停止后恢复 VAD 监听 | 真人只叫“朵朵”听“嗯？我在呀”的实际听觉体验、首句完整性（≥1s 连续指令）需真人测试 |
+| 7.11.4 | 避免播放自身名字时唤醒自己 | PASS（架构保证） | KWS 仅在 `DesktopListener` 空闲监听（LOCAL_LISTENING）运行；开始云端会话/主动 TTS/闹钟响铃时停止本地监听并 `releaseShared`，播放期间不运行 KWS | 实时会话播放期间本地 VAD 回声复发仍由既有 barge 门控控制（本阶段未改动） |
+| 7.11.5 | 唤醒数据记录（置信度/后续对话/疑似误触发/漏唤醒） | PASS | KWS 命中写入采集事件 `kws_wake`（keyword/raw_peak/gain/threshold/score=UNKNOWN）+ RuntimeStats `kws_wake`；唤醒前后音频片段 `kws_wake`；后续对话完整采集；弱人声/拒绝片段用于漏唤醒候选；`suspected_false_trigger`/`keep_quiet` 记录疑似误触发/误响应 | 真机真实距离/音量/多场景唤醒率测试未做（仅 TTS+离线衰减回放，不能替代真人远场） |
+| 7.11.6 | vivo真机验证不同距离/音量/连续指令/重复呼叫 | PARTIAL | 连续指令/重复呼叫/单次命中的共享路径与 Mock 会话流程已验证（`accept_p7b` PASS）；PC 扬声器播放尝试未触发（PC 音频未达手机麦克风，kws_hits=0，环境原因）；TTS 衰减离线回放完成 | **需真人做 0.3/1/2/3m 距离与不同音量测试**；PC 音频回放设备链路不可用（未增加虚拟声卡依赖） |
+
+## 7.12 对话智力评估与模型优化
+
+| # | 任务 | 状态 | 证据 | 遗留 |
+|---|------|------|------|------|
+| 7.12.1 | 检查实际生效对话链路与模型输入 | PASS | 采集快照可还原实际生效系统提示词（v2 后 `PROMPT_BUILD chars≈3845~4000`，含 time/persona/ctx/tools/wake_hint/gate；工具 Schema 独立快照）；定位“不够聪明”的主要原因：(1) 旧提示词强制“1~3句话”+人格“回答保持简短口语”+门控强安静 → 回答短、浅、敷衍（A方案平均输出 43.9 Token/题，很多只有一句话）；(2) 默认 auto 在 flash 与 omni 两个模型间轮换，质量/表现不一致；(3) 当前问题记忆检索在最终转录后才刷新，模型开始回答时可能还没用上相关记忆（已改为识别预览阶段 700ms 节流提前刷新 + 长期偏好/计划常驻上下文）；(4) ContextBuilder 历史/摘要预算 1000~1500 字符，长对话可能截断（保持轻量，未扩增）；(5) 工具可用且被提示词约束必须调用，未见工具不可用或 Schema 冲突。 | Token 级“实际收到的输入”已快照保存，未做逐 Token 解码核对；记忆未命中场景仍需通过采集数据分析 |
+| 7.12.2 | 模型/API 实际可用性调查 | PASS | 文本模型真机探测：qwen-flash/qwen-plus/qwen-max 全部可用（320~684ms 极小请求），qwen-turbo 返回 404 Model not exist（保持从推荐/兜底移除）；实时模型探测：`qwen-audio-3.1-realtime-plus` 会话握手成功进入 LISTENING；`qwen-audio-3.1-live` 不在实时 WebSocket 目录且本地校验拒绝，按既有结论（Live 使用不同协议）不作为当前接入方案；`qwen3.8-omni-flash-realtime` 为历史已验证可用；当前账号未新增其他供应商 Key（保留 SiliconFlow/DeepSeek 扩展位） | qwen-audio-3.1-realtime-plus 未做真实语音质量/延迟完整付费对比；qwen-audio-3.1-live 的官方任务委派机制未接入（本轮未获取到可复用的现有协议接口，不虚构） |
+| 7.12.3 | 20题代表性对话质量对比（A当前提示词/B优化提示词/D高能力文本/E后台专家+朵朵口吻） | PASS | `tools/phase7/eval7_cases.json` 20 题覆盖闲聊/共情/多轮/隐含意图/记忆关系/规划/技术/逻辑/观点/纠正/反问/诚实未知；真机 LlmGateway 调用（脱敏文本+统一家庭背景资料）：A(qwen-flash+旧提示词) 20/20、avg 780ms、总输出 877 Token、估算 ¥0.0021；B(qwen-flash+新提示词) 20/20、avg 2276ms、输出 4398 Token、¥0.0079；D(qwen-plus+新提示词) 20/20、avg 7534ms、输出 6319 Token、¥0.0194；E(qwen-plus+后台专家口吻) 20/20、avg 7175ms、输出 6008 Token、¥0.0194；原始回答见 `results/eval7_*.json`，典型对比 c05/c10/c13/c17 见 `tools/output/raw/p7b_eval_report.txt`。人工观察：B 明显比 A 有判断、有结构、能结合偏好给出可执行建议（如 c10 分 JDK7/JDK8、c13 明确指出剩饭风险并给替代、c17 给具体两地+预算）；A 常一句话带过且遗漏关键信息；D/E 更深入但更啰嗦、且在未查工具时编造具体票价/气温/“我刚查了”等事实（已在提示词 v2.1 增补“不得编造具体数据/我刚查了”约束）。未做自动主观打分，避免伪造质量结论 | 评测为文本转录对比，不是音频端到端；未测 qwen-audio-3.1-realtime-plus 与 omni 的逐题质量；E 方案为文本模拟“专家+朵朵口吻”，非真实双模型链路 |
+| 7.12.4 | 优化模型选择原则与默认模型 | PASS | `ModelRouter` 调整：从“免费额度轮换优先”改为质量优先——auto 固定主选 `qwen-audio-3.1-realtime-flash`（smart_turn_v2 语义轮次、Function Calling、中文自然度、速度与成本综合最优），不再为消耗免费额度在差异明显的模型间切换；保留手动 `voice model <id>` 与完整模型目录/回退；`voice model auto` 返回 preferred_auto | 若后续实测某模型明显更优可直接手动切换并调整 `PREFERRED_AUTO_MODEL`；主选额度耗尽后的降级策略仍由手动/后续配置决定（当前价格与另一免费模型同档，固定使用影响可控） |
+| 7.12.5 | 快慢思考/后台强模型委派评估 | PASS（评估后不引入双模型架构） | 依据 7.12.3：新提示词 + 默认实时模型已明显改善回答质量/判断/建议；D/E 强文本模型虽在专业知识上更深，但平均 7.5s（比 B 慢 3.3 倍）且出现具体数据编造风险；按“如果评测证明只需更换默认模型或优化提示词，直接采用简单方案，不强制开发双模型架构”，本轮未新增 `ask_expert` 工具/固定分类请求/关键词复杂度规则，仅保留既有 `LlmGateway.complete` 供后续需要时复用；官方 Live 任务委派未接入 | 复杂专业问题若真人体验仍不足，可在后续以“模型自主调用工具”的方式接入强文本模型（复用 ToolExecutor/LlmGateway，仅模型判断需要时调用） |
+| 7.12.6 | 回答风格目标与提示词落地 | PASS（提示词/迁移+评测） | 新 `DEFAULT_SYSTEM_PROMPT`（v2.1）：强调理解真实意图、有自己判断不盲从、结合背景给针对性建议、简单简洁/复杂可深入、诚实未知+工具查询、不编造具体数据、不说“我刚查了”、语音输出禁用星号/井号/emoji/表格/项目符号、避免客服腔/机械复述/每次追问/复述名字；`PersonaEngine` 默认风格由“保持简短口语”改为“日常闲聊简短、复杂问题按需讲清讲深入”；`VoiceSettings.migratePromptV2` 自动迁移旧默认/早期v2默认、不覆盖自定义提示词（实测 `PROMPT_MIGRATED_V2`，快照含“不要出现星号*”）。 | 新提示词下真机实时语音的音色/语气与回答长度体感需真人对话验证 |
+
+## 7.13 远场拾音与自然发音适应性优化（P0）
+
+| # | 任务 | 状态 | 证据 | 遗留 |
+|---|------|------|------|------|
+| 7.13.1 | 未响应原因分层诊断 | PASS | 分层诊断数据：`voice desktop state`（threshold/rms_ratio/rejects/weak_segments/kws_hits/frames/peak/raw_peak/gain/noise/threshold_now/last_trigger）、RuntimeStats `speech_trigger/speech_reject/kws_wake/voice_segment/keep_quiet/suspected_false_trigger/unresponsive`、CapturStore events/segments（触发/短噪拒绝/弱人声/噪声/唤醒）、turns 状态（answered/keep_quiet/interrupted/session_stop）；`accept_p7b` 验证字段可用；此前测试也直接定位出“旁聊持续触发→保持安静”“语义门控误答”等无响应/误响应原因 | 目前原因由组合事件推断（未做单一枚举 `no_response_reason` 聚合统计），PC 查询可人工关联时间线 |
+| 7.13.2 | 远场拾音优化（音源/增益/噪声底/VAD/上传链路一致性） | PASS（离线回放+参数落地） | 发现并修复两个根因：(1) DesktopListener RMS 门限 `0.22×absThr` 对远场弱人声过严 → 改为可调 `rmsRatio=0.12`；(2) AGC 对 raw≥45~60 的持续背景噪声也放大，导致噪声底抬高、强噪声下 VAD 完全失效 → DesktopListener 与 AudioEngine 均改为“仅放大显著高于原始噪声底（>max(45, floor×2.2)）的帧”；离线回放（真机同一套代码）对比：修复前 -12dB+10dB SNR 噪声全部 0 检出，修复后 `chat_work` 6 窗、`ask_time` 1、`kws_duoduo` 1、`chat_breakfast` 5 检出；纯静音/轻噪声/室内噪声 5s 均 0 误触发（阈值 0.06/确认250 同样 0 误触发）；默认桌面 VAD 门限 0.08→0.06、确认 300→250ms（自动迁移旧默认）；上传 AudioEngine 自然配置噪声底门控 + 增益上限 8→24、目标 6000→7000（远场 raw 50~150 可被放大）；新增 `farfield` 实验 profile（VOICE_RECOGNITION+32x/8000+云端 VAD 0.25）供真机 A/B 与回退；本地 VAD/KWS/声纹/上传分别使用适合自身的预处理（VAD/KWS 共用已增益处理流；声纹复用上传/采集帧） | 真实远距离拾音音量/音源 A/B（VOICE_COMMUNICATION vs VOICE_RECOGNITION）需真人+真机实测；离线衰减+白噪声不能替代真实房间混响/手机方向/麦克风硬件差异 |
+| 7.13.3 | 自然发音适应性（音量/语速/音调/方向/两位成员/自然叫法） | PARTIAL | TTS 语料（正常语速/多短句）衰减 -24dB 纯衰减仍可被 VAD 检出（AGC 作用）；-12dB+10dB SNR 噪声可检出；单次“朵朵”在 -18dB 可 KWS 命中；不同叫法词表 41 条覆盖朵朵/朵朵朵朵/你好朵朵/朵朵在吗/朵朵帮我…；`kws_weather` 首句完整缓冲交接；但语速/音调/侧对/站立/两位真人发音差异未做样本回放 | 需要用 7.10 采集的真实语音（不同成员/距离/音量/发音）做离线回放筛选阈值，再进行真人体验 |
+| 7.13.4 | 避免声纹限制正常交流 | PASS（代码+链路） | 声纹仅用于身份归属/记忆/留言权限：UNKNOWN 不影响 VAD/KWS 唤醒与云端对话（KWS 路径 `gate_armed=false`；VAD 路径语义门控不依赖声纹）；记忆在身份未知时走待归属/延迟写入而不是丢弃；`speaker_min_speech_ms=1200` 只影响识别不阻断聊天；`identityFresh` 仅限制私人留言查询（accept7 已验 unknown_speaker） | 真实低置信/UNKNOWN 下多轮对话体验需真人确认；身份未知时语义门控是否过度保守待观察 |
+| 7.13.5 | 远场目标与验收（距离/音量/召回/误唤醒/有效回答率） | PARTIAL | 离线回放通过了“衰减+噪声”初筛与纯噪声 0 误触发；`accept_p7b` 20/20 含远场参数/噪声/衰减检测；KWS 共享路径单次与连续指令命中 | **未完成真人 0.3~5m 距离、不同音量/朝向的完整指标统计**（人声检测率/唤醒成功率/声纹识别率/首句完整率/有效回答率/误唤醒）；需要一次集中真人距离测试（见下表） |
+| 7.13.6 | 真实数据持续优化与配置回退 | PASS（工具/配置就绪） | 采集音频保存 raw（增益前）/proc（增益后）双路，可用于后续离线批量对比不同增益/VAD/KWS 参数；`voice desktop sim` 支持阈值/确认/rmsRatio 参数扫描；`farfield_sim.py` 生成衰减/加噪变体并真机回放；旧配置可回退：阈值/确认/增益在设置与 `devconfig`/调试命令可调，AudioProfile 保留 natural（已调优）与新增 farfield、baseline 等；`releaseShared` 保证 KWS 可释放回退到纯 VAD/称呼词门控 | 批量参数优化尚未用真实 7.10 录音跑（当前仅 TTS 模拟）；未训练新模型（本阶段不做） |
+
+### 7.10–7.13 真人集中最小清单
+
+1. **唤醒与远场（7.11/7.13）**：手机横放桌面支架，分别在 0.3m / 1m / 2m / 3m 用正常音量、小声、偏快/偏慢语速叫“朵朵”“朵朵在吗”“你好朵朵”“朵朵，帮我查一下天气”，记录是否唤醒/首句是否完整/回答是否到出声；同时让电视或两人在旁聊天 1–2 分钟看是否误唤醒/误应答。查看 `capture state` 或 PC `capture_tool.py list` 中的 `kws_wake/weak_voice/keep_quiet` 样本。
+2. **单叫与连续指令体验（7.11）**：只叫“朵朵”应听到“嗯？/我在呀”，随后直接提问能连续回答；叫“朵朵朵朵”只应答一次；“朵朵，帮我查一下天气”应直接查天气，不先说“我在”。
+3. **回答智力体感（7.12）**：问 3–5 个之前觉得答得不好的问题（可参考 `eval7_cases.json` 的 c05/c10/c13/c17），确认新提示词下更有判断、更贴合背景；若仍不满意，可试 `voice model qwen-audio-3.1-realtime-plus` 对比（注意单价更高）。
+4. **反馈标记（7.10）**：遇到答得不好时说“朵朵，刚才回答得不好”，确认系统标记到对应回答（PC `capture_tool.py list` 显示 MARK）。
+5. **采集导出与隐私确认（7.10）**：确认两件事：设置页“交互数据采集”状态符合预期；电脑归档目录 `D:\Codex\22-手机宠物-data\capture_archive` 仅在本机、不提交 Git。

@@ -444,7 +444,7 @@ class PersonaEngine private constructor(private val ctx: Context) {
             when {
                 effLen < -0.25f -> append("回答尽量一句话，别啰嗦。")
                 effLen > 0.3f -> append("可以稍微多说两句。")
-                else -> append("回答保持简短口语。")
+                else -> append("日常闲聊简短口语；遇到复杂问题按需讲清楚、讲深入，不要刻意压缩。")
             }
             when {
                 effHumor > 0.65f -> append("可以适当开个玩笑。")

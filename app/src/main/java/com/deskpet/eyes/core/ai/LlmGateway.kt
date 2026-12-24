@@ -168,6 +168,59 @@ class LlmGateway private constructor(private val ctx: Context) {
         return LlmResult(false, error = lastError.ifBlank { "unknown" })
     }
 
+    /**
+     * Phase 7.12：指定模型直连调用（用于评测/模型可用性探测/后台专家委派）。
+     * 不做 fallback 链，失败直接返回原因（含 HTTP 状态摘要），计费与用量照常记录。
+     */
+    fun complete(
+        model: String,
+        messages: List<ChatMsg>,
+        maxTokens: Int = 400,
+        temperature: Double = 0.4,
+        timeoutSec: Int = 30,
+        budgeted: Boolean = true,
+        estimatedTokens: Int = 1400,
+    ): LlmResult {
+        if (messages.isEmpty()) return LlmResult(false, error = "empty_messages")
+        val key = try {
+            SecureStore.get(appCtx).ifBlank { BuildConfig.QWEN_API_KEY }.trim()
+        } catch (_: Exception) {
+            ""
+        }
+        if (key.isEmpty()) return LlmResult(false, error = "no_api_key")
+        if (prefs.getBoolean("force_fail", false)) return LlmResult(false, error = "forced_fail")
+        val m = model.trim()
+        if (m.isEmpty()) return LlmResult(false, error = "empty_model")
+        if (budgeted && !budget.canSpendModel(m, estimatedTokens)) {
+            return LlmResult(false, error = "budget_exceeded", budgetBlocked = true)
+        }
+        lastDetail = ""
+        val settings = try { VoiceStore(appCtx).load() } catch (_: Exception) { null }
+        val host = if (settings?.region == "singapore") "dashscope-intl.aliyuncs.com" else "dashscope.aliyuncs.com"
+        val url = "https://$host/api/v1/services/aigc/text-generation/generation"
+        val t0 = System.currentTimeMillis()
+        val r = callOnce(url, key, m, messages, false, maxTokens, temperature, timeoutSec)
+        val ms = System.currentTimeMillis() - t0
+        if (r == null) {
+            val err = if (lastDetail.isNotBlank()) "http_fail(${lastDetail.take(90)})" else "http_fail"
+            Log.w(TAG, "LLM_COMPLETE_FAIL model=$m err=$err")
+            return LlmResult(false, error = err)
+        }
+        val (text, tin, tout) = r
+        if (text.isBlank()) return LlmResult(false, error = "empty_output")
+        val total = tin + tout
+        recordUsage("eval", m, tin, tout, total, ms)
+        val cost = budget.charge("eval", m, tin, tout, budgeted)
+        try {
+            val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+            rs.event("model_call", ms = ms, source = rs.SRC_AUTO, meta = JSONObject().put("kind", "text").put("task", "eval").put("model", m).put("tokens", total).put("ok", true))
+            rs.event("meta:cost", source = rs.SRC_AUTO, meta = JSONObject().put("cny", cost).put("model", m).put("task", "eval"))
+        } catch (_: Exception) {
+        }
+        Log.i(TAG, "LLM_COMPLETE_OK model=$m tokens=$tin/$tout ms=$ms cost=$cost chars=${text.length}")
+        return LlmResult(true, text.trim(), m, tin, tout, ms, fallback = false)
+    }
+
     private fun callOnce(
         url: String,
         key: String,
@@ -401,6 +454,14 @@ class BudgetManager(
         LlmGateway.Tasks.AGENT, LlmGateway.Tasks.CONSOLIDATE, LlmGateway.Tasks.RERANK -> "qwen-flash"
         LlmGateway.Tasks.REFLECT -> "qwen-plus"
         else -> "qwen-flash"
+    }
+
+    fun canSpendModel(model: String, estimatedTokens: Int): Boolean {
+        if (!enabled()) return true
+        val est = estimate(model, estimatedTokens / 2, estimatedTokens / 2)
+        val left = dailyLimit() - spentToday()
+        if (left <= 0.00001) return false
+        return est <= left + 0.00001
     }
 
     /** 记录花费，返回本次估算费用（元）。跨天自动清零。 */

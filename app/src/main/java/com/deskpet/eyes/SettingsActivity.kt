@@ -484,6 +484,14 @@ class SettingsActivity : Activity() {
         root.addView(button("运行统计（1小时 / 24小时 / 7天）") {
             startActivity(android.content.Intent(this, StatsActivity::class.java))
         })
+        // Phase 7.10 交互数据采集总开关（本地保存，手动关闭麦克风/隐私模式时自动停止采集）
+        root.addView(button("交互数据采集：开/关（本地音频+对话记录，不自动上传）") {
+            val cs = com.deskpet.eyes.core.capture.CaptureStore
+            cs.init(this)
+            val next = !cs.isEnabled(this)
+            cs.setEnabled(this, next)
+            Toast.makeText(this, if (next) "已开启交互数据采集（本地保存，默认30天）" else "已关闭交互数据采集", Toast.LENGTH_SHORT).show()
+        })
         root.addView(button("记忆与历史管理（聊天/画像/长期记忆/导出）") {
             startActivity(android.content.Intent(this, MemoryActivity::class.java))
         })

@@ -1,0 +1,727 @@
+package com.deskpet.eyes.core.capture
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
+import com.deskpet.eyes.core.domain.Ids
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Phase 7.10 真实交互数据采集（本地持久化，异步写入，不阻塞语音/动画）。
+ *
+ * - 元数据：独立 SQLite `deskpet_capture.db`（会话/轮次/事件/提示词快照/标记）；
+ * - 音频：独立 WAV 文件，保存在应用外部私有目录 `Android/data/com.deskpet.eyes/files/captures/audio/YYYY-MM-DD/`；
+ * - 索引：按天追加 JSONL 到 `captures/index/YYYY-MM-DD.jsonl`，PC 导出脚本增量拉取并去重/断点续传；
+ * - 数据分类：real / auto_test / mock / audio_inject / debug / eval_real；背景旁聊与测试数据与真实长期记忆隔离；
+ * - 不保存 API Key/凭证；默认保留 30 天、上限 20GB，超限优先清理已导出且最旧数据。
+ */
+object CaptureStore {
+
+    private const val TAG = "DeskPetVoice"
+    const val DB_NAME = "deskpet_capture.db"
+    private const val DB_VERSION = 1
+    private const val PREFS = "deskpet_capture"
+
+    const val CLS_REAL = "real"
+    const val CLS_AUTO_TEST = "auto_test"
+    const val CLS_MOCK = "mock"
+    const val CLS_AUDIO_INJECT = "audio_inject"
+    const val CLS_DEBUG = "debug"
+    const val CLS_EVAL = "eval_real"
+
+    @Volatile private var appCtx: Context? = null
+    @Volatile private var helper: Helper? = null
+    private val worker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "deskpet-capture").apply { isDaemon = true }
+    }
+    private val lock = Any()
+    @Volatile private var queued = 0
+    @Volatile private var writeErrors = 0
+    @Volatile private var writeMsTotal = 0L
+    @Volatile private var writeFrames = 0
+    @Volatile private var lastPruneAt = 0L
+
+    /** 当前会话 key（s<sessionId> 或 wake_<ts>）；空表示不在会话中。 */
+    @Volatile var currentSessionKey: String = ""
+    @Volatile var currentTurnKey: String = ""
+    @Volatile var lastTurnKey: String = ""
+    @Volatile var dataClass: String = CLS_REAL
+    @Volatile var injectMode: Boolean = false
+
+    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, DB_NAME, null, DB_VERSION) {
+        override fun onConfigure(db: SQLiteDatabase) {
+            try { db.enableWriteAheadLogging() } catch (_: Exception) {}
+        }
+
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, started_at INTEGER, ended_at INTEGER, data_class TEXT, meta TEXT, exported INTEGER DEFAULT 0)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY, session_id TEXT, idx INTEGER, started_at INTEGER, ended_at INTEGER, data_class TEXT, status TEXT, payload TEXT)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_turns_started ON turns(started_at)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS snapshots(hash TEXT PRIMARY KEY, kind TEXT, content TEXT, created_at INTEGER, chars INTEGER)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, session_id TEXT, turn_id TEXT, name TEXT, data TEXT)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS marks(id TEXT PRIMARY KEY, ts INTEGER, target_type TEXT, target_id TEXT, label TEXT, note TEXT)")
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { onCreate(db) }
+    }
+
+    // ---------------- 初始化与开关 ----------------
+
+    fun init(ctx: Context) {
+        if (helper != null) return
+        synchronized(lock) {
+            if (helper != null) return
+            val app = ctx.applicationContext
+            appCtx = app
+            try {
+                helper = Helper(app)
+                helper?.writableDatabase
+                // 启动时做一次过期清理（已导出优先）
+                if (System.currentTimeMillis() - lastPruneAt > 6 * 3_600_000L) {
+                    lastPruneAt = System.currentTimeMillis()
+                    worker.execute { try { pruneInternal(app, false) } catch (_: Exception) {} }
+                } else {
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "CAPTURE_INIT_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun isEnabled(ctx: Context): Boolean = try { prefs(ctx).getBoolean("enabled", true) } catch (_: Exception) { true }
+
+    fun setEnabled(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("enabled", on).apply()
+        Log.i(TAG, "CAPTURE_ENABLED $on")
+    }
+
+    fun retentionDays(ctx: Context): Int = prefs(ctx).getInt("retention_days", 30).coerceIn(1, 365)
+
+    fun setRetentionDays(ctx: Context, days: Int) {
+        prefs(ctx).edit().putInt("retention_days", days.coerceIn(1, 365)).apply()
+    }
+
+    fun maxBytes(ctx: Context): Long = prefs(ctx).getLong("max_gb", 20L).coerceIn(1, 500) * 1024L * 1024 * 1024
+
+    fun setMaxGb(ctx: Context, gb: Int) {
+        prefs(ctx).edit().putLong("max_gb", gb.coerceIn(1, 500).toLong()).apply()
+    }
+
+    /** 根目录：外部私有目录优先（PC 可直接 adb pull），不可用时回退内部目录。 */
+    fun rootDir(ctx: Context): File {
+        val app = ctx.applicationContext
+        val ext = try { app.getExternalFilesDir(null) } catch (_: Exception) { null }
+        val base = if (ext != null) File(ext, "captures") else File(app.filesDir, "captures")
+        if (!base.exists()) base.mkdirs()
+        return base
+    }
+
+    private fun dayKey(ts: Long = System.currentTimeMillis()): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts))
+
+    private fun audioDir(ctx: Context, day: String): File =
+        File(rootDir(ctx), "audio/$day").apply { if (!exists()) mkdirs() }
+
+    private fun indexDir(ctx: Context): File = File(rootDir(ctx), "index").apply { if (!exists()) mkdirs() }
+
+    private fun audioRel(ctx: Context, file: File): String =
+        try { file.absolutePath.substring(rootDir(ctx).absolutePath.length + 1) } catch (_: Exception) { file.name }
+
+    // ---------------- 提示词/工具快照 ----------------
+
+    fun hashOf(text: String): String {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val d = md.digest(text.toByteArray(Charsets.UTF_8))
+            val sb = StringBuilder("sha256:")
+            for (i in 0 until 6) sb.append("%02x".format(d[i]))
+            sb.toString()
+        } catch (_: Exception) {
+            "sha256:err"
+        }
+    }
+
+    /** 保存重复内容快照（提示词/工具 Schema/上下文/人格），返回哈希引用。 */
+    fun snapshot(ctx: Context, kind: String, content: String): String {
+        val h = hashOf(content)
+        val c = appCtx ?: ctx.applicationContext.also { appCtx = it }
+        if (helper == null || !isEnabled(c)) return h
+        worker.execute {
+            try {
+                val db = helper?.writableDatabase ?: return@execute
+                val exists = db.rawQuery("SELECT 1 FROM snapshots WHERE hash=? LIMIT 1", arrayOf(h)).use { it.moveToFirst() }
+                if (exists) return@execute
+                db.insertWithOnConflict("snapshots", null, ContentValues().apply {
+                    put("hash", h); put("kind", kind); put("content", content); put("created_at", System.currentTimeMillis()); put("chars", content.length)
+                }, SQLiteDatabase.CONFLICT_IGNORE)
+                appendIndex(ctx, JSONObject().put("type", "snapshot").put("hash", h).put("kind", kind).put("chars", content.length))
+            } catch (e: Exception) {
+                writeErrors++
+                Log.w(TAG, "CAPTURE_SNAPSHOT_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+        return h
+    }
+
+    // ---------------- 会话/轮次 ----------------
+
+    fun startSession(ctx: Context, sessionId: Long, meta: JSONObject): String {
+        val c = appCtx ?: ctx.applicationContext
+        val key = if (sessionId > 0) "s$sessionId" else "w${System.currentTimeMillis()}"
+        currentSessionKey = key
+        if (!isEnabled(c) || helper == null) return key
+        val now = System.currentTimeMillis()
+        val cls = if (injectMode) CLS_AUDIO_INJECT else dataClass
+        worker.execute {
+            try {
+                val db = helper?.writableDatabase ?: return@execute
+                db.insertWithOnConflict("sessions", null, ContentValues().apply {
+                    put("id", key); put("started_at", now); put("data_class", cls)
+                    put("meta", meta.toString().take(8000))
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+                val day = dayKey(now)
+                appendIndexLine(ctx, day, JSONObject().put("type", "session").put("id", key).put("started_at", now)
+                    .put("data_class", cls).put("meta", meta).toString())
+            } catch (e: Exception) {
+                writeErrors++
+                Log.w(TAG, "CAPTURE_SESSION_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+        return key
+    }
+
+    /** 音频注入/调试会话开始后动态更新数据分类（供 PC 端区分测试样本）。 */
+    fun updateSessionClass(key: String, cls: String) {
+        val db = helper?.writableDatabase ?: return
+        try {
+            db.update("sessions", ContentValues().apply { put("data_class", cls) }, "id=?", arrayOf(key))
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 会话结束前更新快照/元数据（如提示词哈希）到 sessions.meta。 */
+    fun updateSessionMeta(key: String, meta: JSONObject) = updateSessionClass(key, meta.optString("data_class", dataClass))
+
+    fun endSession(ctx: Context, key: String, meta: JSONObject = JSONObject()) {
+        val c = appCtx ?: ctx.applicationContext
+        if (key.isBlank()) return
+        if (currentSessionKey == key) {
+            currentSessionKey = ""
+            currentTurnKey = ""
+        }
+        // 关闭音频文件（排队在写入之后执行，保证顺序）
+        worker.execute {
+            try {
+                closeWriters(key)
+            } catch (_: Exception) {
+            }
+        }
+        if (!isEnabled(c) || helper == null) return
+        val now = System.currentTimeMillis()
+        worker.execute {
+            try {
+                val db = helper?.writableDatabase ?: return@execute
+                db.update("sessions", ContentValues().apply { put("ended_at", now) }, "id=?", arrayOf(key))
+            } catch (_: Exception) {
+            }
+            try {
+                val metaOut = JSONObject(meta.toString())
+                metaOut.put(
+                    "audio",
+                    JSONObject().put("raw", audioPathFor(ctx, key, "raw"))
+                        .put("proc", audioPathFor(ctx, key, "proc"))
+                        .put("assistant", audioPathFor(ctx, key, "assistant")),
+                )
+                appendIndexLine(ctx, dayKey(now), JSONObject().put("type", "session_end").put("id", key)
+                    .put("ended_at", now).put("meta", metaOut).toString())
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun beginTurn(turnIndex: Int, startedAt: Long = System.currentTimeMillis()): String {
+        val key = "${currentSessionKey}_t$turnIndex"
+        currentTurnKey = key
+        lastTurnKey = key
+        return key
+    }
+
+    /** 写入/更新一轮完整数据（payload JSON），并追加当日导出索引。 */
+    fun saveTurn(ctx: Context, turnKey: String, turnIndex: Int, startedAt: Long, status: String, payload: JSONObject) {
+        val c = appCtx ?: ctx.applicationContext
+        if (turnKey.isBlank()) return
+        if (!isEnabled(c) || helper == null) return
+        val now = System.currentTimeMillis()
+        val cls = if (injectMode) CLS_AUDIO_INJECT else dataClass
+        val sessionKey = currentSessionKey.ifBlank { turnKey.substringBefore("_t") }
+        worker.execute {
+            try {
+                val db = helper?.writableDatabase ?: return@execute
+                db.insertWithOnConflict("turns", null, ContentValues().apply {
+                    put("id", turnKey); put("session_id", sessionKey); put("idx", turnIndex)
+                    put("started_at", startedAt); put("ended_at", now); put("data_class", cls)
+                    put("status", status); put("payload", payload.toString())
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+                val line = JSONObject().put("type", "turn").put("id", turnKey).put("session_id", sessionKey)
+                    .put("idx", turnIndex).put("started_at", startedAt).put("ended_at", now)
+                    .put("data_class", cls).put("status", status).put("payload", payload)
+                appendIndexLine(ctx, dayKey(startedAt), line.toString())
+            } catch (e: Exception) {
+                writeErrors++
+                Log.w(TAG, "CAPTURE_TURN_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun addEvent(ctx: Context, name: String, data: JSONObject, sessionKey: String = currentSessionKey, turnKey: String = currentTurnKey) {
+        val c = appCtx ?: ctx.applicationContext
+        if (!isEnabled(c) || helper == null) return
+        val ts = System.currentTimeMillis()
+        val cls = if (injectMode) CLS_AUDIO_INJECT else dataClass
+        worker.execute {
+            try {
+                val db = helper?.writableDatabase ?: return@execute
+                db.insert("events", null, ContentValues().apply {
+                    put("ts", ts); put("session_id", sessionKey); put("turn_id", turnKey); put("name", name); put("data", data.toString())
+                })
+                appendIndexLine(ctx, dayKey(ts), JSONObject().put("type", "event").put("ts", ts).put("session_id", sessionKey)
+                    .put("turn_id", turnKey).put("data_class", cls).put("name", name).put("data", data).toString())
+            } catch (e: Exception) {
+                writeErrors++
+            }
+        }
+    }
+
+    // ---------------- 音频写入 ----------------
+
+    private class WavWriter(val file: File, val sampleRate: Int) {
+        private val raf = RandomAccessFile(file, "rw")
+        private var dataBytes = 0L
+        private var lastHeaderUpdate = 0L
+        private var closed = false
+        init {
+            raf.setLength(0)
+            writeHeader(0)
+        }
+        private fun writeHeader(dataLen: Long) {
+            val hdr = ByteArray(44)
+            fun putStr(off: Int, s: String) { for (i in s.indices) hdr[off + i] = s[i].code.toByte() }
+            fun putIntLE(off: Int, v: Int) {
+                hdr[off] = (v and 0xFF).toByte(); hdr[off + 1] = ((v shr 8) and 0xFF).toByte()
+                hdr[off + 2] = ((v shr 16) and 0xFF).toByte(); hdr[off + 3] = ((v shr 24) and 0xFF).toByte()
+            }
+            putStr(0, "RIFF"); putIntLE(4, (36 + dataLen).toInt()); putStr(8, "WAVE")
+            putStr(12, "fmt "); putIntLE(16, 16); hdr[20] = 1; hdr[21] = 0
+            hdr[22] = 1; hdr[23] = 0 // mono
+            putIntLE(24, sampleRate); putIntLE(28, sampleRate * 2)
+            hdr[32] = 2; hdr[33] = 0; hdr[34] = 16; hdr[35] = 0
+            putStr(36, "data"); putIntLE(40, dataLen.toInt())
+            raf.seek(0)
+            raf.write(hdr)
+            raf.seek(44 + dataLen)
+        }
+        fun append(bytes: ByteArray, len: Int) {
+            if (closed || len <= 0) return
+            raf.seek(44 + dataBytes)
+            raf.write(bytes, 0, len)
+            dataBytes += len
+            if (dataBytes - lastHeaderUpdate > 65536) {
+                lastHeaderUpdate = dataBytes
+                val pos = 44 + dataBytes
+                writeHeader(dataBytes)
+                raf.seek(pos)
+            }
+        }
+        fun close() {
+            if (closed) return
+            try {
+                writeHeader(dataBytes)
+            } catch (_: Exception) {
+            }
+            try { raf.close() } catch (_: Exception) {}
+            closed = true
+            Log.i(TAG, "CAPTURE_AUDIO_CLOSED file=${file.name} ms=${dataBytes / 32}")
+        }
+    }
+
+    private val writers = HashMap<String, WavWriter>() // key: sessionKey|kind
+
+    private fun writer(ctx: Context, sessionKey: String, kind: String, sampleRate: Int): WavWriter? {
+        val key = "$sessionKey|$kind"
+        writers[key]?.let { return it }
+        return try {
+            val dir = audioDir(ctx, dayKey())
+            val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            val f = File(dir, "${safe}_$kind.wav")
+            WavWriter(f, sampleRate).also { writers[key] = it }
+        } catch (e: Exception) {
+            writeErrors++
+            null
+        }
+    }
+
+    private fun audioPathFor(ctx: Context, sessionKey: String, kind: String): String {
+        val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        return "audio/${dayKey()}/${safe}_$kind.wav"
+    }
+
+    private fun closeWriters(sessionKey: String) {
+        val keys = writers.keys.filter { it.startsWith("$sessionKey|") }
+        for (k in keys) {
+            writers.remove(k)?.close()
+        }
+    }
+
+    fun audioRaw(ctx: Context, sessionKey: String, bytes: ByteArray, len: Int) {
+        if (!isEnabled(ctx) || sessionKey.isBlank()) return
+        val copy = bytes.copyOf(len)
+        queued++
+        worker.execute {
+            val t0 = System.currentTimeMillis()
+            try {
+                writer(ctx, sessionKey, "raw", 16000)?.append(copy, copy.size)
+            } catch (e: Exception) {
+                writeErrors++
+            } finally {
+                queued--
+                writeMsTotal += System.currentTimeMillis() - t0
+                writeFrames++
+            }
+        }
+    }
+
+    fun audioProcessed(ctx: Context, sessionKey: String, bytes: ByteArray, len: Int) {
+        if (!isEnabled(ctx) || sessionKey.isBlank()) return
+        val copy = bytes.copyOf(len)
+        queued++
+        worker.execute {
+            val t0 = System.currentTimeMillis()
+            try {
+                writer(ctx, sessionKey, "proc", 16000)?.append(copy, copy.size)
+            } catch (e: Exception) {
+                writeErrors++
+            } finally {
+                queued--
+                writeMsTotal += System.currentTimeMillis() - t0
+                writeFrames++
+            }
+        }
+    }
+
+    fun audioAssistant(ctx: Context, sessionKey: String, bytes: ByteArray) {
+        if (!isEnabled(ctx) || sessionKey.isBlank()) return
+        val copy = bytes.copyOf(bytes.size)
+        queued++
+        worker.execute {
+            val t0 = System.currentTimeMillis()
+            try {
+                writer(ctx, sessionKey, "assistant", 24000)?.append(copy, copy.size)
+            } catch (e: Exception) {
+                writeErrors++
+            } finally {
+                queued--
+                writeMsTotal += System.currentTimeMillis() - t0
+                writeFrames++
+            }
+        }
+    }
+
+    /** 保存一段独立语音片段（唤醒前/弱人声/旁聊/噪声），返回相对路径。 */
+    fun saveSegment(ctx: Context, sessionKey: String?, name: String, raw: ByteArray?, proc: ByteArray?, meta: JSONObject) {
+        val c = appCtx ?: ctx.applicationContext
+        if (!isEnabled(c) || helper == null) return
+        val ts = System.currentTimeMillis()
+        val cls = if (injectMode) CLS_AUDIO_INJECT else dataClass
+        val rCopy = raw?.copyOf()
+        val pCopy = proc?.copyOf()
+        worker.execute {
+            try {
+                val day = dayKey(ts)
+                val dir = audioDir(c, day)
+                var rawPath = ""
+                var procPath = ""
+                val safeName = name.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                if (rCopy != null && rCopy.size > 44) {
+                    val f = File(dir, "${safeName}_raw.wav")
+                    writeWholeWav(f, rCopy, 16000)
+                    rawPath = audioRel(c, f)
+                }
+                if (pCopy != null && pCopy.size > 44) {
+                    val f = File(dir, "${safeName}_proc.wav")
+                    writeWholeWav(f, pCopy, 16000)
+                    procPath = audioRel(c, f)
+                }
+                meta.put("raw_path", rawPath).put("proc_path", procPath)
+                meta.put("raw_ms", (rCopy?.size ?: 0) / 32).put("proc_ms", (pCopy?.size ?: 0) / 32)
+                val db = helper?.writableDatabase
+                db?.insert("events", null, ContentValues().apply {
+                    put("ts", ts); put("session_id", sessionKey ?: ""); put("turn_id", ""); put("name", "segment"); put("data", meta.toString())
+                })
+                appendIndexLine(c, day, JSONObject().put("type", "segment").put("ts", ts).put("session_id", sessionKey ?: "")
+                    .put("data_class", cls).put("data", meta).toString())
+            } catch (e: Exception) {
+                writeErrors++
+                Log.w(TAG, "CAPTURE_SEGMENT_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun writeWholeWav(file: File, pcm: ByteArray, sampleRate: Int) {
+        val raf = RandomAccessFile(file, "rw")
+        try {
+            raf.setLength(0)
+            val hdr = ByteArray(44)
+            fun putStr(off: Int, s: String) { for (i in s.indices) hdr[off + i] = s[i].code.toByte() }
+            fun putIntLE(off: Int, v: Int) {
+                hdr[off] = (v and 0xFF).toByte(); hdr[off + 1] = ((v shr 8) and 0xFF).toByte()
+                hdr[off + 2] = ((v shr 16) and 0xFF).toByte(); hdr[off + 3] = ((v shr 24) and 0xFF).toByte()
+            }
+            putStr(0, "RIFF"); putIntLE(4, 36 + pcm.size); putStr(8, "WAVE")
+            putStr(12, "fmt "); putIntLE(16, 16); hdr[20] = 1; hdr[22] = 1
+            putIntLE(24, sampleRate); putIntLE(28, sampleRate * 2)
+            hdr[34] = 16
+            putStr(36, "data"); putIntLE(40, pcm.size)
+            raf.write(hdr)
+            raf.write(pcm)
+        } finally {
+            try { raf.close() } catch (_: Exception) {}
+        }
+    }
+
+    // ---------------- 标记 / 索引 / 导出 ----------------
+
+    fun mark(targetType: String, targetId: String, label: String, note: String = ""): String {
+        val ctx = appCtx ?: return ""
+        val id = Ids.newId()
+        val ts = System.currentTimeMillis()
+        val db = helper?.writableDatabase ?: return ""
+        try {
+            db.insert("marks", null, ContentValues().apply {
+                put("id", id); put("ts", ts); put("target_type", targetType); put("target_id", targetId)
+                put("label", label); put("note", note.take(200))
+            })
+            worker.execute {
+                try {
+                    appendIndexLine(ctx, dayKey(ts), JSONObject().put("type", "mark").put("id", id).put("ts", ts)
+                        .put("target_type", targetType).put("target_id", targetId).put("label", label).put("note", note.take(200)).toString())
+                } catch (_: Exception) {}
+            }
+            Log.i(TAG, "CAPTURE_MARK type=$targetType label=$label")
+            return id
+        } catch (e: Exception) {
+            Log.w(TAG, "CAPTURE_MARK_FAIL ${e.javaClass.simpleName}")
+            return ""
+        }
+    }
+
+    /** 快速标记最近一次回答：供自然语言反馈“刚才回答得不好”关联到对应回答。 */
+    fun markLastTurn(label: String, note: String = ""): JSONObject {
+        val key = lastTurnKey
+        if (key.isBlank()) return JSONObject().put("ok", false).put("error", "no_turn")
+        val id = mark("turn", key, label, note)
+        return JSONObject().put("ok", id.isNotBlank()).put("turn", key).put("label", label).put("mark_id", id)
+    }
+
+    private fun appendIndex(ctx: Context, line: JSONObject) {
+        appendIndexLine(ctx, dayKey(), line.toString())
+    }
+
+    private fun appendIndexLine(ctx: Context, day: String, line: String) {
+        try {
+            val f = File(indexDir(ctx), "$day.jsonl")
+            f.appendText(line + "\n", Charsets.UTF_8)
+        } catch (e: Exception) {
+            writeErrors++
+        }
+    }
+
+    /** 强制刷新写入队列（测试/导出前）。 */
+    fun flush() {
+        try {
+            worker.submit { }.get(3, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun markExported(ids: List<String>) {
+        val db = helper?.writableDatabase ?: return
+        try {
+            for (id in ids) db.update("sessions", ContentValues().apply { put("exported", 1) }, "id=?", arrayOf(id))
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 调试导出：最近数据汇总（不含大数据量时可用 limit 限制 turns）。 */
+    fun exportJson(limitTurns: Int = 30): JSONObject {
+        val out = JSONObject()
+        val db = helper?.readableDatabase
+        db ?: return JSONObject().put("ok", false).put("error", "unavailable")
+        return try {
+            val sessions = JSONArray()
+            db.rawQuery("SELECT id,started_at,ended_at,data_class,meta,exported FROM sessions ORDER BY started_at DESC LIMIT 20", null).use { c ->
+                while (c.moveToNext()) sessions.put(JSONObject().put("id", c.getString(0)).put("started_at", c.getLong(1))
+                    .put("ended_at", c.getLong(2)).put("data_class", c.getString(3) ?: "")
+                    .put("meta", c.getString(4) ?: "").put("exported", c.getInt(5)))
+            }
+            val turns = JSONArray()
+            db.rawQuery("SELECT id,session_id,idx,started_at,ended_at,data_class,status,payload FROM turns ORDER BY started_at DESC LIMIT ?", arrayOf(limitTurns.toString())).use { c ->
+                while (c.moveToNext()) {
+                    val p = try { JSONObject(c.getString(7) ?: "{}") } catch (_: Exception) { JSONObject() }
+                    turns.put(JSONObject().put("id", c.getString(0)).put("session_id", c.getString(1)).put("idx", c.getInt(2))
+                        .put("started_at", c.getLong(3)).put("ended_at", c.getLong(4)).put("data_class", c.getString(5) ?: "")
+                        .put("status", c.getString(6) ?: "").put("payload", p))
+                }
+            }
+            val marks = JSONArray()
+            db.rawQuery("SELECT id,ts,target_type,target_id,label,note FROM marks ORDER BY ts DESC LIMIT 50", null).use { c ->
+                while (c.moveToNext()) marks.put(JSONObject().put("id", c.getString(0)).put("ts", c.getLong(1))
+                    .put("target_type", c.getString(2)).put("target_id", c.getString(3)).put("label", c.getString(4)).put("note", c.getString(5) ?: ""))
+            }
+            val snapshotCount = db.rawQuery("SELECT COUNT(*) FROM snapshots", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            out.put("ok", true).put("sessions", sessions).put("turns", turns).put("marks", marks).put("snapshot_count", snapshotCount)
+                .put("root", rootDir(appCtx!!).absolutePath)
+        } catch (e: Exception) {
+            out.put("ok", false).put("error", e.javaClass.simpleName)
+        }
+    }
+
+    fun snapshotContent(hash: String): String {
+        return try {
+            val db = helper?.readableDatabase ?: return ""
+            db.rawQuery("SELECT content FROM snapshots WHERE hash=?", arrayOf(hash)).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    // ---------------- 状态与清理 ----------------
+
+    fun statusJson(ctx: Context): JSONObject {
+        val c = appCtx ?: ctx.applicationContext
+        val out = JSONObject()
+            .put("ok", true)
+            .put("enabled", isEnabled(c))
+            .put("retention_days", retentionDays(c))
+            .put("max_gb", maxBytes(c) / (1024L * 1024 * 1024))
+            .put("data_class", dataClass)
+            .put("session", currentSessionKey)
+            .put("queued", queued)
+            .put("write_errors", writeErrors)
+            .put("avg_write_ms", if (writeFrames > 0) (writeMsTotal.toDouble() / writeFrames) else 0.0)
+            .put("root", rootDir(c).absolutePath)
+        try {
+            val db = helper?.readableDatabase
+            if (db != null) {
+                out.put("sessions", db.rawQuery("SELECT COUNT(*) FROM sessions", null).use { if (it.moveToFirst()) it.getInt(0) else 0 })
+                out.put("turns", db.rawQuery("SELECT COUNT(*) FROM turns", null).use { if (it.moveToFirst()) it.getInt(0) else 0 })
+                out.put("events", db.rawQuery("SELECT COUNT(*) FROM events", null).use { if (it.moveToFirst()) it.getInt(0) else 0 })
+                out.put("marks", db.rawQuery("SELECT COUNT(*) FROM marks", null).use { if (it.moveToFirst()) it.getInt(0) else 0 })
+                out.put("snapshots", db.rawQuery("SELECT COUNT(*) FROM snapshots", null).use { if (it.moveToFirst()) it.getInt(0) else 0 })
+                out.put("exported_sessions", db.rawQuery("SELECT COUNT(*) FROM sessions WHERE exported=1", null).use { if (it.moveToFirst()) it.getInt(0) else 0 })
+            }
+            val used = dirSize(rootDir(c))
+            out.put("used_mb", used / (1024 * 1024))
+            val max = maxBytes(c)
+            out.put("near_limit", used > max * 85 / 100)
+            out.put("over_limit", used > max)
+            out.put("last_prune_at", lastPruneAt)
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun dirSize(f: File): Long {
+        if (!f.exists()) return 0
+        if (f.isFile) return f.length()
+        var s = 0L
+        f.listFiles()?.forEach { s += dirSize(it) }
+        return s
+    }
+
+    /** 清理：先删过期（已导出优先），再按容量删除最旧的已导出会话，最后删除最旧未导出会话。 */
+    fun prune(ctx: Context, force: Boolean = false): JSONObject {
+        val r = try { pruneInternal(ctx.applicationContext, force) } catch (e: Exception) { JSONObject().put("ok", false).put("error", e.javaClass.simpleName) }
+        return r
+    }
+
+    private fun pruneInternal(ctx: Context, force: Boolean): JSONObject {
+        val db = helper?.writableDatabase
+        val out = JSONObject().put("ok", true).put("deleted_sessions", 0).put("freed_files", 0)
+        if (db == null) return out
+        val now = System.currentTimeMillis()
+        val cutoff = now - retentionDays(ctx) * 86_400_000L
+        val limit = maxBytes(ctx)
+        // 收集会话列表
+        data class S(val id: String, val started: Long, val exported: Boolean, val cls: String)
+        val list = ArrayList<S>()
+        db.rawQuery("SELECT id,started_at,exported,data_class FROM sessions ORDER BY started_at ASC", null).use { c ->
+            while (c.moveToNext()) list.add(S(c.getString(0), c.getLong(1), c.getInt(2) != 0, c.getString(3) ?: ""))
+        }
+        val deleteIds = LinkedHashSet<String>()
+        // 1) 超过保留期：已导出优先，其余过期也删除
+        for (s in list) if (s.started < cutoff) deleteIds.add(s.id)
+        // 2) 超容量：先已导出最旧，再未导出最旧（只在大幅超限时）
+        var total = dirSize(rootDir(ctx))
+        if (total > limit || force) {
+            for (s in list.filter { it.exported && it.id !in deleteIds }) {
+                if (total <= limit * 95 / 100) break
+                total -= estimateSessionBytes(ctx, s.id)
+                deleteIds.add(s.id)
+            }
+            for (s in list.filter { !it.exported && it.id !in deleteIds }) {
+                if (total <= limit * 95 / 100) break
+                total -= estimateSessionBytes(ctx, s.id)
+                deleteIds.add(s.id)
+            }
+        }
+        var deleted = 0
+        for (id in deleteIds) {
+            try {
+                val files = findSessionFiles(ctx, id)
+                for (f in files) { try { if (f.delete()) out.put("freed_files", out.optInt("freed_files") + 1) } catch (_: Exception) {} }
+                db.delete("turns", "session_id=?", arrayOf(id))
+                db.delete("events", "session_id=?", arrayOf(id))
+                db.delete("sessions", "id=?", arrayOf(id))
+                deleted++
+            } catch (_: Exception) {}
+        }
+        out.put("deleted_sessions", deleted)
+        lastPruneAt = now
+        Log.i(TAG, "CAPTURE_PRUNE deleted=$deleted used_mb=${dirSize(rootDir(ctx)) / (1024 * 1024)}")
+        return out
+    }
+
+    private fun estimateSessionBytes(ctx: Context, id: String): Long {
+        var s = 0L
+        try {
+            findSessionFiles(ctx, id).forEach { s += it.length() }
+        } catch (_: Exception) {}
+        return s
+    }
+
+    private fun findSessionFiles(ctx: Context, id: String): List<File> {
+        val safe = id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val out = ArrayList<File>()
+        File(rootDir(ctx), "audio").listFiles()?.forEach { day ->
+            day.listFiles()?.forEach { f ->
+                if (f.name.startsWith("${safe}_")) out.add(f)
+            }
+        }
+        return out
+    }
+}

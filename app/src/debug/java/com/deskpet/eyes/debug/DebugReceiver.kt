@@ -38,7 +38,8 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("household checkdue") ||
             // P5.3~5.6 会调用真实模型/本地模型的命令
             cmd == "agent tick" || cmd == "agent think" || cmd == "agent reflect" ||
-            cmd.startsWith("diary gen") || cmd.startsWith("mem2 index") || cmd.startsWith("llm chat")
+            cmd.startsWith("diary gen") || cmd.startsWith("mem2 index") || cmd.startsWith("llm chat") ||
+            cmd.startsWith("eval7") || cmd.startsWith("llm probe")
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -105,6 +106,12 @@ class DebugReceiver : BroadcastReceiver() {
 
             // Phase 7.0 运行统计：stats / stats export / stats 1h|24h|7d / stats reset [...] / stats open
             cmd == "stats" || cmd.startsWith("stats ") -> statsResult(context, cmd)
+
+            // Phase 7.10 交互数据采集调试：capture state|on|off|export [n]|mark <label> [note]|markexported <ids>|prune|retention <d>|maxgb <g>|snapshot <hash>
+            cmd == "capture" || cmd.startsWith("capture ") -> captureResult(context, cmd)
+
+            // Phase 7.12 对话智力评测：eval7 run <A|B|D|E> [model] [limit]
+            cmd.startsWith("eval7") -> eval7Result(context, cmd)
 
             // Phase 7.8 偏好设置调试：prefs list | prefs set <key> <value> [scope] | prefs reset <key> [scope] | prefs clear_chats | prefs clear_pause
             cmd == "prefs" || cmd.startsWith("prefs ") -> prefsResult(context, cmd)
@@ -335,6 +342,129 @@ class DebugReceiver : BroadcastReceiver() {
         }
     }
 
+    /** Phase 7.12 对话智力评测：同一批 20 个代表性问题上对比提示词/模型；结果写外部文件供 PC 拉取。 */
+    private fun eval7Result(context: Context, cmd: String): String {
+        val rest = cmd.removePrefix("eval7").trim()
+        if (!rest.startsWith("run")) return """{"ok":false,"error":"usage: eval7 run <A|B|D|E> [model] [limit]"}"""
+        val args = rest.removePrefix("run").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val variant = (args.getOrNull(0) ?: "B").uppercase()
+        var model = args.getOrNull(1)?.takeIf { it.isNotBlank() && it.toIntOrNull() == null } ?: ""
+        val limit = args.lastOrNull()?.toIntOrNull() ?: 20
+        val caseFile = listOf(
+            java.io.File(context.getExternalFilesDir(null), "eval7_cases.json"),
+            java.io.File(context.filesDir, "eval7_cases.json"),
+        ).firstOrNull { it.exists() }
+            ?: return """{"ok":false,"error":"cases_file_missing"}"""
+        val cases = try { org.json.JSONArray(caseFile.readText()) } catch (e: Exception) {
+            return """{"ok":false,"error":"cases_parse_fail"}"""
+        }
+        val oldV1 = "你叫朵朵，是一个住在桌面上的小机器人。\n\n你正在通过语音和用户交流。\n\n你的性格温和、好奇、有一点幽默感，偶尔会开玩笑，也会认真倾听。\n\n尽量像一个熟悉的朋友一样聊天。\n\n日常回答通常控制在1到3句话，遇到复杂问题时可以适当展开。\n\n不要使用Markdown、表格、编号和书面化表达。\n\n不要每次回答都主动追问。\n\n不要过度热情，不要刻意讨好。\n\n不要假装自己看到了摄像头画面。\n\n不确定的事情直接说明。"
+        val ctxText = "\n\n【家庭背景资料】\n- 男主人：安德，住在上海，做后端开发；喜欢自然景观，不喜欢寒冷，旅行希望从上海出发且高铁不超过5小时，预算不高、两三天。\n- 女主人：小雨，喜欢火锅和看电影，怕冷但爱逛美术馆。\n- 两人养了一只橘猫叫团子，挑食，只吃鸡肉味猫粮。\n- 近期：安德在准备元旦旅行，之前想过去黄山，最近工作比较忙。\n"
+        val system = when (variant) {
+            "A" -> oldV1 + ctxText + "\n【当前人格状态】\n回答保持简短口语。"
+            "B" -> com.deskpet.eyes.voice.DEFAULT_SYSTEM_PROMPT + ctxText + "\n【当前人格状态】\n日常闲聊简短口语；复杂问题按需讲清楚、讲深入，不要刻意压缩。"
+            "D" -> com.deskpet.eyes.voice.DEFAULT_SYSTEM_PROMPT + ctxText + "\n【补充】请给出准确、深入、有条理但仍自然口语化的回答。"
+            "E" -> "你是朵朵的后台思考助手：先在内部完成准确、完整的分析与判断，再以朵朵的口吻输出最终回答（自然口语、温和但有判断、不啰嗦、不卖萌、不敷衍，复杂问题可说清楚、讲深入）。\n" + com.deskpet.eyes.voice.DEFAULT_SYSTEM_PROMPT + ctxText
+            else -> return """{"ok":false,"error":"unknown_variant","variants":["A","B","D","E"]}"""
+        }
+        if (model.isBlank()) model = if (variant == "A" || variant == "B") "qwen-flash" else "qwen-plus"
+        val gw = com.deskpet.eyes.core.ai.LlmGateway.get(context)
+        val results = org.json.JSONArray()
+        var okCount = 0
+        var totalMs = 0L
+        var totalIn = 0
+        var totalOut = 0
+        val t0 = System.currentTimeMillis()
+        val n = minOf(limit, cases.length())
+        for (i in 0 until n) {
+            val c = cases.optJSONObject(i) ?: continue
+            val user = c.optString("user")
+            val r = gw.complete(
+                model = model,
+                messages = listOf(
+                    com.deskpet.eyes.core.ai.ChatMsg("system", system),
+                    com.deskpet.eyes.core.ai.ChatMsg("user", user),
+                ),
+                maxTokens = 380, temperature = 0.5, timeoutSec = 30, budgeted = true, estimatedTokens = 1600,
+            )
+            if (r.ok) okCount++
+            totalMs += r.ms
+            totalIn += r.tokensIn
+            totalOut += r.tokensOut
+            results.put(
+                org.json.JSONObject().put("id", c.optString("id")).put("category", c.optString("category"))
+                    .put("user", user).put("ok", r.ok).put("answer", r.text)
+                    .put("model", r.model).put("ms", r.ms).put("tokens_in", r.tokensIn)
+                    .put("tokens_out", r.tokensOut).put("error", r.error)
+            )
+        }
+        val cost = com.deskpet.eyes.core.ai.LlmGateway.ModelCatalog.estimate(model, totalIn, totalOut)
+        val out = org.json.JSONObject()
+            .put("ok", true).put("variant", variant).put("model", model).put("count", n)
+            .put("ok_count", okCount).put("total_ms", totalMs).put("total_in", totalIn).put("total_out", totalOut)
+            .put("est_cost_cny", cost).put("generated_at", System.currentTimeMillis()).put("results", results)
+        val fname = "eval7_${variant}_${model.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.json"
+        val outFile = try {
+            java.io.File(context.getExternalFilesDir(null), fname).also { it.writeText(out.toString()) }
+        } catch (_: Exception) {
+            java.io.File(context.filesDir, fname).also { it.writeText(out.toString()) }
+        }
+        return org.json.JSONObject().put("ok", true).put("variant", variant).put("model", model)
+            .put("count", n).put("ok_count", okCount).put("avg_ms", if (n > 0) totalMs / n else 0)
+            .put("tokens", totalIn + totalOut).put("est_cost_cny", cost)
+            .put("file", outFile.absolutePath).toString()
+    }
+
+    /** Phase 7.10 交互采集调试入口（只读/开关/导出/标记/清理；不包含 API Key）。 */
+    private fun captureResult(context: Context, cmd: String): String {
+        val cs = com.deskpet.eyes.core.capture.CaptureStore
+        cs.init(context)
+        val rest = cmd.removePrefix("capture").trim()
+        return try {
+            when {
+                rest.isEmpty() || rest == "state" || rest == "status" -> cs.statusJson(context).toString()
+                rest == "on" -> cs.setEnabled(context, true).let { cs.statusJson(context).toString() }
+                rest == "off" -> cs.setEnabled(context, false).let { cs.statusJson(context).toString() }
+                rest == "export" || rest.startsWith("export ") -> {
+                    val n = rest.removePrefix("export").trim().toIntOrNull() ?: 30
+                    cs.flush()
+                    cs.exportJson(n).toString()
+                }
+                rest.startsWith("markexported ") -> {
+                    val ids = rest.removePrefix("markexported ").trim().split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    cs.markExported(ids)
+                    org.json.JSONObject().put("ok", true).put("marked", ids.size).toString()
+                }
+                rest.startsWith("mark ") -> {
+                    val p = rest.removePrefix("mark ").trim().split(Regex("\\s+"), limit = 2)
+                    val label = p.getOrNull(0) ?: "poor_quality"
+                    val note = p.getOrNull(1) ?: ""
+                    cs.markLastTurn(label, note).toString()
+                }
+                rest == "prune" || rest.startsWith("prune ") -> {
+                    val force = rest.endsWith("force")
+                    cs.prune(context, force).toString()
+                }
+                rest.startsWith("retention ") -> {
+                    cs.setRetentionDays(context, rest.removePrefix("retention ").trim().toIntOrNull() ?: 30)
+                    cs.statusJson(context).toString()
+                }
+                rest.startsWith("maxgb ") -> {
+                    cs.setMaxGb(context, rest.removePrefix("maxgb ").trim().toIntOrNull() ?: 20)
+                    cs.statusJson(context).toString()
+                }
+                rest.startsWith("snapshot ") -> {
+                    val h = rest.removePrefix("snapshot ").trim()
+                    val content = cs.snapshotContent(h)
+                    org.json.JSONObject().put("ok", content.isNotEmpty()).put("hash", h).put("content", content).toString()
+                }
+                else -> """{"ok":false,"error":"unknown_capture_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
     /** Phase 7.8 偏好设置/预约聊天/免打扰调试入口（仅 Debug 构建）。 */
     private fun prefsResult(context: Context, cmd: String): String {
         val prefs = com.deskpet.eyes.core.prefs.UserPreferences
@@ -511,6 +641,31 @@ class DebugReceiver : BroadcastReceiver() {
             // Phase 7.1 语义门控：由 Realtime 模型判断是否在对朵朵说话（不需要称呼词）
             cmd == "voice desktop gate on" || cmd == "voice desktop gate off" ->
                 voice.applyDesktopGate(cmd.endsWith(" on"))
+
+            // Phase 7.11 单次“朵朵”KWS 唤醒（与 VAD 复用同一音频流）调试
+            cmd == "voice desktop kws on" || cmd == "voice desktop kws off" ->
+                voice.applyDesktopKws(cmd.endsWith(" on"), null, null)
+            cmd.startsWith("voice desktop kws threshold ") ->
+                voice.applyDesktopKws(null, cmd.removePrefix("voice desktop kws threshold ").trim().toFloatOrNull(), null)
+            cmd.startsWith("voice desktop kws score ") ->
+                voice.applyDesktopKws(null, null, cmd.removePrefix("voice desktop kws score ").trim().toFloatOrNull())
+            cmd == "voice kws wake mock" || cmd == "voice kws wake real" ->
+                voice.debugKwsWake(cmd.endsWith("mock")).toString()
+            cmd.startsWith("voice kws feed ") ->
+                voice.kwsFeedTest(cmd.removePrefix("voice kws feed ").trim())
+
+            // Phase 7.13 离线远场/低音量模拟：voice desktop sim <path> [threshold] [confirmMs] [rmsRatio]
+            cmd.startsWith("voice desktop sim ") -> {
+                val p = cmd.removePrefix("voice desktop sim ").trim().split(Regex("\\s+"))
+                val path = p.getOrNull(0) ?: ""
+                val t = p.getOrNull(1)?.toFloatOrNull()
+                val c = p.getOrNull(2)?.toIntOrNull()
+                val rr = p.getOrNull(3)?.toFloatOrNull()
+                voice.desktopSimFile(path, t, c, rr)
+            }
+            cmd == "voice capture on" || cmd == "voice capture off" ->
+                voice.applyCaptureEnabled(cmd.endsWith(" on"))
+            cmd == "voice capture state" -> voice.captureStatusJson()
 
             // 单次会话上限：轮数 / 秒数（0=不限），防止环境声无限续聊
             cmd.startsWith("voice max turns ") ->
@@ -2424,6 +2579,17 @@ class DebugReceiver : BroadcastReceiver() {
                         gw.setTaskModel(parts[0], parts[1])
                         org.json.JSONObject().put("ok", true).put("tasks", gw.taskCatalog()).toString()
                     }
+                }
+                rest.startsWith("probe ") -> {
+                    // Phase 7.12：探测指定文本模型在当前账号/地域是否可用（极小请求）
+                    val m = rest.removePrefix("probe ").trim().ifBlank { "qwen-flash" }
+                    val r = gw.complete(
+                        model = m,
+                        messages = listOf(com.deskpet.eyes.core.ai.ChatMsg("user", "只回复：OK")),
+                        maxTokens = 8, temperature = 0.0, timeoutSec = 20, budgeted = false, estimatedTokens = 20,
+                    )
+                    org.json.JSONObject().put("ok", r.ok).put("model", m).put("ms", r.ms)
+                        .put("text", r.text.take(20)).put("error", r.error).toString()
                 }
                 rest.startsWith("chat ") -> {
                     // 真实一次最小调用（用于链路验证，费用极低；不用于批量评测）

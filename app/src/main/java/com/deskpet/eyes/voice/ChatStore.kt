@@ -69,6 +69,19 @@ class ChatStore(ctx: Context) {
         }
     }
 
+    /** Phase 7.10：背景旁聊被语义门控静默时，从正式聊天记录中移除该条测试/旁聊转录（避免污染记忆与上下文）。 */
+    fun deleteMessage(uuid: String): Boolean {
+        if (uuid.isBlank()) return false
+        return try {
+            val n = db.delete("messages", "uuid=?", arrayOf(uuid))
+            Log.i(TAG, "DB_MSG_DELETED uuid=$uuid n=$n")
+            n > 0
+        } catch (e: Exception) {
+            Log.w(TAG, "DB_MSG_DELETE_FAIL ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
     /** P5.0 异步声纹识别完成后回填该条消息的说话人。 */
     fun setMessageSpeaker(uuid: String, speaker: String) {
         if (uuid.isBlank() || speaker.isBlank()) return

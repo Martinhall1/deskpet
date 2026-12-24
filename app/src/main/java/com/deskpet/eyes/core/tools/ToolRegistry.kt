@@ -219,6 +219,16 @@ object ToolRegistry {
         )
         .put(
             fn(
+                "mark_feedback",
+                "当用户反馈刚才的回答有问题时调用（如“刚才回答得不好/你听错了/答非所问/那不是我的意思/你记错了/认错人了”），把反馈标记到最近一次回答上供后续分析。label：poor_quality/misheard/off_topic/wrong_memory/identity_error/wrong_wakeup/missed_wakeup/interrupt_abnormal/normal。",
+                JSONObject()
+                    .put("label", enum("string", listOf("poor_quality", "misheard", "off_topic", "wrong_memory", "identity_error", "wrong_wakeup", "missed_wakeup", "interrupt_abnormal", "normal"), "反馈标签"))
+                    .put("note", p("string", "可选补充说明")),
+                listOf("label"),
+            )
+        )
+        .put(
+            fn(
                 "create_conditional_reminder",
                 "创建「条件提醒」：用户说“下次我说出门时提醒我拿快递”这类条件触发。只有 trigger 是用户以后会说的词，message 是要提醒的内容。",
                 JSONObject()

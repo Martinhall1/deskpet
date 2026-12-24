@@ -68,6 +68,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "schedule_chat" -> scheduleChat(args)
                 "explain_reminder" -> explainReminder(args)
                 "get_pending_items" -> getPendingItems(args)
+                "mark_feedback" -> markFeedback(args)
                 // P5.1 家庭留言
                 "leave_message" -> leaveMessage(args)
                 "reply_message" -> replyMessage(args)
@@ -86,6 +87,19 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         val ms = SystemClock.elapsedRealtime() - t0
         // P5.2 修复5：结果只记长度与 ok，不落工具参数/返回正文（留言内容、记忆内容属私人数据）
         Log.i(TAG, "TOOL_CALL name=$name ok=${res.optBoolean("ok")} exec_ms=$ms result_len=${res.toString().length} error=${res.optString("error")}")
+        // Phase 7.10：本地采集工具调用请求/参数/结果（脱敏、截断；仅本地文件，不上传）
+        try {
+            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                appCtx, "tool_call",
+                JSONObject()
+                    .put("name", name)
+                    .put("args", sanitizeCaptureArgs(args))
+                    .put("result", res.toString().take(600))
+                    .put("ok", res.optBoolean("ok"))
+                    .put("exec_ms", ms),
+            )
+        } catch (_: Exception) {
+        }
         // P4.11 工具执行结果即时驱动情绪/表情（本地规则，无额外模型调用）
         try {
             val persona = com.deskpet.eyes.EngineHolder.persona
@@ -473,6 +487,25 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
             else -> return error("missing_id_or_query")
         }
         return ok().put("forgotten", n).put("message", if (n > 0) "已遗忘 $n 条记忆" else "没有找到对应的记忆")
+    }
+
+    private fun sanitizeCaptureArgs(args: JSONObject): String {
+        return try {
+            val copy = JSONObject(args.toString())
+            for (k in listOf("password", "token", "api_key", "apikey", "key", "secret")) {
+                if (copy.has(k)) copy.put(k, "[REDACTED]")
+            }
+            copy.toString().take(600)
+        } catch (_: Exception) {
+            "{}"
+        }
+    }
+
+    private fun markFeedback(a: JSONObject): JSONObject {
+        val label = a.optString("label", "poor_quality").trim().ifBlank { "poor_quality" }
+        val note = a.optString("note", "").take(200)
+        val r = try { com.deskpet.eyes.core.capture.CaptureStore.markLastTurn(label, note) } catch (_: Exception) { JSONObject() }
+        return ok().put("marked", r.optBoolean("ok")).put("label", label).put("turn", r.optString("turn"))
     }
 
     // ---------------- Phase 7.8 自然语言管理 ----------------

@@ -112,3 +112,14 @@
 | 唤醒调试命令 | `voice desktop kws on|off|threshold|score`、`voice kws feed <wav>`、`voice kws wake mock|real`、`voice desktop sim <wav> [threshold] [confirm] [rmsRatio]` | PASS |
 | 评测调试命令 | `llm probe <model>`、`eval7 run <A|B|D|E> [model] [limit]`（结果写外部文件 eval7_*.json） | PASS |
 | 采集存储 | 设备外部私有目录 `Android/data/com.deskpet.eyes/files/captures/{audio/YYYY-MM-DD,index/YYYY-MM-DD.jsonl}`；DB `deskpet_capture.db`；默认30天/20GB | PASS（平均写 0.32~0.38ms/帧） |
+
+## 2026-12-25 小爱接入新增
+
+| 脚本/入口 | 用途 | 状态 |
+|---|---|---|
+| tools/xiaoai/tts_bridge.py | fnOS 轻量小爱 TTS 播报桥（`GET /health`、`POST /say`、`POST /reload`，复用 XiaoGPT 容器 miservice 与 token；不修改上游源码） | PASS（L15A 设备 ACCEPTED；LX05 ubus 101；需注意 token/OTP） |
+| tools/xiaoai/accept_xiaoai.py | 小爱接入自动化验收（14 项：health/models/非流式/SSE/XiaoGPT 真实请求/天气时间/双向共享记忆/提醒查询修改/短期隔离/不手机播放/主动播报去重/重启恢复/语音状态；附测试数据清理） | PASS 14/14，结果 tools/xiaoai/results/accept_xiaoai.json |
+| 手机局域网服务 | `GET /health`、`GET /v1/models`、`POST /v1/chat/completions`（SSE），默认 `0.0.0.0:18790`，仅局域网；Bearer Token→终端（默认 `xiaomi-lx06`，家庭共享） | PASS（PC/fnOS/容器实测） |
+| 调试命令（仅 Debug） | `lan state|on|off|start|stop|port <p>|model <m>|token|tokens|token add <id> <type> <name>|token reset <id>|recall <owner> <q>|bridge <url>`；`terminal chat <id> <text>|history <id>|trace|clear <id>`；`xiaomi say <text>|state` | PASS |
+| 设置页面板 | 小爱音箱接入：服务开关、IP/端口、运行状态、访问密钥展示/复制/重置、最近连接终端、主动播报桥地址 | PASS（打开/返回无崩溃） |
+| fnOS 部署 | 备份 `deepseek.json.bak-20261225`；新增 `duoduo.json`；`xiaogpt-l15a` 已切换（旧容器 `xiaogpt-l15a-deepseek` 保留可回退） | PASS（Chatbot 真实请求 1.35s） |

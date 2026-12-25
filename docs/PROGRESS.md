@@ -1,5 +1,47 @@
 # 项目进度
 
+更新时间：2026-12-25（小爱音箱接入：统一文本对话 + 局域网 OpenAI 兼容接口 + XiaoGPT 配置切换 + 主动播报适配）
+
+## 2026-12-25 小爱音箱接入（vivo 真机 + fnOS XiaoGPT 实测；14/14 自动验收 PASS；真人听感/实说待集中验收）
+
+**环境实测（只读探测，未输出账号/密码/Cookie/Key/Token）**
+- fnOS 现有 XiaoGPT 镜像 `71dce8d010f2`，较新版本（republic 模型库 + miservice 3.0.1，支持 `api_base/api_format/stream/mute_xiaoai/keyword/tts`，无 `--keyword` CLI 只有配置文件 keyword）。
+- 现有容器 `xiaogpt-l15a`（L15A）、`xiaogpt-s12a`（S12A），配置 `deepseek.json`（`deepseek:deepseek-flash`, `api_format=chat`, `stream=true`, `mute_xiaoai=true`）；账号设备列表实测为 **S12A / L15A / LX05，未发现 LX06**（需与用户确认实际型号/目标音箱）。
+- 配置变更前均已备份 `deepseek.json.bak-20261225`；新增 `duoduo.json`（`openai:duoduo`、`api_base=http://192.168.31.253:18790/v1`、`api_format=chat`、`stream=true`、`mute_xiaoai=true`、`prompt=""`、`keyword=["朵朵"]`、`tts=mi`）；`xiaogpt-l15a` 已切换到 `duoduo.json`，原容器保留为 `xiaogpt-l15a-deepseek`（停止状态可回退）。
+
+**手机端实现（复用现有记忆/人格/工具/模型网关/统计/采集，不引入框架/新数据库）**
+- `core/chat/TerminalRegistry.kt`：Bearer Token→终端映射（默认 `xiaomi-lx06`，家庭共享，Token 持久化且不写日志）、端口/开关/主动播报桥地址、最近连接终端统计。
+- `core/chat/UnifiedChatService.kt`：统一文本对话入口（文本/终端ID/类型/会话ID/身份/时间戳/请求ID）；复用 `VoiceStore.systemPrompt`、`TimeProvider`、`PersonaEngine`、`ContextBuilder`、`MemoryManager/MemoryDecisionEngine`、`ToolRegistry/ToolExecutor`、`LlmGateway.compatibleChat`（新增 OpenAI 兼容 + tools/tool_calls）、`RuntimeStats`、`CaptureStore` 快照；按 `term:<id>` 独立短期会话，长期记忆/人格/任务共享；身份默认家庭共享、不继承桌宠声纹说话人，支持“我是XX”花名册声明与身份不明拒绝家庭留言；`save_memory` 共享强制 + 显式“记住…”漏调工具时确定性补调同一写入入口；请求 `request_id`/请求体摘要幂等去重。
+- `core/chat/LocalOpenAiServer.kt`：纯 `ServerSocket` 轻量 HTTP（默认 `0.0.0.0:18790`，仅局域网）；`GET /health`、`GET /v1/models`、`POST /v1/chat/completions`（非流式 + SSE chunked）；Bearer Token 识别终端；不触碰 VoiceSession/音频。
+- 设置页新增“小爱音箱接入”面板：服务开关、IP/端口、运行状态、访问密钥展示/复制/重置、最近连接终端、主动播报桥地址；`CoreBootstrap` 按配置自启动，App 重启后恢复。
+- `core/tts/XiaomiSpeaker.kt` + 工具 `xiaomi_speak`：调用 fnOS 轻量桥 `POST /say`；回执分级 `ACCEPTED / playing=unknown / done=unknown`，不伪造完成；`dedupe_key/文本` TTL 30 分钟防重复播报。
+- 上下文隔离修复：`PendingRecall.recent` 增加按会话过滤，避免小爱/其他终端短期对话串入桌宠或其他终端；`ContextBuilder` 保留当天并行修复的身份未确认近期对话注入逻辑；`ChatStore` 统计排除 `text:terminal` 会话。
+
+**fnOS 侧轻量适配（独立于朵朵核心，不改上游源码）**
+- `tools/xiaoai/tts_bridge.py`：宿主 Python 标准库 HTTP 桥（端口 18791），复用 XiaoGPT 容器内 miservice 与 token，worker 带 12s 超时；`GET /health`、`POST /say`、`POST /reload`；当前以 `xiaogpt-l15a` 容器 + L15A 设备运行（`http://192.168.31.161:18791`）。
+- 实测：L15A 设备接受播报（`ACCEPTED`，约 0.6~0.8s）且去重生效；LX05 设备 MiNA 返回 `ubus code 101`；S12A/LX05 TTS 未通；小米 token 易失效（worker 使用容器有效 token 可恢复，失效时会触发登录 OTP 失败，避免重复自动重试）。
+
+**验收（`tools/xiaoai/accept_xiaoai.py`，结果 `tools/xiaoai/results/accept_xiaoai.json`）**
+- 14/14 PASS：fnOS 访问手机 health、health/models、非流式、SSE、XiaoGPT 真实 Chatbot（读取容器 `/config/duoduo.json`）、天气/时间、 小爱→桌宠共享记忆、桌宠→小爱共享记忆、小爱创建提醒+桌宠查询修改（另以空任务列表复测创建→查询→顺延 10 分钟→取消）、两终端短期隔离、不触发手机播放、主动播报+去重、强制停止重启恢复、语音状态正常。
+- 延迟：非流式 1.2~1.5s、SSE 1.6~1.8s、XiaoGPT 真实请求 1.35s、天气 4.7s（含工具）、时间 0.9s；主动播报接受 0.8s。
+- 回归：`dev.py smoke` 中 Mock 语音事件链/流式音频/转录入库/SQLite 全部 PASS；仅“双击手势”FAIL（本机 logcat 输出为空导致断言看不到 `DOUBLE_TAP`，非语音链路问题）。
+- 测试数据已清理（软删除测试记忆、取消测试提醒、清理测试终端会话，保留长期真实数据）；Token/账号/密码未写入文档或提交。
+
+**尚未解决**
+- 账号下未发现 LX06（实际为 S12A/L15A/LX05）；需用户确认目标音箱型号；`xiaogpt-l15a` 当前按 L15A 切换，LX06 容器待确认设备后新建。
+- 真实音箱听感、现场说“小爱同学 朵朵…”以及 TTS 播放完成回执（MiNA 仅能确认 accepted，无法确认播放完成）留待集中实测。
+- 小米 token 刷新/失效需人工处理（OTP 验证码无法在容器内交互输入）；现有 s12a 容器 token 丢失后需重新注入有效 token 或重新登录。
+- 自动记忆整理（MemoryConsolidator）仍由语音会话结束触发，文本终端仅做 `processUserMessage` 标记与工具即时保存；后续可接文本触发批量整理。
+
+更新时间：2026-12-25（修复跨会话对话上下文注入：最近对话记录被身份过滤/预算截断）
+
+## 2026-12-25 语音上下文注入修复（vivo 真机；语音真人复核 NOT TESTED）
+
+- 排查：文本终端 `UnifiedChatService` 显式带同终端最近 10 条 history；语音同一 WebSocket 连接内由云端保留上下文；跨连接/新会话依赖 `ContextBuilder.buildForSession` 注入。真机 capture 快照中所有语音 session 的 system_prompt 均为 `hist=False`（无“最近对话记录”）：① `recentHistoryScoped` 在说话人身份未确认时直接返回空；② 历史块排在最后被 `take(budgetChars)` 截掉（语义门控预算 1000，实测 1078 chars 已无历史）。
+- 修复：`ContextBuilder` 身份未确认时只注入未归属/未知说话人（`speaker IS NULL/''/unknown`）的近期对话，不注入已确认成员的私人历史；最近对话记录按预算单独预留（≤500 chars、预算 40%，从最新向前保留）；核心画像去重与各块限长，时间线按整行截断；`VoiceSession` 上下文预算 门控 1000→1600、普通 1800→2000、身份刷新 1500→1800。
+- 验证：`python tools/dev.py build && deploy` 后真机 `mem ctx` 返回 `chars=1067 has_history=True`，含最近对话 8 条（未归属身份下）；文本终端 history 逻辑不变。
+- 备注：真机多数语音消息 speaker 为空（成员声纹名异常/识别率低），已确认身份时仍未归属消息不会注入；是否允许已确认成员看到未归属近期对话需确认；建议重录声纹。临时构建规避 Kotlin daemon AccessDenied 使用 `kotlin.compiler.execution.strategy=in-process`，已恢复 `gradle.properties`。
+
 更新时间：2026-12-24（Phase 7.10～7.13：真实数据采集、单次朵朵唤醒、对话智力评估、远场拾音）
 
 ## 2026-12-24 Phase 7.10～7.13（详见 docs/PHASE7_TODO.md 后半部分）

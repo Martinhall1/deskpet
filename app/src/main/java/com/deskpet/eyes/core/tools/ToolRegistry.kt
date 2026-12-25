@@ -105,7 +105,7 @@ object ToolRegistry {
         .put(
             fn(
                 "update_task",
-                "修改已有任务的时间、标题、内容或重复规则。用户接着说“改成八点/再晚十分钟/提前半小时”等对同一任务的连续修改时，用 task_id='latest' 或刚才的 task_id，不要新建任务；只改时间的顺延/提前用 shift_minutes。",
+                "修改已有任务的时间、标题、内容或重复规则。连续修改刚创建/刚修改的任务时用 task_id='latest'（只作用于当前终端/会话最近处理的任务；跨终端修改请先 list_tasks 再传具体 task_id），不要新建任务；只改时间的顺延/提前用 shift_minutes。",
                 JSONObject()
                     .put("task_id", p("string", "任务 ID；可先 list_tasks；连续修改刚创建/刚改的任务可传 latest"))
                     .put("title", p("string", "新标题"))
@@ -119,7 +119,7 @@ object ToolRegistry {
         .put(
             fn(
                 "cancel_task",
-                "取消指定任务；用户说“算了/不用了/取消了”指刚创建或刚修改的任务时可传 task_id='latest'；取消全部必须 task_id='all' 且 confirm=true，并先征得用户明确确认。",
+                "取消指定任务；用户说“算了/不用了/取消了”指刚创建或刚修改的任务时可传 task_id='latest'（仅当前终端/会话最近任务；跨终端请先 list_tasks 传具体 id）；取消全部必须 task_id='all' 且 confirm=true，并先征得用户明确确认。",
                 JSONObject()
                     .put("task_id", p("string", "任务 ID、latest 或 all"))
                     .put("confirm", p("boolean", "批量取消已确认")),
@@ -306,6 +306,16 @@ object ToolRegistry {
                 "acknowledge_message",
                 "当前说话人确认已收到刚才转达的留言（“知道了/收到了”）。",
                 JSONObject(),
+            )
+        )
+        .put(
+            fn(
+                "deep_think",
+                "复杂问题辅助思考：需要多步规划、方案比较、利弊分析、解释复杂概念、长上下文推理或连续追问时调用更强的文本模型协助；简单闲聊、时间/天气、查信息、设提醒不要调用。返回的结论由你用自己的自然口语表达，不要照搬长篇文字。",
+                JSONObject()
+                    .put("question", p("string", "需要深入分析/规划/比较的问题"))
+                    .put("context", p("string", "可选：相关背景、已确认条件、用户偏好")),
+                listOf("question"),
             )
         )
         .put(

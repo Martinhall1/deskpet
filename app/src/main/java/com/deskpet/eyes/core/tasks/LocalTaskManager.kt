@@ -30,6 +30,68 @@ class LocalTaskManager(private val ctx: Context) {
     private val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private fun db() = DeskPetDb.get(appCtx).writableDatabase
 
+    /** Phase 8：任务最近一次被创建/修改的来源作用域（"voice" 或 "term:<终端ID>"），用于 latest 精确解析。 */
+    @Volatile var scopeKey: String = "voice"
+
+    private fun recordTaskScope(taskId: String) {
+        try {
+            val p = appCtx.getSharedPreferences("deskpet_task_scope", Context.MODE_PRIVATE)
+            val m = try { JSONObject(p.getString("map", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            m.put(taskId, scopeKey.ifBlank { "voice" } + "|" + System.currentTimeMillis())
+            if (m.length() > 300) {
+                val keys = m.keys().asSequence().sortedBy { k ->
+                    m.optString(k).substringAfter('|').toLongOrNull() ?: 0L
+                }
+                for (k in keys.take(m.length() - 300)) m.remove(k)
+            }
+            p.edit().putString("map", m.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun taskOpen(id: String): Boolean = try {
+        db().rawQuery("SELECT status FROM tasks WHERE id=? AND deleted_at IS NULL", arrayOf(id)).use { c ->
+            c.moveToFirst() && c.getString(0) == "open"
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Phase 8：latest 只解析当前终端/会话最近创建或修改的任务，避免误改其他终端或无关任务。
+     * - 终端（term:*）：只认该终端创建/修改过的 open 任务；没有就返回空让模型先 list_tasks；
+     * - 语音（voice）：优先本人当前会话映射，其次兼容未映射的旧任务；不会抢改其他终端的任务。
+     */
+    private fun latestScopedOpenTaskId(): String {
+        val scope = scopeKey.ifBlank { "voice" }
+        try {
+            val p = appCtx.getSharedPreferences("deskpet_task_scope", Context.MODE_PRIVATE)
+            val m = try { JSONObject(p.getString("map", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            val cands = m.keys().asSequence()
+                .filter { m.optString(it).substringBefore('|') == scope }
+                .sortedByDescending { m.optString(it).substringAfter('|').toLongOrNull() ?: 0L }
+                .toList()
+            for (id in cands) if (taskOpen(id)) return id
+            if (scope == "voice") {
+                // 兼容历史未映射任务（旧版本全部来自语音）；已被其他终端映射的任务不参与
+                try {
+                    db().rawQuery(
+                        "SELECT id FROM tasks WHERE status='open' AND deleted_at IS NULL ORDER BY updated_at DESC, created_at DESC LIMIT 20",
+                        null,
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            if (id.isNotBlank() && !m.has(id)) return id
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return ""
+    }
+
     data class TaskRow(
         val id: String,
         val title: String,
@@ -115,7 +177,8 @@ class LocalTaskManager(private val ctx: Context) {
             return error("schedule_failed", "系统闹钟调度失败，请检查闹钟/通知权限后重试")
         }
         val exact = canScheduleExact()
-        Log.i(TAG, "TASK_CREATED id=$taskId trigger=$triggerId at=$triggerAt iso=${TimeProvider.formatIso(triggerAt)} type=$taskType repeat=${canonicalRule(repeat)} exact=$exact")
+        recordTaskScope(taskId)
+        Log.i(TAG, "TASK_CREATED id=$taskId trigger=$triggerId at=$triggerAt iso=${TimeProvider.formatIso(triggerAt)} type=$taskType repeat=${canonicalRule(repeat)} exact=$exact scope=$scopeKey")
         return JSONObject()
             .put("ok", true)
             .put("task_id", taskId)
@@ -202,9 +265,9 @@ class LocalTaskManager(private val ctx: Context) {
         var taskId = args.optString("task_id").trim()
         // Phase 7.5：连续修改（改成八点/再晚十分钟）没带 id 时，默认指向最近创建/修改的进行中任务
         if (taskId.isEmpty() || taskId.equals("latest", true) || taskId == "刚才那个" || taskId == "上一个") {
-            taskId = latestOpenTaskId()
+            taskId = latestScopedOpenTaskId()
         }
-        if (taskId.isEmpty()) return error("missing_task_id", "需要 task_id，可先调用 list_tasks 查询")
+        if (taskId.isEmpty()) return error("missing_task_id", "当前终端没有可连续修改的最近任务，请先 list_tasks 查询具体 task_id")
         val existing = findTask(taskId) ?: return error("task_not_found", "找不到任务：$taskId")
         if (existing.status != "open") return error("task_not_open", "任务已结束或已取消")
         val now = System.currentTimeMillis()
@@ -290,7 +353,8 @@ class LocalTaskManager(private val ctx: Context) {
             return error("schedule_failed", "系统闹钟调度失败，已保留任务，回到前台后自动恢复")
         }
         val exact = canScheduleExact()
-        Log.i(TAG, "TASK_UPDATED id=$taskId at=${TimeProvider.formatIso(triggerAt)} exact=$exact")
+        recordTaskScope(taskId)
+        Log.i(TAG, "TASK_UPDATED id=$taskId at=${TimeProvider.formatIso(triggerAt)} exact=$exact scope=$scopeKey")
         return JSONObject()
             .put("ok", true)
             .put("task_id", taskId)
@@ -335,8 +399,8 @@ class LocalTaskManager(private val ctx: Context) {
             return JSONObject().put("ok", true).put("cancelled", n).put("message", "已取消 $n 个任务")
         }
         if (taskId.isEmpty()) return error("missing_task_id", "需要 task_id；取消全部请用 task_id=all 且 confirm=true")
-        val resolvedId = if (taskId.equals("latest", true) || taskId == "刚才那个" || taskId == "上一个") latestOpenTaskId() else taskId
-        if (resolvedId.isEmpty()) return error("task_not_found", "没有可取消的任务")
+        val resolvedId = if (taskId.equals("latest", true) || taskId == "刚才那个" || taskId == "上一个") latestScopedOpenTaskId() else taskId
+        if (resolvedId.isEmpty()) return error("task_not_found", "当前终端没有可取消的最近任务，请先 list_tasks 查询具体 task_id")
         val existing = findTask(resolvedId) ?: return error("task_not_found", "找不到任务：$taskId")
         cancelPendingReminders(resolvedId)
         try {

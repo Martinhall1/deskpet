@@ -346,6 +346,7 @@ class LocalOpenAiServer private constructor(ctx: Context) {
                 identity = "",
                 timestamp = System.currentTimeMillis(),
                 requestId = requestId,
+                dataClass = req.headers["x-data-class"]?.trim()?.lowercase() ?: "real",
             ),
             clientKey = clientKey,
         )

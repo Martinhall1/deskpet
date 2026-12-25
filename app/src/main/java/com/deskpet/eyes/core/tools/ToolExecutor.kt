@@ -43,8 +43,15 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
      */
     @Volatile var speakerOverrideProvider: (() -> com.deskpet.eyes.core.household.SpeakerId)? = null
 
+    /** Phase 8：工具调用来源终端（空=手机桌宠语音；如 "xiaomi-lx06"）。用于异步结果路由与 latest 作用域。 */
+    @Volatile var originTerminal: String = ""
+
     fun execute(name: String, args: JSONObject): JSONObject {
         val t0 = SystemClock.elapsedRealtime()
+        try {
+            tasks.scopeKey = if (originTerminal.isNotBlank()) "term:$originTerminal" else "voice"
+        } catch (_: Exception) {
+        }
         val res = try {
             when (name) {
                 "set_emotion" -> setEmotion(args)
@@ -58,6 +65,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "get_location" -> getLocation(args)
                 "get_weather" -> getWeather(args)
                 "search_information" -> searchInformation(args)
+                "deep_think" -> deepThink(args)
                 "create_task" -> tasks.create(args)
                 "list_tasks" -> tasks.list(args)
                 "update_task" -> tasks.update(args)
@@ -198,6 +206,33 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         }
     }
 
+    /**
+     * Phase 8：复杂分析/规划/比较/长上下文时，让更强文本模型辅助思考；简单问答不调用。
+     * 复用现有 LlmGateway（统一用量/费用/统计），结果由当前 Realtime/文本模型负责自然表达。
+     */
+    private fun deepThink(a: JSONObject): JSONObject {
+        val q = a.optString("question").trim().take(600)
+        if (q.isEmpty()) return error("missing_question")
+        val bg = a.optString("context").trim().take(600)
+        val user = if (bg.isBlank()) q else "背景：$bg\n问题：$q"
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content",
+                "你是朵朵的深度思考助手。请针对用户问题给出准确、可执行的分析，控制在 350 字以内：先给结论，再给2-4条核心理由/方案对比/步骤；" +
+                    "不要用 Markdown 标题、表格、星号或 emoji（结果会被口语化转述）；不确定或需要实时数据时明确指出，不要编造。"))
+            .put(JSONObject().put("role", "user").put("content", user))
+        val r = com.deskpet.eyes.core.ai.LlmGateway.get(appCtx).compatibleChat(
+            task = "deep_think", model = "qwen-plus", messages = messages, tools = null,
+            maxTokens = 480, temperature = 0.4, timeoutSec = 30, budgeted = false,
+        )
+        if (!r.ok || r.content.isBlank()) {
+            return error(r.error.ifBlank { "deep_think_failed" })
+                .put("message", "深入思考暂时不可用，可以用自己的判断先回答，并说明不确定")
+        }
+        return ok().put("answer", r.content.trim().take(1800))
+            .put("model", r.model).put("ms", r.ms)
+            .put("tokens_in", r.tokensIn).put("tokens_out", r.tokensOut)
+    }
+
     private fun searchInformation(a: JSONObject): JSONObject {
         val q = a.optString("query").trim()
         if (q.isEmpty()) return error("missing_query")
@@ -209,7 +244,8 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         if (settings.asyncSearchEnabled) {
             // P4.9 慢任务后台执行：工具毫秒级返回「正在查询」，结果稍后主动告知
             val t0 = SystemClock.elapsedRealtime()
-            val ack = com.deskpet.eyes.core.tasks.AsyncTaskCenter.submitSearch(appCtx, q, fresh, refresh)
+            val origin = if (originTerminal.isNotBlank()) "term:$originTerminal" else "voice"
+            val ack = com.deskpet.eyes.core.tasks.AsyncTaskCenter.submitSearch(appCtx, q, fresh, refresh, origin)
             recordLat("search_ack", SystemClock.elapsedRealtime() - t0)
             return ack
         }
@@ -522,7 +558,8 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
         val prefs = com.deskpet.eyes.core.prefs.UserPreferences
         val action = a.optString("action", "set").trim().lowercase().ifBlank { "set" }
         val owner = try {
-            com.deskpet.eyes.core.household.MemoryScopeContext.owner.ifBlank {
+            // Phase 8：优先使用当前线程/终端作用域身份，避免读到手机全局最近说话人
+            com.deskpet.eyes.core.household.MemoryScopeContext.currentOwner.ifBlank {
                 currentSpeaker().id.takeIf { it != "unknown" } ?: ""
             }
         } catch (_: Exception) {

@@ -153,7 +153,9 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
         return if (!scope.identityKnown) {
             "(owner='')" to emptyList()
         } else {
-            "(owner IN ('', ?) AND owner_pending=0)" to listOf(scope.currentOwner)
+            // Phase 8：已确认身份也必须能读取家庭共享/未归属待确认(owner='')的长期事实，
+            // 否则身份未知时保存的“女朋友叫XX”等记忆在声纹确认后反而消失（上下文丢失根因之一）。
+            "(owner IN ('', ?))" to listOf(scope.currentOwner)
         }
     }
 
@@ -375,7 +377,8 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
         return if (!scope.identityKnown) {
             "(owner='')" to emptyList()
         } else {
-            "(owner IN ('', ?) AND owner_pending=0)" to listOf(scope.currentOwner)
+            // Phase 8：与 memory 一致，已确认身份可读取家庭共享/待归属(owner='')画像，避免身份确认后信息丢失
+            "(owner IN ('', ?))" to listOf(scope.currentOwner)
         }
     }
 

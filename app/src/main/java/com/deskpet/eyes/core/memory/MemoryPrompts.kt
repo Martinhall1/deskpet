@@ -66,6 +66,13 @@ object MemoryPrompts {
 5. 纯查询/提问不得产生 ADD/UPDATE，只输出 SKIP 或不输出；遗忘用 FORGET 并填 target_memory_id 或明确 value；已解决事项用 RESOLVE 更新对应记忆/事件。
 6. 每条有效操作必须引用输入中真实存在的 source_message_ids；target_memory_id/target_entity_id/object_ref 只能引用输入里真实存在的 id，严禁编造。
 7. 没有值得记录的内容时输出 {"decisions":[],"events":[],"traits":[],"focus":[],"profile":[]}。
+8. 长期偏好 vs 单次需求/临时决定/假设/推测（必须严格区分）：
+   - 只有用户明确表达长期、反复、一般性偏好（如“我喜欢自然景观”“平时希望高铁五小时以内”“我最喜欢…”）才写 category=PREFERENCE；
+   - “这次旅行/这次预算两千/今天想吃…/后来决定去香港/换个地方”等单次需求、单次条件、临时决定、计划变更，属于对应 PLAN/EPISODIC/TEMPORARY 的条件/进展，绝不能写成永久偏好，也不能据此推断“用户不喜欢自然景观”等反向结论；假设/推测/转述用 evidence_type=INFERRED/UNCONFIRMED 或 SKIP。
+9. 新信息不自动否定旧信息：只更新用户实际改变的那一个对象/字段；用户没有否定的条件必须保留。
+   - 例如旧记忆“喜欢自然景观”“希望高铁五小时以内”+ 新消息“后来我决定去香港”：只更新该次旅行计划（如目的地=香港），保留自然景观偏好与高铁五小时条件，不得 UPDATE/SUPERSEDE/FORGET 这些偏好。
+   - 目的地、时间、预算等变更用 UPDATE/SUPERSEDE 且 target_memory_id 只指向同一事项/计划的旧记忆；不要指向无关的偏好、交通习惯、家庭事实。
+10. 完成/取消/纠正：只结束用户明确完成或取消的那件事（events status=DONE/CANCELLED，或关闭对应计划记忆），保留其历史与有效时间；其他有效条件继续保留，已完成/取消事项不再作为待跟进事项。
 
 【输出前最后检查（必须逐项确认，缺一项都要补上）】
 A. 所有关系陈述都用了 LINK（不是 ADD/PROFILE/CORE）？关系变化/分手是否用了新 LINK 或 LINK+relation_status=ENDED？示例：{"action":"LINK","category":"RELATION","subject_ref":"SELF","predicate":"GIRLFRIEND","object_ref":"小雨","label":"女朋友","relation_status":"ACTIVE","evidence_type":"USER_STATED","source_message_ids":["消息id"]}；{"action":"LINK","category":"RELATION","subject_ref":"SELF","predicate":"PET","object_ref":"团子","label":"宠物","relation_status":"ACTIVE","evidence_type":"USER_STATED","source_message_ids":["消息id"]}；“我们今天领证了”→ LINK SPOUSE（label 妻子/丈夫，仅当原文出现结婚/领证/登记时）；“她答应了求婚”不产生 SPOUSE。

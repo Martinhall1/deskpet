@@ -41,7 +41,7 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("diary gen") || cmd.startsWith("mem2 index") || cmd.startsWith("llm chat") ||
             cmd.startsWith("eval7") || cmd.startsWith("llm probe") ||
             // 小爱接入：真实模型调用 / 小爱播报请求
-            cmd.startsWith("terminal chat") || cmd.startsWith("xiaomi say")
+            cmd.startsWith("terminal chat") || cmd.startsWith("xiaomi say") || cmd.startsWith("p8 llm")
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -90,6 +90,9 @@ class DebugReceiver : BroadcastReceiver() {
                 )
                 """{"ok":true,"opened":"settings"}"""
             }
+
+            // Phase 8：上下文/记忆诊断（只看摘要与命中，不落盘）
+            cmd == "p8" || cmd.startsWith("p8 ") -> p8Result(context, cmd)
 
             // 小爱接入：局域网 OpenAI 接口 / 终端对话 / 小爱主动播报
             cmd == "lan" || cmd.startsWith("lan ") -> lanResult(context, cmd)
@@ -2812,6 +2815,85 @@ class DebugReceiver : BroadcastReceiver() {
         }
     }
 
+    // ---------------- Phase 8 诊断 ----------------
+
+    private fun p8Result(context: Context, cmd: String): String {
+        return try {
+            val rest = cmd.removePrefix("p8").trim()
+            when {
+                rest.startsWith("ctx") -> {
+                    // p8 ctx <owner|-> <query> [expect]
+                    val p = rest.removePrefix("ctx").trim().split(Regex("\\s+"), limit = 3)
+                    val ownerRaw = p.getOrElse(0) { "-" }
+                    val owner = if (ownerRaw == "-") "" else ownerRaw
+                    val query = p.getOrElse(1) { "" }
+                    val expect = p.getOrElse(2) { "" }
+                    val conv = com.deskpet.eyes.core.conversation.ConversationManager(context).currentId()
+                    val cb = com.deskpet.eyes.core.memory.ContextBuilder(context)
+                    val text = com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(owner) {
+                        cb.buildForSession(conv, -1L, 2200, query)
+                    }
+                    val ids = cb.takeLastRecallIds()
+                    val arr = org.json.JSONArray()
+                    for (id in ids.take(12)) arr.put(id)
+                    org.json.JSONObject()
+                        .put("ok", true).put("owner", owner.ifBlank { "shared" })
+                        .put("chars", text.length)
+                        .put("has_history", text.contains("最近对话记录"))
+                        .put("has_pending", text.contains("待整理"))
+                        .put("has_other_topics", text.contains("其他终端最近聊到"))
+                        .put("expect", expect)
+                        .put("expect_found", expect.isNotBlank() && text.contains(expect))
+                        .put("recalled_count", ids.size).put("recalled_ids", arr)
+                        .put("history_line_count", text.lines().count { it.startsWith("用户：") || it.startsWith("朵朵：") })
+                        .toString()
+                }
+                rest.startsWith("applydec ") -> {
+                    // p8 applydec <target_id> <category> <value>：用合成决策验证 Writer 结构保护（不建事件）
+                    val p = rest.removePrefix("applydec").trim().split(Regex("\\s+"), limit = 3)
+                    val target = p.getOrElse(0) { "" }
+                    val category = p.getOrElse(1) { "PLAN" }
+                    val value = p.getOrElse(2) { "" }
+                    if (target.isBlank() || value.isBlank()) return """{"ok":false,"error":"usage: p8 applydec <target_id> <category> <value>"}"""
+                    val arr = org.json.JSONArray().put(
+                        org.json.JSONObject().put("action", "SUPERSEDE").put("category", category)
+                            .put("subject_ref", "SELF").put("subject", "SELF")
+                            .put("predicate", "plan").put("key", "plan")
+                            .put("value", value).put("target_memory_id", target)
+                            .put("evidence_type", "USER_STATED").put("confidence", 0.95).put("importance", 0.8)
+                    )
+                    val mm = com.deskpet.eyes.core.memory.MemoryManager(context)
+                    val r = com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner("owner_male") {
+                        mm.applyDecisions(arr, "p8:test", "test", "owner_male", null, autoEvents = false)
+                    }
+                    r.put("ok", r.optBoolean("ok", true)).toString()
+                }
+                rest.startsWith("llm ") -> {
+                    // p8 llm <model> <question>：真实模型单轮对比（用于 Realtime 代理/增强文本评估）
+                    val p = rest.removePrefix("llm").trim().split(Regex("\\s+"), limit = 2)
+                    val model = p.getOrElse(0) { "qwen-flash" }
+                    val q = p.getOrElse(1) { "" }
+                    if (q.isBlank()) return """{"ok":false,"error":"usage: p8 llm <model> <question>"}"""
+                    val gw = com.deskpet.eyes.core.ai.LlmGateway.get(context)
+                    val settings = com.deskpet.eyes.voice.VoiceStore(context).load()
+                    val sys = settings.systemPrompt
+                    val msgs = org.json.JSONArray()
+                        .put(org.json.JSONObject().put("role", "system").put("content", sys))
+                        .put(org.json.JSONObject().put("role", "user").put("content", q))
+                    val r = gw.compatibleChat("eval", model, msgs, null, 600, 0.5, 45, false)
+                    val cost = com.deskpet.eyes.core.ai.LlmGateway.ModelCatalog.estimate(model, r.tokensIn, r.tokensOut)
+                    org.json.JSONObject().put("ok", r.ok).put("model", model).put("ms", r.ms)
+                        .put("tokens_in", r.tokensIn).put("tokens_out", r.tokensOut)
+                        .put("cost_est_cny", Math.round(cost * 10000.0) / 10000.0)
+                        .put("text", r.content).put("error", r.error).toString()
+                }
+                else -> """{"ok":false,"error":"usage: p8 ctx | p8 llm | p8 applydec"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
     // ---------------- 小爱接入调试 ----------------
 
     private fun lanResult(context: Context, cmd: String): String {
@@ -2864,6 +2946,10 @@ class DebugReceiver : BroadcastReceiver() {
                                 .put("token", t.token)).toString()
                     }
                 }
+                rest.startsWith("token remove ") -> {
+                    val id = rest.removePrefix("token remove ").trim()
+                    org.json.JSONObject().put("ok", reg.remove(id)).put("id", id).toString()
+                }
                 rest.startsWith("token reset ") -> {
                     val id = rest.removePrefix("token reset ").trim()
                     val t = reg.resetToken(id)
@@ -2913,6 +2999,7 @@ class DebugReceiver : BroadcastReceiver() {
                             com.deskpet.eyes.core.chat.UnifiedChatRequest(
                                 text = text, terminalId = terminalId, terminalType = "text",
                                 requestId = "dbg-" + System.currentTimeMillis(),
+                                dataClass = "debug",
                             )
                         )
                         org.json.JSONObject().put("ok", r.ok).put("reply", r.reply).put("model", r.model)

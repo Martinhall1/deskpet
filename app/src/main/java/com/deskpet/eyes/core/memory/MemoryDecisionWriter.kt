@@ -438,6 +438,12 @@ class MemoryDecisionWriter(private val ctx: Context) {
             store.confirmInferences(b.owner, pendingWrite(b), content, src)
             return base.put("status", "duplicate").put("ok", true).put("written", true).put("memory_id", old.id)
         }
+        // Phase 8：跨类别结构保护 —— 计划/单次决定/事实类更新不得覆盖长期偏好；
+        // 遇到“决定去香港”等新计划时按新增保存，旧偏好与其他未被否定条件继续有效。
+        if (old.type == MemoryType.PREFERENCE && d.category != "PREFERENCE" && d.category != "RELATION") {
+            val added = handleAdd(base, d.copy(action = "ADD", targetMemoryId = null), b, src, tombstones, engine, autoEvents)
+            return added.put("preference_preserved", old.id)
+        }
         // 关系记忆/关系变化更新：走 LINK（保留历史并结束旧关系）；若旧只是关系描述文本，成功建立关系后关闭旧描述
         val rel = relationOfMemory(old.id)
         val decisionRelLike = d.category == "RELATION" ||

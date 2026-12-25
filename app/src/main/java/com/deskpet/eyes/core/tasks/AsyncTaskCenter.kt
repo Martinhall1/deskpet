@@ -32,6 +32,8 @@ data class AsyncJob(
     var error: String = "",
     var resultJson: String = "",
     var sources: Int = 0,
+    /** Phase 8：任务来源；"voice"=手机桌宠语音，其他（如 "term:xiaomi-lx06"）=终端，结果必须回到对应终端。 */
+    val origin: String = "voice",
 )
 
 object AsyncTaskCenter {
@@ -51,6 +53,10 @@ object AsyncTaskCenter {
     @Volatile private var appCtx: Context? = null
     /** 结果投递回调：返回 true 表示已成功送达（会话内或语音播报），false 则留在待投递队列。 */
     @Volatile var onResult: ((AsyncJob) -> Boolean)? = null
+    /** Phase 8：终端来源（小爱）异步结果投递回调；绝不会再落到手机语音播报。 */
+    @Volatile var onTerminalResult: ((AsyncJob) -> Boolean)? = null
+    /** Phase 8：终端结果无法立即送达时由终端侧暂存（下次请求带回），不进手机待播队列。 */
+    @Volatile var onTerminalUndelivered: ((AsyncJob) -> Unit)? = null
 
     fun init(ctx: Context) {
         if (appCtx == null) appCtx = ctx.applicationContext
@@ -63,16 +69,23 @@ object AsyncTaskCenter {
     /**
      * 提交联网查询。返回给模型的 ack（毫秒级），结果通过 [onResult] 异步投递。
      */
-    fun submitSearch(ctx: Context, query: String, freshness: String, refresh: Boolean): JSONObject {
+    fun submitSearch(
+        ctx: Context,
+        query: String,
+        freshness: String,
+        refresh: Boolean,
+        origin: String = "voice",
+    ): JSONObject {
         init(ctx)
         val q = query.trim()
-        val key = "search|" + q.lowercase() + "|" + freshness
+        val org = origin.trim().ifBlank { "voice" }
+        val key = "search|" + org + "|" + q.lowercase() + "|" + freshness
         val existing = inflight[key]
         if (existing != null) {
-            Log.i(TAG, "ASYNC_DEDUP key=${q.take(20)} id=${existing.id}")
+            Log.i(TAG, "ASYNC_DEDUP key=${q.take(20)} origin=$org id=${existing.id}")
             return ack(existing, dedup = true)
         }
-        val job = AsyncJob(id = newId(), kind = "SEARCH", key = key, query = q)
+        val job = AsyncJob(id = newId(), kind = "SEARCH", key = key, query = q, origin = org)
         return start(job) {
             val r = InformationProvider(ctx.applicationContext).search(q, freshness, refresh)
             // 已被用户取消：丢弃迟到结果，不覆盖状态、不投递
@@ -137,13 +150,27 @@ object AsyncTaskCenter {
                         "ASYNC_DONE kind=${job.kind} id=${job.id} state=${job.state} answer_ms=$ms " +
                             "sources=${job.sources} query=${job.query.take(20)}",
                     )
-                    if (job.notify && job.state == "DONE") {
-                        val delivered = try {
-                            onResult?.invoke(job) ?: false
-                        } catch (_: Exception) {
-                            false
+                    val extraNotifyFailed = job.origin.isNotBlank() && job.origin != "voice" && job.state == "FAILED"
+                    if (job.notify && (job.state == "DONE" || extraNotifyFailed)) {
+                        if (job.origin.isNotBlank() && job.origin != "voice") {
+                            // 终端来源：只回到对应终端，绝不进入手机语音待播队列
+                            val delivered = try {
+                                onTerminalResult?.invoke(job) ?: false
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (!delivered) {
+                                try { onTerminalUndelivered?.invoke(job) } catch (_: Exception) { }
+                            }
+                            Log.i(TAG, "ASYNC_DONE origin=${job.origin} delivered=$delivered")
+                        } else {
+                            val delivered = try {
+                                onResult?.invoke(job) ?: false
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (!delivered) enqueue(job)
                         }
-                        if (!delivered) enqueue(job)
                     }
                 }
             }

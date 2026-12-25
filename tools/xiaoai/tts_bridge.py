@@ -32,8 +32,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 WORKER_SRC = r'''
 import asyncio, json, os, sys
 
-WORKER_SRC_MARKER = True
-
 async def main():
     from aiohttp import ClientSession
     from miservice import MiAccount, MiNAService
@@ -45,17 +43,51 @@ async def main():
     hardware = str(init.get("hardware") or "LX06")
     mi_did = str(init.get("mi_did") or "")
     token_path = os.getenv("XIAOGPT_MI_TOKEN_PATH") or os.path.expanduser("~/.mi.token")
+
+    def load_token():
+        try:
+            with open(token_path, encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) and "micoapi" in d else None
+        except Exception:
+            return None
+
+    class NoWriteStore:
+        async def load_token(self):
+            return None
+        async def save_token(self, token=None):
+            # 只读复用主容器 token：绝不删除/覆盖 .mi.token，避免主实例被踢下线
+            return None
+
+    class ReadOnlyAccount(MiAccount):
+        async def login(self, sid):
+            # 禁止独立登录/发送 OTP 验证码；token 失效直接报错，由主 XiaoGPT 容器刷新
+            self._login_error = "login_disabled_bridge_readonly"
+            self.token = None
+            return False
+
     session = ClientSession()
     try:
-        account = MiAccount(session, os.getenv("MI_USER", ""), os.getenv("MI_PASS", ""), token_path)
+        account = ReadOnlyAccount(session, "", "", token_path)
+        account.token_store = NoWriteStore()
         mina = MiNAService(account)
+
+        async def refresh_token():
+            t = load_token()
+            account.token = t
+            return t
+
+        tok = await refresh_token()
+        if not tok:
+            print(json.dumps({"ready": False, "error": "token_missing_or_incomplete"}), flush=True)
+            return
         try:
-            devices = await mina.device_list()
+            devices = await asyncio.wait_for(mina.device_list(), timeout=12)
         except Exception as e:
             print(json.dumps({"ready": False, "error": (type(e).__name__ + ":" + str(e))[:160]}), flush=True)
             return
         device_id = ""
-        for h in devices:
+        for h in (devices or []):
             if mi_did:
                 if str(h.get("miotDID", "")) == mi_did:
                     device_id = str(h.get("deviceID", ""))
@@ -80,6 +112,7 @@ async def main():
             if not text:
                 print(json.dumps({"id": rid, "ok": False, "error": "empty_text"}), flush=True)
                 continue
+            await refresh_token()
             try:
                 await asyncio.wait_for(mina.text_to_speech(device_id, text), timeout=12)
                 print(json.dumps({"id": rid, "ok": True, "status": "accepted",
@@ -187,14 +220,11 @@ class Worker:
                 pass
 
     def say(self, text: str) -> dict:
-        if not self.ready:
-            # 仅对“未认证以外”的临时状态尝试重新拉起 worker，避免自动重试触发小米验证码
-            if "timeout" in self.last_error or "no_response" in self.last_error:
-                self.start()
+        # worker 只读 token、不会触发登录：容器重启/worker 退出时可直接安全重启恢复
+        if not self.ready or self.proc is None or self.proc.poll() is not None:
+            self.start()
             if not self.ready:
                 return {"ok": False, "error": self.last_error or "worker_not_ready"}
-        if not self.ready or self.proc is None or self.proc.poll() is not None:
-            return {"ok": False, "error": self.last_error or "worker_not_ready"}
         self.seq += 1
         rid = f"r{self.seq}"
         with self.lock:
@@ -242,6 +272,21 @@ def main() -> None:
     worker.start()
     print(json.dumps({"event": "bridge_start", "port": args.port, "container": args.container,
                       "state": worker.state()}, ensure_ascii=False), flush=True)
+
+    def monitor() -> None:
+        """容器重启/worker 退出后自动恢复（只读 token，不会触发登录或验证码）。"""
+        while True:
+            time.sleep(20)
+            try:
+                dead = worker.proc is None or worker.proc.poll() is not None
+                if not worker.ready or dead:
+                    worker.start()
+                    print(json.dumps({"event": "bridge_worker_recover", "state": worker.state()},
+                                     ensure_ascii=False), flush=True)
+            except Exception:
+                pass
+
+    threading.Thread(target=monitor, daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *a):  # noqa: A003 - silence default stderr access log with tokens

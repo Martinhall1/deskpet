@@ -1,5 +1,28 @@
 # 项目进度
 
+更新时间：2026-12-25（Phase 8 日常体验优化：小爱单实例/验证码冷却、上下文连续性、deep_think、记忆准确性、跨终端修复；验收 11/11 + 14/14）
+
+## 2026-12-25 Phase 8 日常体验优化（vivo 真机 + fnOS；真实音箱语音触发/听感待集中验收）
+
+**P0 小爱网络与验证码（根因 + 修复）**
+- 根因：同一账号多个 XiaoGPT 实例同时轮询（`xiaogpt-s12a` 无 token 持续报错 → `_retry → MiAccount.login → OTP SMS`）；`MiAccount.login` 失败会删除 `.mi.token`；TTS Bridge 独立 `MiAccount` 遇 401 会自动登录/删 token 且不重载主容器刷新的 token。
+- 修复：`tools/xiaoai/xiaogpt_guard.py` 停用旧实例并禁用自启（仅保留 `xiaogpt-l15a` duoduo.json）；认证失败/OTP 日志立即 `docker pause` 冷却，token 更新后自动恢复；`tts_bridge.py` 改只读账号（禁止登录、禁止写/删 token）、每请求重载 token、worker 超时+容器重启自恢复；`probe_xiaomi.py` 只读验证 device_list 与 conversation HTTP 200。账号设备仍为 S12A/L15A/LX05（无 LX06）。
+
+**P0 上下文连续性（根因 + 修复）**
+- 根因：真机 `owner_pending=1` 的待归属记忆（“女朋友叫蓝英晓”）在身份已确认时被 `ownerClause` 隐藏；语音转录多数 `speaker=''`，已确认身份时历史/未整理消息又被过滤；历史块仅 ~500 字/8 条；异步刷新未绑定身份且可能旧结果覆盖。
+- 修复：`SqliteRepositories` 已知身份可读家庭共享/待归属 memory/profile；`ContextBuilder` 已知身份历史与 PendingRecall 包含本人+未归属消息、历史块 ~850 字/16 条优先保留最新回答、未整理消息独立预留预算（最多 8 条）；跨终端话题仅在明确跨终端语义+关键词重叠时注入（不串话）；`UnifiedChatService` 文本消息累计 4 条触发异步整理（仅 real 数据）；`VoiceSession` 刷新绑定身份+序号防覆盖；采集 `recalled_memory_ids/context_hash/identity/feedback`。
+
+**P0 回答智力 / P1 记忆准确性 / P1 跨终端**
+- 新增 `deep_think` 工具（复杂问题调用 qwen-plus 辅助，350 字内，简单问题不调用）；同题对比：fast 代理 ~4.1s/¥0.0006，增强 ~10.2s/¥0.0011，deep_think ~6~7s。
+- `MemoryPrompts` 契约新增长期偏好/单次决定/假设区分、只更新实际改变项、未否定条件保留；`MemoryDecisionWriter` 禁止不同类别覆盖旧 PREFERENCE（改新增并保留旧值）。
+- 偏好工具读 `MemoryScopeContext.currentOwner`；`latest` 任务按终端/会话作用域；小爱异步搜索结果路由回小爱 TTS+终端对话（绝不手机播报）；工具级幂等 + 模型漏调提醒/查询工具时一次纠正重试；验收脚本按唯一 nonce/精确 ID 清理。
+
+**验收**
+- `tools/phase8/accept_p8.py`：**11/11 PASS**（A 连续追问/B 重启接续/C 条件继承/D 即时记忆/E 人物关系/F 跨终端三项/G 模型对比/H 小爱稳定性/I 记忆偏好保护）；`tools/xiaoai/accept_xiaoai.py`：**14/14 PASS**；结果 JSON 本地留存不入 Git。
+- 延迟：终端对话 1.0~3.0s（复杂规划 8~16s，含 deep_think 场景 ~6s）；XiaoGPT 真实请求 1.4~2.0s；主动播报接受 ~0.9~1.4s。
+- `dev.py smoke`：Mock 语音事件链/流式/转录/SQLite PASS；双击手势仍因本机 logcat 输出为空导致断言失败（非语音链路）。
+- APK：97,100 KB（与 Phase 7 基线持平，无新增依赖）。测试终端/Token/任务/记忆已清理，真实数据保留。
+
 更新时间：2026-12-25（小爱音箱接入：统一文本对话 + 局域网 OpenAI 兼容接口 + XiaoGPT 配置切换 + 主动播报适配）
 
 ## 2026-12-25 小爱音箱接入（vivo 真机 + fnOS XiaoGPT 实测；14/14 自动验收 PASS；真人听感/实说待集中验收）

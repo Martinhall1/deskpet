@@ -123,3 +123,15 @@
 | 调试命令（仅 Debug） | `lan state|on|off|start|stop|port <p>|model <m>|token|tokens|token add <id> <type> <name>|token reset <id>|recall <owner> <q>|bridge <url>`；`terminal chat <id> <text>|history <id>|trace|clear <id>`；`xiaomi say <text>|state` | PASS |
 | 设置页面板 | 小爱音箱接入：服务开关、IP/端口、运行状态、访问密钥展示/复制/重置、最近连接终端、主动播报桥地址 | PASS（打开/返回无崩溃） |
 | fnOS 部署 | 备份 `deepseek.json.bak-20261225`；新增 `duoduo.json`；`xiaogpt-l15a` 已切换（旧容器 `xiaogpt-l15a-deepseek` 保留可回退） | PASS（Chatbot 真实请求 1.35s） |
+
+## Phase 8 新增（日常体验优化）
+
+| 脚本/入口 | 用途 | 状态 |
+|---|---|---|
+| tools/xiaoai/xiaogpt_guard.py | 单实例守卫 + 认证失败冷却（检测 Auth/OTP 日志自动 pause；token 更新自动恢复；停用旧容器） | PASS（s12a 已停用；无新增认证失败） |
+| tools/xiaoai/probe_xiaomi.py | 只读探测小米 token/device_list/会话轮询（禁止登录/写 token，不回显完整 deviceID） | PASS（conversation HTTP 200） |
+| tools/xiaoai/tts_bridge.py（升级） | 只读复用 token（不登录/不删 token）、每请求重载、超时、容器重启自动恢复 | PASS（H 项 token 文件未改写、say ACCEPTED） |
+| tools/phase8/accept_p8.py | Phase 8 自动化验收 A-I（连续追问/重启接续/条件继承/即时记忆/人物关系/跨终端/模型对比/稳定性/记忆保护），唯一 nonce 精确清理 | PASS 11/11（结果本地 tools/phase8/results） |
+| 调试命令（仅 Debug） | `p8 ctx <owner\|-> <query> [expect]`、`p8 llm <model> <question>`、`p8 applydec <target> <cat> <value>`；`lan token remove <id>` | PASS |
+| 业务工具新增 | `deep_think`（复杂问题调用 qwen-plus 辅助，简单问题不调用） | PASS（~6s / 343 字） |
+| 采集新增 | `terminal_turn`/`memory_recall`/`terminal_async_result`/`user_feedback_signal`；`X-Data-Class` 区分 real/auto_test/debug | PASS |

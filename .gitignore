@@ -43,3 +43,4 @@ __pycache__/
 
 # 小爱接入验收结果（含真实对话回复样本，仅本地留存，不入库）
 tools/xiaoai/results/
+tools/phase8/results/

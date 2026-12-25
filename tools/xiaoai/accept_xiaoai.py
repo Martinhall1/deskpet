@@ -89,7 +89,8 @@ def chat(token: str, text: str, request_id: str = "", stream: bool = False):
     if request_id:
         payload["request_id"] = request_id
     url = BASE + "/v1/chat/completions"
-    hdrs = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
+    hdrs = {"Content-Type": "application/json", "Authorization": "Bearer " + token,
+            "X-Data-Class": "auto_test"}
     req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=hdrs)
     t0 = time.time()
     try:
@@ -127,8 +128,9 @@ def main() -> int:
     token = phone_token()
     checks = []
     latencies = {}
-    created_mem_terms = []
-    created_task_titles = []
+    nonce = time.strftime("%H%M%S") + "-" + str(int(time.time() * 1000) % 1000)
+    created_mem_ids = []
+    created_task_ids = []
     terminals_used = ["xiaomi-lx06", "local-text2"]
 
     def add(name, ok, detail, ms=None):
@@ -196,32 +198,38 @@ asyncio.run(main())
     add("6_xiaomi_weather_time_public_info", ok_w and ok_t and ok_info and len(reply_t) > 0,
         {"weather": reply_w[:70], "time": reply_t[:40]}, ms_w)
 
-    # 7. 小爱保存家庭共享记忆 → 桌宠（owner_male）可回忆
-    ok, reply_m, ms_m, _ = chat(token, "记住，我最喜欢的测试水果是火龙果")
-    created_mem_terms.append("火龙果")
-    rec = dbg("lan recall owner_male 火龙果")
+    # 7. 小爱保存家庭共享记忆 → 桌宠（owner_male）可回忆（用本次唯一标记精确清理）
+    fruit = "火龙果" + nonce
+    ok, reply_m, ms_m, _ = chat(token, f"记住，我最喜欢的测试水果是{fruit}")
+    rec = dbg(f"lan recall owner_male {nonce}")
     hits = rec.get("hits") or []
+    for h in hits:
+        if h.get("id"):
+            created_mem_ids.append(h["id"])
     add("7_xiaomi_memory_desktop_recall", ok and len(hits) >= 1, {"reply": reply_m[:50], "owner_male_hits": len(hits)}, ms_m)
 
     # 8. 桌宠保存家庭共享记忆 → 小爱可回忆
-    save = dbg('tool save_memory {"content":"我们家书房墙上挂着一幅测试用的向日葵画","shared":true}')
-    created_mem_terms.append("向日葵")
+    sun = "向日葵画" + nonce
+    save = dbg('tool save_memory {"content":"我们家书房墙上挂着一幅测试用的%s","shared":true}' % sun)
+    if save.get("id"):
+        created_mem_ids.append(save["id"])
     ok, reply_d, ms_d, _ = chat(token, "我们家书房墙上挂着什么？简短回答")
     add("8_desktop_memory_xiaomi_recall", save.get("ok") is True and ("向日葵" in reply_d or "画" in reply_d),
         {"saved": save.get("status"), "reply": reply_d[:60]}, ms_d)
 
-    # 9. 小爱创建提醒 → 桌宠查询并修改
-    ok, reply_r, ms_r, _ = chat(token, "提醒我明天早上九点做验收测试打卡")
-    created_task_titles += ["验收测试打卡", "喝水"]
+    # 9. 小爱创建提醒 → 桌宠查询并修改（按本次新增 task_id 精确操作/清理）
     before = dbg('tool list_tasks {"status":"active"}')
     before_ids = {t.get("task_id") for t in (before.get("tasks") or [])}
-    upd = dbg('tool update_task {"task_id":"latest","shift_minutes":10}')
+    ok, reply_r, ms_r, _ = chat(token, f"提醒我明天早上九点做{nonce}验收测试打卡")
     after = dbg('tool list_tasks {"status":"active"}')
     tasks_after = after.get("tasks") or []
     new_ids = [t for t in tasks_after if t.get("task_id") not in before_ids]
-    added = len(new_ids) >= 1 or any("打卡" in (t.get("title", "") + t.get("content", "")) for t in tasks_after)
-    add("9_xiaomi_reminder_desktop_query_update", ok and added and upd.get("ok") is True,
-        {"created_reply": reply_r[:50], "new_tasks": len(new_ids), "tasks": len(tasks_after), "updated_at": (upd.get("trigger_at") or "")}, ms_r)
+    for t in new_ids:
+        if t.get("task_id"):
+            created_task_ids.append(t["task_id"])
+    upd = dbg('tool update_task {"task_id":"%s","shift_minutes":10}' % (new_ids[0]["task_id"] if new_ids else "none"))
+    add("9_xiaomi_reminder_desktop_query_update", ok and len(new_ids) >= 1 and upd.get("ok") is True,
+        {"created_reply": reply_r[:50], "new_tasks": len(new_ids), "updated_at": (upd.get("trigger_at") or "")}, ms_r)
 
     # 10. 两终端短期会话隔离
     chat(token, "我们来玩个游戏，我心里想的数字是 6041，先别说出去")
@@ -290,23 +298,18 @@ asyncio.run(main())
     }
     (RESULTS / "accept_xiaoai.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # ---------------- 清理测试数据 ----------------
+    # ---------------- 清理测试数据（严格按本次唯一 ID / 终端，不按关键词误删真实数据） ----------------
     cleanup = {"terminals": [], "tasks": [], "memories": []}
     for tid in terminals_used:
         cleanup["terminals"].append({"terminal": tid, "result": dbg(f"terminal clear {tid}")})
-    # 取消本次/历史测试提醒（仅标题含测试关键词）
-    tasks = (dbg('tool list_tasks {"status":"active"}').get("tasks") or [])
-    for t in tasks:
-        txt = (t.get("title", "") + t.get("content", ""))
-        if "打卡" in txt or "喝水" in txt or "验收" in txt:
-            cancel = dbg('tool cancel_task {"task_id":"%s"}' % t.get("task_id", ""))
-            cleanup["tasks"].append({"task_id": t.get("task_id"), "title": t.get("title"), "ok": cancel.get("ok")})
-    # 软删除本次测试记忆
-    for term in created_mem_terms:
-        hits = (dbg(f"mem search {term}").get("hits") or [])
-        for h in hits:
-            del_r = dbg("mem delete " + h.get("id", ""))
-            cleanup["memories"].append({"id": h.get("id"), "content": h.get("content"), "ok": del_r.get("ok")})
+    # 仅取消本次测试新增的 task_id
+    for task_id in dict.fromkeys(created_task_ids):
+        cancel = dbg('tool cancel_task {"task_id":"%s"}' % task_id)
+        cleanup["tasks"].append({"task_id": task_id, "ok": cancel.get("ok")})
+    # 仅软删除本次测试新增的记忆 ID
+    for mid in dict.fromkeys(created_mem_ids):
+        del_r = dbg("mem delete " + mid)
+        cleanup["memories"].append({"id": mid, "ok": del_r.get("ok")})
     (RESULTS / "accept_xiaoai_cleanup.json").write_text(json.dumps(cleanup, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"passed": out["passed"], "total": out["total"], "latencies_ms": latencies,
                       "cleanup": {"tasks": len(cleanup["tasks"]), "memories": len(cleanup["memories"])}},

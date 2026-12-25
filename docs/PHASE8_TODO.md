@@ -47,6 +47,15 @@
 - H 小爱稳定性（单实例/桥健康/轮询200/token未改写/无认证失败）PASS
 - I 记忆准确性结构保护 PASS
 
+## Phase 8 Code Review 收尾（2026-12-25）
+- [x] 验收隔离：`accept_xiaoai.py` 改用独立终端 `accept-xiaomi` + 独立 Token（含 XiaoGPT 真实请求覆盖 api_key），不再写入/清理正式终端 `xiaomi-lx06`；结束后移除测试 Token。
+- [x] 提醒清理：两套脚本均同时核对本次唯一 nonce 与记录的 `task_id`，仅取消仍满足两者的任务；记忆清理按精确 `memory_id`（trace 返回 / nonce 检索校验）。
+- [x] 待归属记忆标记：`Memory`/`ProfileFact` 增加 `ownerPending`；`ContextBuilder` 将家庭共享/已确认内容与“待归属线索（归属未知）”分块，待归属不得当作当前成员个人事实；家庭共享与待归属语义分离。验证：待归属记忆内容只在 pending 块命中（`expect_in_shared=false`、`expect_in_pending=true`、`unknown_owner_lines=12`）。
+- [x] 身份声明优先级：`resolveOwner` 当前消息的明确声明优先于 30 分钟历史缓存/默认身份；验证 `owner_male → owner_female → owner_male` 连续切换即时生效；小爱未声明时继续共享 `owner=""`。
+- [x] 联网验收假阳性：F3 必须 `job.state=DONE`、`sources>=1`、`summary_len>=10`、无错误且终端收到 `查到啦...` 有效结果，失败 job 不得 PASS；TTS `ACCEPTED` 与播放完成（`unknown_unverified`）分字段统计。回归：DONE/sources=5/summary_len=124/手机未播放。
+- [x] 守卫状态一致性：`xiaogpt_guard.py` 增加状态文件与 token 指纹，重启后恢复暂停/检测 token 更新自动恢复/外部恢复清理陈旧状态；移除崩溃自动重启容器（不主动触发登录/验证码）；离线自测 5 场景 PASS；fnOS 重启后单实例运行、无认证失败、桥 ready、token 未改写。
+- [x] 回归：`accept_xiaoai.py` 14/14 PASS，正式终端 `xiaomi-lx06` 历史保持为空；测试 Token/任务/记忆已清理。未重复运行付费模型评测。
+
 ## 仍需真人/真实设备验证
 - 对真实音箱说“小爱同学，朵朵……”的完整语音入口、打断与真实听感（本机 logcat 为空，smoke 双击手势项仍失败；Mock 语音事件链 PASS）。
 - 账号实际设备型号（无 LX06，只有 S12A/L15A/LX05）确认；当前 XiaoGPT 单实例与 TTS 桥使用 L15A。

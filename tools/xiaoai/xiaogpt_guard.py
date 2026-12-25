@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """XiaoGPT 认证冷却守卫（运行在 fnOS 主机，仅标准库）。
 
-解决的问题：
-- 同一个小米账号有多个 XiaoGPT 实例同时轮询/登录 → 反复触发密码登录与 OTP 验证码短信；
-- 容器 token 失效后上游 `_retry` 会不断登录，每次登录失败还可能清空 `.mi.token`。
-
-策略：
-1. 启动时停止/禁用重复实例（只保留一个目标容器）；
-2. 持续跟踪目标容器日志，一旦出现 Auth/OTP/Login failed 等认证失败特征，立即 `docker pause` 进入冷却，
-   避免继续请求验证码；日志只记录事件与时间，不记录任何账号/口令/Token；
-3. 冷却期间若检测到 `.mi.token` 被人工更新（mtime 变化），自动 `unpause` 恢复；
-   否则保持暂停，等待人工处理一次即可。
+职责：
+- 只保留一个目标 XiaoGPT 实例（停止并禁用重复实例）；
+- 跟踪目标容器日志，发现 Auth/OTP/Login failed 等认证失败特征立即 `docker pause` 进入冷却，
+  避免上游 `_retry` 反复触发密码登录与验证码短信；
+- 守卫自身重启后通过持久化状态文件恢复暂停状态，保证状态一致：
+  * 容器仍暂停且 token 未变化 → 继续保持暂停，不重复触发任何登录；
+  * 暂停期间 token 已更新（人工重新认证/注入有效 token）→ 自动 unpause 恢复；
+  * 容器已被外部恢复运行 → 清理陈旧状态，不强行再暂停。
+- 守卫自身不执行任何登录、不调用小米 API、不主动启动已退出容器（避免触发登录/验证码）。
 """
 from __future__ import annotations
 
@@ -53,13 +52,56 @@ class Guard:
         self.lock = threading.Lock()
         self.paused = False
         self.paused_at = 0.0
-        self.token_mtime_at_pause = 0.0
+        self.token_fp_at_pause = ""
 
-    def token_mtime(self) -> float:
+    # ---------------- token 指纹与状态持久化（不读取/不落盘 token 内容） ----------------
+
+    def token_fp(self) -> str:
         try:
-            return os.path.getmtime(self.args.token_file)
+            st = os.stat(self.args.token_file)
+            if st.st_size <= 0:
+                return ""
+            return f"{st.st_mtime_ns}:{st.st_size}"
         except Exception:
-            return 0.0
+            return ""
+
+    def _load_state(self) -> dict:
+        try:
+            with open(self.args.state_file, encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_state(self) -> None:
+        try:
+            d = {
+                "paused": bool(self.paused),
+                "paused_at": float(self.paused_at),
+                "token_fp": self.token_fp_at_pause,
+                "container": self.args.container,
+            }
+            tmp = self.args.state_file + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.args.state_file)
+            try:
+                os.chmod(self.args.state_file, 0o600)
+            except Exception:
+                pass
+        except Exception as e:
+            log("state_save_error", err=type(e).__name__)
+
+    def _clear_state(self) -> None:
+        try:
+            if os.path.exists(self.args.state_file):
+                os.remove(self.args.state_file)
+        except Exception:
+            pass
+
+    # ---------------- docker 状态查询 ----------------
 
     def container_running(self) -> bool:
         r = sh(["docker", "inspect", "-f", "{{.State.Running}}", self.args.container])
@@ -69,8 +111,22 @@ class Guard:
         r = sh(["docker", "inspect", "-f", "{{.State.Paused}}", self.args.container])
         return r.returncode == 0 and r.stdout.strip() == "true"
 
+    def _unpause_locked(self, reason: str) -> bool:
+        r = sh(["docker", "unpause", self.args.container], timeout=15)
+        if r.returncode != 0:
+            log("unpause_failed", container=self.args.container, err=(r.stderr or "")[:80])
+            return False
+        self.paused = False
+        self.paused_at = 0.0
+        self.token_fp_at_pause = ""
+        self._clear_state()
+        log(reason, container=self.args.container, token_fp=self.token_fp())
+        return True
+
+    # ---------------- 启动与状态恢复 ----------------
+
     def startup(self) -> None:
-        # 只保留一个轮询实例，其他已暂停/历史实例全部停止并禁用自启
+        # 只保留一个轮询实例，其他历史/重复实例全部停止并禁用自启
         for name in [x.strip() for x in self.args.stale_containers.split(",") if x.strip()]:
             if name == self.args.container:
                 continue
@@ -82,33 +138,80 @@ class Guard:
             else:
                 log("disable_stale_container", container=name)
         sh(["docker", "update", "--restart=unless-stopped", self.args.container])
+        self.reconcile_state()
+
+    def reconcile_state(self) -> None:
+        """守卫重启/周期对账：保证内存 paused 状态与容器真实状态、token 指纹一致。"""
+        with self.lock:
+            state = self._load_state()
+            st_paused = bool(state.get("paused"))
+            st_fp = str(state.get("token_fp") or "")
+            st_at = float(state.get("paused_at") or 0.0)
+            actual_paused = self.container_paused()
+            actual_running = self.container_running()
+            cur_fp = self.token_fp()
+            if actual_paused:
+                if st_paused and st_fp and cur_fp and cur_fp != st_fp:
+                    # 守卫停机期间 token 已更新：恢复运行
+                    self.paused = True
+                    self.token_fp_at_pause = st_fp
+                    self.paused_at = st_at
+                    self._unpause_locked("guard_restart_token_updated_resume")
+                else:
+                    # 恢复暂停态（无状态文件则接管现有暂停，不自动恢复避免再次触发登录）
+                    self.paused = True
+                    self.paused_at = st_at or time.time()
+                    self.token_fp_at_pause = st_fp or cur_fp
+                    self._save_state()
+                    log("guard_state_restored_paused" if st_paused else "guard_adopt_existing_pause",
+                        container=self.args.container, token_fp=self.token_fp_at_pause)
+            else:
+                if self.paused or st_paused:
+                    log("guard_state_cleared_external_running", container=self.args.container,
+                        running=actual_running)
+                self.paused = False
+                self.paused_at = 0.0
+                self.token_fp_at_pause = ""
+                self._clear_state()
+
+    # ---------------- 暂停 / 恢复 ----------------
 
     def pause_for_auth(self, sample: str) -> None:
         with self.lock:
             if self.paused:
                 return
-            m = self.token_mtime()
+            fp = self.token_fp()
             if self.container_running() and not self.container_paused():
-                sh(["docker", "pause", self.args.container], timeout=15)
+                r = sh(["docker", "pause", self.args.container], timeout=15)
+                if r.returncode != 0:
+                    log("pause_failed", container=self.args.container, err=(r.stderr or "")[:80])
+                    return
                 self.paused = True
                 self.paused_at = time.time()
-                self.token_mtime_at_pause = m
+                self.token_fp_at_pause = fp
+                self._save_state()
                 log("auth_failure_pause", container=self.args.container,
-                    token_mtime=m, reason=sample[:60])
+                    token_fp=fp, reason=sample[:60])
 
     def maybe_resume(self) -> None:
         with self.lock:
             if not self.paused:
                 return
-            m = self.token_mtime()
-            if m > self.token_mtime_at_pause + 0.5:
-                sh(["docker", "unpause", self.args.container], timeout=15)
+            if not self.container_paused():
+                # 外部已恢复运行：清理状态，不同步硬暂停
                 self.paused = False
-                log("token_updated_resume", container=self.args.container, token_mtime=m)
+                self.paused_at = 0.0
+                self.token_fp_at_pause = ""
+                self._clear_state()
+                log("state_cleared_after_external_resume", container=self.args.container)
+                return
+            cur_fp = self.token_fp()
+            if cur_fp and self.token_fp_at_pause and cur_fp != self.token_fp_at_pause:
+                self._unpause_locked("token_updated_resume")
+            elif cur_fp and not self.token_fp_at_pause:
+                self._unpause_locked("token_appeared_resume")
             elif self.args.max_pause_sec > 0 and time.time() - self.paused_at > self.args.max_pause_sec:
-                sh(["docker", "unpause", self.args.container], timeout=15)
-                self.paused = False
-                log("cooldown_expired_resume_once", container=self.args.container)
+                self._unpause_locked("cooldown_expired_resume_once")
 
     def follow_logs(self) -> None:
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -130,17 +233,14 @@ class Guard:
     def run(self) -> None:
         self.startup()
         threading.Thread(target=self.follow_logs, daemon=True).start()
-        log("guard_started", container=self.args.container, stale=self.args.stale_containers)
+        log("guard_started", container=self.args.container, stale=self.args.stale_containers,
+            paused=self.paused, token_fp=self.token_fp_at_pause)
         while True:
             try:
                 self.maybe_resume()
-                if self.paused:
-                    pass
-                else:
-                    r = sh(["docker", "inspect", "-f", "{{.State.Running}}|{{.State.Paused}}", self.args.container])
-                    if r.returncode == 0 and r.stdout.strip() == "false|false":
-                        sh(["docker", "start", self.args.container])
-                        log("restart_container", container=self.args.container)
+                # 周期对账：若被外部暂停/恢复，保证状态一致；不主动 start 容器（避免触发登录/验证码）
+                if not self.paused and self.container_paused():
+                    self.reconcile_state()
             except Exception as e:
                 log("loop_error", err=type(e).__name__)
             time.sleep(3)
@@ -151,8 +251,9 @@ def main() -> int:
     ap.add_argument("--container", default="xiaogpt-l15a")
     ap.add_argument("--stale-containers", default="xiaogpt-s12a,xiaogpt-l15a-deepseek")
     ap.add_argument("--token-file", default="/vol1/docker/volumes/xiaogpt-l15a-config/_data/.mi.token")
+    ap.add_argument("--state-file", default="/home/ander/.xiaogpt_guard_state.json")
     ap.add_argument("--max-pause-sec", type=int, default=0,
-                    help="0=认证失败后保持暂停直到人工更新 token；>0 冷却后允许再试一次")
+                    help="0=认证失败后保持暂停直到 token 更新；>0 冷却后允许再试一次")
     args = ap.parse_args()
     Guard(args).run()
     return 0

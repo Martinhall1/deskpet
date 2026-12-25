@@ -1,5 +1,14 @@
 # 项目进度
 
+更新时间：2026-12-25（Phase 8 Code Review 收尾：验收隔离/精确清理、待归属记忆标记、身份声明优先、联网验收反假阳性、守卫状态一致性）
+
+## 2026-12-25 Phase 8 Code Review 收尾（定向修复，未跑大规模付费评测）
+- `accept_xiaoai.py`：全部测试改用独立终端 `accept-xiaomi` + 独立 Token（XiaoGPT 真实请求覆盖 api_key），不再触碰正式终端 `xiaomi-lx06`；测试结束移除 Token。提醒清理同时校验本次 nonce + task_id；记忆按 trace 返回的精确 `memory_id` 清理。回归 14/14 PASS，`xiaomi-lx06` 历史为空；测试数据清零。
+- 待归属记忆：`Memory`/`ProfileFact` 增加 `ownerPending`，`ContextBuilder` 将共享/已确认与“待归属线索（归属未知）”分块展示；验证待归属内容仅在 pending 块命中。
+- `UnifiedChatService.resolveOwner`：当前消息明确身份声明优先于 30 分钟缓存与默认身份；连续切换验证 owner_male→owner_female→owner_male 即时生效，小爱未声明仍共享。
+- `accept_p8.py` 联网验收：必须 `job.state=DONE + sources>=1 + summary_len>=10 + 无 error + 终端收到“查到啦”有效内容`；TTS accepted 与 playback confirmed 分开统计（播放完成 `unknown_unverified`）。定向回归 DONE/sources=5/summary_len=124、手机未播放、桥 TTS accepted、token 未改写、5 分钟认证错误 0。
+- `xiaogpt_guard.py`：状态文件 + token 指纹，重启/暂停/恢复/外部恢复对账一致；移除自动重启容器路径（不主动触发登录/验证码）；离线自测 5 场景 PASS；fnOS 已更新并重启，单实例运行、无陈旧状态。
+
 更新时间：2026-12-25（Phase 8 日常体验优化：小爱单实例/验证码冷却、上下文连续性、deep_think、记忆准确性、跨终端修复；验收 11/11 + 14/14）
 
 ## 2026-12-25 Phase 8 日常体验优化（vivo 真机 + fnOS；真实音箱语音触发/听感待集中验收）

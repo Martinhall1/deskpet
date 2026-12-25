@@ -99,7 +99,6 @@ def has_any(text: str, words) -> bool:
 def main() -> int:
     RESULTS.mkdir(parents=True, exist_ok=True)
     nonce = "P8" + time.strftime("%H%M%S") + str(int(time.time() * 1000) % 100) + "X"
-    xiaomi_token = phone_token()
     p8x_token = ensure_test_terminal("p8-xiaomi", "xiaomi", "小爱测试终端")
     phone_term = "p8-phone"
     used_terminals = ["p8-a", "p8-b", "p8-c", "p8-d", "p8-e", "p8-phone", "p8-xiaomi"]
@@ -186,15 +185,18 @@ def main() -> int:
     add("F1_cross_terminal_phone_to_xiaomi", okp and okx and has_any(rx, ["会议", "八点", "周日"]),
         {"phone_saved": rp[:30], "xiaomi_answer": rx[:70]}, msx)
 
-    # ---------- F2 跨终端：小爱创建提醒 → 手机查询及修改 ----------
+    # ---------- F2 跨终端：小爱创建提醒 → 手机查询及修改（核对 task_id + 本次 nonce） ----------
     before = dbg('tool list_tasks {"status":"active"}')
     before_ids = {t.get("task_id") for t in (before.get("tasks") or [])}
     if p8x_token:
-        okc, rc, msc = http_chat(p8x_token, f"提醒我明天早上九点半做{nonce}验收测试打卡")
+        okc, rc, msc = http_chat(p8x_token, f"提醒我明天早上九点半做{nonce}验收测试打卡，标题中保留编号{nonce}")
     else:
         okc, rc, msc = False, "no_token", 0
     after = dbg('tool list_tasks {"status":"active"}')
-    new_tasks = [t for t in (after.get("tasks") or []) if t.get("task_id") not in before_ids]
+    new_tasks = [
+        t for t in (after.get("tasks") or [])
+        if t.get("task_id") not in before_ids and nonce in ((t.get("title") or "") + (t.get("content") or ""))
+    ]
     for t in new_tasks:
         if t.get("task_id"):
             created_task_ids.append(t["task_id"])
@@ -202,33 +204,49 @@ def main() -> int:
     add("F2_cross_terminal_xiaomi_reminder_phone_modify", okc and len(new_tasks) >= 1 and upd.get("ok") is True,
         {"create_reply": rc[:40], "new_tasks": len(new_tasks), "updated_at": upd.get("trigger_at")}, msc)
 
-    # ---------- F3 小爱联网搜索 → 结果由小爱回答，不触发手机播报 ----------
+    # ---------- F3 小爱联网搜索 → 任务实际 DONE + 有效内容/来源 + 送达小爱终端，不触发手机播报 ----------
     st0 = dbg("voice state")
     playing0 = (st0.get("session") or {}).get("playing")
+    search_start_ms = int(time.time() * 1000) - 1500
     if p8x_token:
         oks, rs, mss = http_chat(p8x_token, "查一下今日国际金价大概多少，简短回答", request_id="p8-search-" + nonce)
     else:
         oks, rs, mss = False, "no_token", 0
     delivered = ""
+    job = {}
     async_dbg = {}
-    for _ in range(40):
+    for i in range(45):
         time.sleep(1.5)
         hist = dbg("terminal history p8-xiaomi")
         msgs = hist.get("messages") or []
         for m in msgs:
             t = m.get("text") or ""
-            if m.get("role") == "assistant" and ("查到啦" in t or "刚才查" in t):
+            if m.get("role") == "assistant" and (t.startswith("查到啦") or t.startswith("刚才查")):
                 delivered = t
-                break
-        if delivered:
-            break
-        if _ % 4 == 3:
+        if i % 2 == 1 or delivered:
             async_dbg = dbg("async list")
+            for j in (async_dbg.get("jobs") or []):
+                if (j.get("origin") == "term:p8-xiaomi" and j.get("kind") == "SEARCH"
+                        and (j.get("submitted_at") or 0) >= search_start_ms
+                        and ("金价" in (j.get("query") or ""))):
+                    job = j
+        if delivered and job.get("state") in ("DONE", "FAILED"):
+            break
+        if job.get("state") in ("DONE", "FAILED") and i >= 20 and delivered:
+            break
     st1 = dbg("voice state")
     playing1 = (st1.get("session") or {}).get("playing")
-    add("F3_xiaomi_async_search_answered_by_xiaomi", oks and bool(delivered) and playing0 is False and playing1 is False,
-        {"ack": rs[:50], "delivered": delivered[:80], "phone_playing": [playing0, playing1],
-         "async": str((async_dbg.get("jobs") or [])[:1])[:160] if not delivered else ""}, mss)
+    job_done = (job.get("state") == "DONE" and (job.get("sources") or 0) >= 1
+                and (job.get("summary_len") or 0) >= 10 and not (job.get("error") or "").strip())
+    delivered_valid = delivered.startswith("查到啦") and len(delivered) >= 20
+    # TTS 接受与真实播放完成分开：这里只统计“结果已写入小爱终端会话”；TTS accepted 在 H 项单独统计，播放完成始终 unknown/未验证
+    f3_ok = (oks and job_done and delivered_valid and playing0 is False and playing1 is False)
+    add("F3_xiaomi_async_search_answered_by_xiaomi", f3_ok,
+        {"ack": rs[:50], "job_state": job.get("state"), "sources": job.get("sources"),
+         "summary_len": job.get("summary_len"), "job_error": job.get("error"),
+         "delivered_to_terminal": delivered[:100], "delivered_valid": delivered_valid,
+         "phone_playing": [playing0, playing1],
+         "tts_accepted": "checked_in_H", "playback_confirmed": "unknown_unverified"}, mss)
 
     # ---------- G 模型智力对比（fast 代理 qwen-flash vs 增强 qwen-plus；记录样本/延迟/费用） ----------
     questions = [
@@ -287,10 +305,13 @@ docker logs --since 5m xiaogpt-l15a 2>&1 | grep -cE 'Auth error|OTP|Login failed
     after_m = ssh("stat -c '%Y %s' /vol1/docker/volumes/xiaogpt-l15a-config/_data/.mi.token 2>/dev/null || echo missing").stdout.strip()
     probe = ssh("docker exec xiaogpt-l15a pdm run python /tmp/probe_xiaomi.py L15A 2>/dev/null || true").stdout.strip()
     probe_ok = '"conversation_http": 200' in probe and '"device_list_ok": true' in probe
-    h_ok = only_l15a and bridge_ready and auth_errors == 0 and before_m == after_m and "missing" not in before_m and say.get("ok") is True and probe_ok
+    tts_accepted = say.get("ok") is True and say.get("receipt") == "ACCEPTED"
+    playback_confirmed = "unknown_unverified" if (say.get("done") in ("unknown", "", None)) else str(say.get("done"))
+    h_ok = only_l15a and bridge_ready and auth_errors == 0 and before_m == after_m and "missing" not in before_m and tts_accepted and probe_ok
     add("H_xiaomi_stability_token_reuse", h_ok,
         {"running": running, "bridge_ready": bridge_ready, "auth_errors_5m": auth_errors,
-         "token_unchanged": before_m == after_m, "say": say.get("receipt"), "probe_ok": probe_ok})
+         "token_unchanged": before_m == after_m, "tts_accepted": tts_accepted,
+         "playback_confirmed": playback_confirmed, "probe_ok": probe_ok})
 
     # ---------- I(P1-4) 记忆准确性结构保护：新计划/决定不得覆盖长期偏好 ----------
     pref_text = f"编号{nonce} 用户喜欢自然景观"
@@ -313,13 +334,22 @@ docker logs --since 5m xiaogpt-l15a 2>&1 | grep -cE 'Auth error|OTP|Login failed
         {"pref_saved": pref_save.get("ok"), "decision_ok": dec.get("ok"), "pref_preserved_flag": dec.get("preference_preserved"),
          "pref_still_active": pref_still_there, "plan_added": plan_added, "res": str(dec.get("results") or dec)[:240]})
 
-    # ---------- 清理：精确终端/任务 ID/带 nonce 的记忆 ----------
-    cleanup = {"terminals": [], "tasks": [], "memories": []}
+    # ---------- 清理：独立测试终端/任务同时核对 task_id+nonce/带 nonce 的记忆；不触碰正式终端 ----------
+    cleanup = {"terminals": [], "tasks": [], "memories": [], "token_removed": False}
     for tid in used_terminals:
         cleanup["terminals"].append({"terminal": tid, "result": dbg(f"terminal clear {tid}")})
+    cleanup["token_removed"] = dbg("lan token remove p8-xiaomi").get("ok") is True
+    # 仅取消“本次记录 task_id”且内容仍包含本次 nonce 的任务
+    all_tasks = dbg('tool list_tasks {"status":"active"}').get("tasks") or []
+    by_id = {t.get("task_id"): t for t in all_tasks}
     for tid in dict.fromkeys(created_task_ids):
-        c = dbg('tool cancel_task {"task_id":"%s"}' % tid)
-        cleanup["tasks"].append({"task_id": tid, "ok": c.get("ok")})
+        t = by_id.get(tid)
+        txt = ((t or {}).get("title") or "") + ((t or {}).get("content") or "")
+        if t is not None and nonce in txt:
+            c = dbg('tool cancel_task {"task_id":"%s"}' % tid)
+            cleanup["tasks"].append({"task_id": tid, "ok": c.get("ok")})
+        else:
+            cleanup["tasks"].append({"task_id": tid, "ok": False, "skipped": "id_or_nonce_mismatch"})
     # 仅删除内容包含本次 nonce 的记忆
     for endpoint in (f"lan recall owner_male {nonce}", f"lan recall owner_female {nonce}", f"mem search {nonce}"):
         r = dbg(endpoint)
@@ -330,7 +360,6 @@ docker logs --since 5m xiaogpt-l15a 2>&1 | grep -cE 'Auth error|OTP|Login failed
     for mid in dict.fromkeys(created_mem_ids):
         d = dbg("mem delete " + mid)
         cleanup["memories"].append({"id": mid, "ok": d.get("ok")})
-    cleanup["memories"] = list({x["id"]: x for x in cleanup["memories"]}.values())
     cleanup["memories"] = list({x["id"]: x for x in cleanup["memories"]}.values())
 
     out = {

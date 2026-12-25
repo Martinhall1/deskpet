@@ -61,6 +61,30 @@ def phone_token() -> str:
     return m.group(0) if m else ""
 
 
+def recent_saved_memory_ids(terminal_id: str) -> list:
+    """从最近终端请求 trace 中读取 save_memory 成功返回的精确 memory_id（用于精准清理）。"""
+    ids = []
+    try:
+        tr = dbg("terminal trace").get("trace") or []
+        for entry in reversed(tr):
+            if entry.get("terminal") != terminal_id:
+                continue
+            for rd in (entry.get("rounds") or []):
+                for res in (rd.get("tool_results") or []):
+                    if res.get("name") == "save_memory" and res.get("ok") and res.get("id"):
+                        ids.append(res["id"])
+            break
+    except Exception:
+        pass
+    return ids
+
+
+def ensure_test_terminal(tid: str, ttype: str, name: str) -> str:
+    """创建/获取独立验收终端 Token，绝不使用/清理正式终端 xiaomi-lx06 的会话。"""
+    r = dbg(f"lan token add {tid} {ttype} {name}")
+    return ((r.get("terminal") or {}).get("token")) or ""
+
+
 def http_json(path: str, payload: dict | None = None, token: str = "", timeout=60, headers: dict | None = None):
     url = BASE + path
     data = None
@@ -125,13 +149,14 @@ def chat(token: str, text: str, request_id: str = "", stream: bool = False):
 
 def main() -> int:
     RESULTS.mkdir(parents=True, exist_ok=True)
-    token = phone_token()
+    test_tid = "accept-xiaomi"
+    token = ensure_test_terminal(test_tid, "xiaomi", "验收测试小爱")
     checks = []
     latencies = {}
     nonce = time.strftime("%H%M%S") + "-" + str(int(time.time() * 1000) % 1000)
     created_mem_ids = []
     created_task_ids = []
-    terminals_used = ["xiaomi-lx06", "local-text2"]
+    terminals_used = [test_tid, "local-text2"]
 
     def add(name, ok, detail, ms=None):
         checks.append({"name": name, "pass": bool(ok), "detail": detail, "ms": ms})
@@ -173,6 +198,7 @@ async def main():
     d = Config.read_from_file("/config/duoduo.json")
     cfg = Config(**d) if isinstance(d, dict) else d
     cfg.hardware = "L15A"
+    cfg.api_key = "__TEST_TOKEN__"
     bot = Chatbot(cfg)
     t0 = time.time()
     text = (await bot.ask("用一句话说今天适合做什么")).strip()
@@ -180,6 +206,7 @@ async def main():
     await bot.close()
 asyncio.run(main())
 '''
+    py = py.replace("__TEST_TOKEN__", token)
     script = "docker exec -i -w /app xiaogpt-l15a pdm run python - <<'PYEOF'\n" + py + "\nPYEOF\n"
     r = ssh(script, timeout=90)
     out = (r.stdout or "") + (r.stderr or "")
@@ -198,15 +225,16 @@ asyncio.run(main())
     add("6_xiaomi_weather_time_public_info", ok_w and ok_t and ok_info and len(reply_t) > 0,
         {"weather": reply_w[:70], "time": reply_t[:40]}, ms_w)
 
-    # 7. 小爱保存家庭共享记忆 → 桌宠（owner_male）可回忆（用本次唯一标记精确清理）
+    # 7. 小爱保存家庭共享记忆 → 桌宠（owner_male）可回忆；用 trace 中工具返回的精确 memory_id 清理
     fruit = "火龙果" + nonce
     ok, reply_m, ms_m, _ = chat(token, f"记住，我最喜欢的测试水果是{fruit}")
-    rec = dbg(f"lan recall owner_male {nonce}")
+    saved_ids = recent_saved_memory_ids(test_tid)
+    created_mem_ids += saved_ids
+    rec = dbg("lan recall owner_male 火龙果")
     hits = rec.get("hits") or []
-    for h in hits:
-        if h.get("id"):
-            created_mem_ids.append(h["id"])
-    add("7_xiaomi_memory_desktop_recall", ok and len(hits) >= 1, {"reply": reply_m[:50], "owner_male_hits": len(hits)}, ms_m)
+    found = any(h.get("id") in saved_ids for h in hits)
+    add("7_xiaomi_memory_desktop_recall", ok and len(saved_ids) >= 1 and found,
+        {"reply": reply_m[:50], "saved_ids": len(saved_ids), "owner_male_match": found}, ms_m)
 
     # 8. 桌宠保存家庭共享记忆 → 小爱可回忆
     sun = "向日葵画" + nonce
@@ -217,13 +245,16 @@ asyncio.run(main())
     add("8_desktop_memory_xiaomi_recall", save.get("ok") is True and ("向日葵" in reply_d or "画" in reply_d),
         {"saved": save.get("status"), "reply": reply_d[:60]}, ms_d)
 
-    # 9. 小爱创建提醒 → 桌宠查询并修改（按本次新增 task_id 精确操作/清理）
+    # 9. 小爱创建提醒 → 桌宠查询并修改（同时核对本次唯一 nonce 与 task_id，不把测试期间全部新增任务当测试数据）
     before = dbg('tool list_tasks {"status":"active"}')
     before_ids = {t.get("task_id") for t in (before.get("tasks") or [])}
-    ok, reply_r, ms_r, _ = chat(token, f"提醒我明天早上九点做{nonce}验收测试打卡")
+    ok, reply_r, ms_r, _ = chat(token, f"提醒我明天早上九点做{nonce}验收测试打卡，标题中保留编号{nonce}")
     after = dbg('tool list_tasks {"status":"active"}')
     tasks_after = after.get("tasks") or []
-    new_ids = [t for t in tasks_after if t.get("task_id") not in before_ids]
+    new_ids = [
+        t for t in tasks_after
+        if t.get("task_id") not in before_ids and nonce in ((t.get("title") or "") + (t.get("content") or ""))
+    ]
     for t in new_ids:
         if t.get("task_id"):
             created_task_ids.append(t["task_id"])
@@ -257,7 +288,8 @@ asyncio.run(main())
     dup = say2.get("status") == "skipped_duplicate"
     add("12_active_tts_and_dedupe", ok_tts and dup,
         {"first": {k: say1.get(k) for k in ("status", "receipt", "playing", "done", "latency_ms")},
-         "second": {k: say2.get(k) for k in ("status", "receipt")}})
+         "second": {k: say2.get(k) for k in ("status", "receipt")},
+         "tts_accepted": ok_tts, "playback_confirmed": "unknown_unverified"})
 
     # 13. 应用重启后接口恢复
     adb("shell", "am force-stop " + PKG)
@@ -298,21 +330,30 @@ asyncio.run(main())
     }
     (RESULTS / "accept_xiaoai.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # ---------------- 清理测试数据（严格按本次唯一 ID / 终端，不按关键词误删真实数据） ----------------
-    cleanup = {"terminals": [], "tasks": [], "memories": []}
+    # ---------------- 清理测试数据（只用独立测试终端；任务同时核对 task_id + 本次 nonce；不触碰正式终端） ----------------
+    cleanup = {"terminals": [], "tasks": [], "memories": [], "token_removed": False}
     for tid in terminals_used:
         cleanup["terminals"].append({"terminal": tid, "result": dbg(f"terminal clear {tid}")})
-    # 仅取消本次测试新增的 task_id
+    cleanup["token_removed"] = dbg(f"lan token remove {test_tid}").get("ok") is True
+    # 仅取消“本次记录 task_id”且内容仍包含本次 nonce 的任务
+    all_tasks = dbg('tool list_tasks {"status":"active"}').get("tasks") or []
+    by_id = {t.get("task_id"): t for t in all_tasks}
     for task_id in dict.fromkeys(created_task_ids):
-        cancel = dbg('tool cancel_task {"task_id":"%s"}' % task_id)
-        cleanup["tasks"].append({"task_id": task_id, "ok": cancel.get("ok")})
-    # 仅软删除本次测试新增的记忆 ID
+        t = by_id.get(task_id)
+        txt = ((t or {}).get("title") or "") + ((t or {}).get("content") or "")
+        if t is not None and nonce in txt:
+            cancel = dbg('tool cancel_task {"task_id":"%s"}' % task_id)
+            cleanup["tasks"].append({"task_id": task_id, "ok": cancel.get("ok")})
+        else:
+            cleanup["tasks"].append({"task_id": task_id, "ok": False, "skipped": "id_or_nonce_mismatch"})
+    # 仅软删除本次测试且内容含 nonce 的记忆 ID
     for mid in dict.fromkeys(created_mem_ids):
         del_r = dbg("mem delete " + mid)
         cleanup["memories"].append({"id": mid, "ok": del_r.get("ok")})
     (RESULTS / "accept_xiaoai_cleanup.json").write_text(json.dumps(cleanup, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"passed": out["passed"], "total": out["total"], "latencies_ms": latencies,
-                      "cleanup": {"tasks": len(cleanup["tasks"]), "memories": len(cleanup["memories"])}},
+                      "cleanup": {"tasks": len(cleanup["tasks"]), "memories": len(cleanup["memories"]),
+                                  "token_removed": cleanup["token_removed"]}},
                      ensure_ascii=False))
     return 0 if out["passed"] == out["total"] else 1
 

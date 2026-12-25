@@ -369,6 +369,7 @@ class UnifiedChatService private constructor(ctx: Context) {
                     JSONObject().put("name", name).put("ok", result.optBoolean("ok"))
                         .put("status", result.optString("status").take(24))
                         .put("error", result.optString("error").take(40))
+                        .put("id", result.optString("id").take(64))
                 )
                 messages.put(
                     JSONObject().put("role", "tool").put("tool_call_id", callId)
@@ -484,6 +485,14 @@ class UnifiedChatService private constructor(ctx: Context) {
 
     private fun resolveOwner(terminal: TerminalConfig, text: String): String {
         val now = System.currentTimeMillis()
+        // Phase 8 Review：当前消息里的明确身份声明/更正永远优先于 30 分钟历史缓存与默认身份；
+        // 小爱等家庭共享终端未声明时保持 owner=""（不继承桌宠声纹/其他成员）。
+        val detected = detectIdentityDeclaration(text)
+        if (detected.isNotBlank()) {
+            declared[terminal.id] = detected to now
+            Log.i(TAG, "TERMINAL_IDENTITY_DECLARED terminal=${terminal.id} owner=$detected priority=current")
+            return detected
+        }
         val mem = declared[terminal.id]
         if (mem != null && now - mem.second < 30 * 60_000L) {
             val o = mem.first
@@ -491,12 +500,6 @@ class UnifiedChatService private constructor(ctx: Context) {
         }
         // 默认身份（设置项，显式配置才生效）
         if (terminal.defaultIdentity.isNotBlank()) return terminal.defaultIdentity
-        val detected = detectIdentityDeclaration(text)
-        if (detected.isNotBlank()) {
-            declared[terminal.id] = detected to now
-            Log.i(TAG, "TERMINAL_IDENTITY_DECLARED terminal=${terminal.id} owner=$detected")
-            return detected
-        }
         return ""
     }
 

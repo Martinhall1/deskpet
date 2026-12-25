@@ -70,36 +70,68 @@ class ContextBuilder(ctx: Context) {
             emptyList()
         }
         val coreKeys = setOf("姓名", "称呼", "家人", "家庭关系", "昵称")
-        val coreProfiles = profile.filter { it.key in coreKeys }
+        val coreProfilesAll = profile.filter { it.key in coreKeys }
+        val coreProfiles = coreProfilesAll.filter { !it.ownerPending }
+        val pendingCoreProfiles = coreProfilesAll.filter { it.ownerPending }
+        val coreMemsShared = coreMems.filter { !it.ownerPending }
+        val coreMemsPending = coreMems.filter { it.ownerPending }
         for (m in coreMems) rememberRecall(m.id)
-        if (coreProfiles.isNotEmpty() || coreMems.isNotEmpty()) {
-            val b = StringBuilder("核心画像（必读，已记住的家人身份信息，不要反复追问）：\n")
+        // Phase 8 Review：家庭共享/已确认画像与待归属个人线索严格分块，避免把归属未知事实当成当前成员个人信息
+        val pendingLines = ArrayList<String>()
+        if (coreProfiles.isNotEmpty() || coreMemsShared.isNotEmpty()) {
+            val b = StringBuilder("核心画像（家庭共享/已确认，必读的家人身份信息，不要反复追问）：\n")
             for (p in coreProfiles.take(6)) b.append("- ").append(p.key).append("：").append(p.value.take(40)).append('\n')
-            for (m in coreMems.distinctBy { it.content }.take(6)) b.append("- ").append(m.content.take(60)).append('\n')
+            for (m in coreMemsShared.distinctBy { it.content }.take(6)) b.append("- ").append(m.content.take(60)).append('\n')
             blocks.add(b.toString())
         }
-        if (profile.isNotEmpty()) {
-            blocks.add("用户画像：" + profile.take(8).joinToString("；") { "${it.key}=${it.value.take(30)}" } + '\n')
+        for (p in pendingCoreProfiles.take(4)) {
+            pendingLines.add("- [归属未知] " + p.key + "：" + p.value.take(40))
+        }
+        for (m in coreMemsPending.distinctBy { it.content }.take(4)) {
+            pendingLines.add("- [归属未知] " + m.content.take(60))
+        }
+        val sharedProfile = profile.filter { !it.ownerPending }
+        if (sharedProfile.isNotEmpty()) {
+            blocks.add("用户画像（家庭共享/已确认）：" + sharedProfile.take(8).joinToString("；") { "${it.key}=${it.value.take(30)}" } + '\n')
+        }
+        for (p in profile.filter { it.ownerPending }.take(3)) {
+            pendingLines.add("- [归属未知] " + p.key + "=" + p.value.take(30))
+        }
+        fun addPendingBlock(pending: List<String>) {
+            if (pending.isEmpty()) return
+            val b = StringBuilder("待归属线索（说话人身份未确认，归属未知；可能是家庭共享事实，也可能是某位成员的私人信息，不能直接当作当前成员的个人事实，必要时自然确认）：\n")
+            val limit = minOf(320, (budgetChars * 22) / 100)
+            for (l in pending) {
+                if (b.length + l.length + 1 > limit) break
+                b.append(l).append('\n')
+            }
+            if (b.length > 60) blocks.add(b.toString())
         }
 
         // Phase 7.4：长期偏好常驻（数量少、与日常聊天高度相关），让朵朵不必等用户问“你还记得吗”
         // 就能在普通对话中自然运用（如旅行建议时用到“喜欢自然景观/不喜欢寒冷/高铁不超五小时”）。
         val nowMs = System.currentTimeMillis()
-        val prefMems = try {
+        val prefMemsAll = try {
             repos.memories.listActive(limit = 300).filter {
                 it.type == com.deskpet.eyes.core.domain.MemoryType.PREFERENCE &&
                     (it.expiresAt == null || it.expiresAt > nowMs)
-            }.sortedByDescending { it.importance }.take(6)
+            }.sortedByDescending { it.importance }.take(8)
         } catch (_: Exception) {
             emptyList()
         }
+        val prefMems = prefMemsAll.filter { !it.ownerPending }.take(6)
+        val prefMemsPending = prefMemsAll.filter { it.ownerPending }
         if (prefMems.isNotEmpty()) {
-            val b = StringBuilder("用户的长期偏好（曾经明确说过的喜好与习惯；聊天里相关时主动自然用上，不要生硬列举）：\n")
+            val b = StringBuilder("用户的长期偏好（家庭共享/已确认，曾经明确说过的喜好与习惯；聊天里相关时主动自然用上，不要生硬列举）：\n")
             for (m in prefMems) {
                 b.append("- ").append(m.content.take(70)).append('\n')
                 rememberRecall(m.id)
             }
             blocks.add(b.toString())
+        }
+        for (m in prefMemsPending.take(3)) {
+            pendingLines.add("- [归属未知·偏好线索] " + m.content.take(60))
+            rememberRecall(m.id)
         }
 
         // P5.7 正式接入 MemorySearch2 混合检索（关键词+本地向量+时间+人物+重要度，纯本地）；
@@ -127,15 +159,17 @@ class ContextBuilder(ctx: Context) {
         if (picked.size < 4) {
             for (m in repos.memories.listActive(limit = 5)) picked.putIfAbsent(m.id, m)
         }
-        val prefIds = prefMems.map { it.id }.toSet()
-        val mems = picked.values
+        val prefIds = prefMemsAll.map { it.id }.toSet()
+        val pickedFiltered = picked.values
             .filter { m ->
                 coreMems.none { it.id == m.id } && m.id !in prefIds &&
                     (m.expiresAt == null || m.expiresAt > nowMs)
             }
-            .sortedByDescending { it.importance }.take(5)
+            .sortedByDescending { it.importance }
+        val mems = pickedFiltered.filter { !it.ownerPending }.take(5)
+        val memsPending = pickedFiltered.filter { it.ownerPending }.take(4)
         if (mems.isNotEmpty()) {
-            val b = StringBuilder("长期记忆（用户曾明确告诉过你的事实；与当前话题相关时主动运用，不要生硬复述）：\n")
+            val b = StringBuilder("长期记忆（家庭共享/已确认，用户曾明确告诉过你的事实；与当前话题相关时主动运用，不要生硬复述）：\n")
             for (m in mems) {
                 b.append("- ").append(m.content.take(85)).append('\n')
                 rememberRecall(m.id)
@@ -143,6 +177,11 @@ class ContextBuilder(ctx: Context) {
             blocks.add(b.toString())
             repos.memories.touchUsed(mems.map { it.id })
         }
+        for (m in memsPending) {
+            pendingLines.add("- [归属未知·记忆线索] " + m.content.take(75))
+            rememberRecall(m.id)
+        }
+        addPendingBlock(pendingLines)
 
         // 进行中的事：项目/计划类记忆，便于自然延续话题
         val ongoing = mems.filter {

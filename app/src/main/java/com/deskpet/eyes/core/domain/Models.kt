@@ -87,6 +87,8 @@ data class Memory(
     val supersedesId: String = "",
     /** 本事实被哪个新事实取代。 */
     val supersededBy: String = "",
+    /** Phase 8 Review：owner='' 且 owner_pending=1 的待归属记忆；上下文必须标记归属未知，不等同于家庭共享事实。 */
+    val ownerPending: Boolean = false,
 )
 
 /** Phase 6.4 通用实体（人物/物品/地点/项目/组织等），id 稳定，不随称呼/关系变化。 */
@@ -182,6 +184,8 @@ data class ProfileFact(
     val updatedAt: Long = System.currentTimeMillis(),
     val version: Int = 1,
     val deletedAt: Long? = null,
+    /** Phase 8 Review：待归属画像（归属未知，不等同于家庭共享画像）。 */
+    val ownerPending: Boolean = false,
 )
 
 data class Conversation(

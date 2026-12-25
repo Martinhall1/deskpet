@@ -111,11 +111,13 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
         validUntil = c.getLong(24),
         supersedesId = c.str(25),
         supersededBy = c.str(26),
+        ownerPending = c.getInt(27) != 0,
     )
 
     private val cols = "id,user_id,assistant_id,source_device_id,type,content,keywords,importance,confidence,confirmed," +
         "created_at,updated_at,last_used_at,expires_at,status,visibility,version,deleted_at,schema_version," +
-        "subject_ref,predicate,object_ref,evidence_type,valid_from,valid_until,supersedes_id,superseded_by"
+        "subject_ref,predicate,object_ref,evidence_type,valid_from,valid_until,supersedes_id,superseded_by," +
+        "CASE WHEN COALESCE(owner,'')='' AND COALESCE(owner_pending,0)=1 THEN 1 ELSE 0 END"
 
     private fun values(m: Memory, includeOwner: Boolean = true) = ContentValues().apply {
         put("id", m.id); put("user_id", m.userId); put("assistant_id", m.assistantId)
@@ -370,6 +372,7 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
         id = c.str(0), userId = c.str(1), key = c.str(2), value = c.str(3),
         confidence = c.getFloat(4), confirmed = c.getInt(5) != 0, sourceMemoryId = c.nstr(6),
         updatedAt = c.getLong(7), version = c.getInt(8), deletedAt = if (c.isNull(9)) null else c.getLong(9),
+        ownerPending = c.getInt(10) != 0,
     )
 
     private fun profileScopeClause(): Pair<String, List<String>> {
@@ -387,7 +390,8 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
         try {
             val (clause, owners) = profileScopeClause()
             db.rawQuery(
-                "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
+                "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at," +
+                        "CASE WHEN COALESCE(owner,'')='' AND COALESCE(owner_pending,0)=1 THEN 1 ELSE 0 END " +
                     "FROM user_profiles WHERE user_id=? AND deleted_at IS NULL AND $clause ORDER BY updated_at DESC",
                 (arrayOf(userId) + owners),
             ).use { c -> while (c.moveToNext()) out.add(map(c)) }
@@ -411,14 +415,16 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
                 // 声纹迟到时各自按来源精确归属，避免混入另一成员的核心画像或丢失信息。
                 if (!sourceMemoryId.isNullOrBlank()) {
                     db.rawQuery(
-                        "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
+                        "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at," +
+                        "CASE WHEN COALESCE(owner,'')='' AND COALESCE(owner_pending,0)=1 THEN 1 ELSE 0 END " +
                             "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND owner='' AND owner_pending=1 " +
                             "AND source_memory_id=? ORDER BY updated_at DESC LIMIT 1",
                         arrayOf(userId, key, sourceMemoryId),
                     ).use { c -> if (c.moveToFirst()) map(c) else null }
                 } else {
                     db.rawQuery(
-                        "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
+                        "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at," +
+                        "CASE WHEN COALESCE(owner,'')='' AND COALESCE(owner_pending,0)=1 THEN 1 ELSE 0 END " +
                             "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND owner='' AND owner_pending=1 " +
                             "AND (source_memory_id IS NULL OR source_memory_id='') ORDER BY updated_at DESC LIMIT 1",
                         arrayOf(userId, key),
@@ -426,7 +432,8 @@ class SqliteProfileRepository(private val ctx: Context) : ProfileRepository {
                 }
             } else {
                 db.rawQuery(
-                    "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at " +
+                    "SELECT id,user_id,key,value,confidence,confirmed,source_memory_id,updated_at,version,deleted_at," +
+                        "CASE WHEN COALESCE(owner,'')='' AND COALESCE(owner_pending,0)=1 THEN 1 ELSE 0 END " +
                         "FROM user_profiles WHERE user_id=? AND key=? AND deleted_at IS NULL AND (owner IN ('', ?) AND owner_pending=0) " +
                         "ORDER BY CASE WHEN owner=? THEN 0 ELSE 1 END, updated_at DESC LIMIT 1",
                     arrayOf(userId, key, scope.currentOwner, scope.currentOwner),

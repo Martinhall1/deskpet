@@ -324,10 +324,14 @@ object AsyncTaskCenter {
             for (j in history.values.toList().takeLast(10)) {
                 arr.put(
                     JSONObject().put("id", j.id).put("kind", j.kind).put("state", j.state)
-                        .put("query", j.query.take(40))
+                        .put("origin", j.origin)
+                        .put("query", j.query.take(80))
                         .put("submitted_at", j.submittedAt).put("finished_at", j.finishedAt)
                         .put("answer_ms", if (j.finishedAt > 0) j.finishedAt - j.submittedAt else 0)
-                        .put("sources", j.sources).put("error", j.error),
+                        .put("sources", j.sources)
+                        .put("summary_len", j.summary.length)
+                        .put("summary", j.summary.take(160))
+                        .put("error", j.error),
                 )
             }
         }

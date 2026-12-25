@@ -20,6 +20,19 @@ import java.util.concurrent.TimeUnit
 /** 一条文本对话消息（只用于文本侧任务，不参与实时语音 WebSocket）。 */
 data class ChatMsg(val role: String, val content: String)
 
+/** OpenAI 兼容 Chat Completions 调用结果（支持 tools / tool_calls），供统一文本对话使用。 */
+data class CompatResult(
+    val ok: Boolean,
+    val content: String = "",
+    val toolCalls: JSONArray? = null,
+    val message: JSONObject? = null,
+    val model: String = "",
+    val tokensIn: Int = 0,
+    val tokensOut: Int = 0,
+    val ms: Long = 0,
+    val error: String = "",
+)
+
 data class LlmResult(
     val ok: Boolean,
     val text: String = "",
@@ -219,6 +232,109 @@ class LlmGateway private constructor(private val ctx: Context) {
         }
         Log.i(TAG, "LLM_COMPLETE_OK model=$m tokens=$tin/$tout ms=$ms cost=$cost chars=${text.length}")
         return LlmResult(true, text.trim(), m, tin, tout, ms, fallback = false)
+    }
+
+    /**
+     * 小爱接入：OpenAI 兼容 Chat Completions（/compatible-mode/v1/chat/completions）。
+     * 与 [complete] 共用同一把 API Key、同一套用量/预算/统计，仅协议不同；供统一文本对话做工具循环。
+     */
+    fun compatibleChat(
+        task: String,
+        model: String,
+        messages: JSONArray,
+        tools: JSONArray? = null,
+        maxTokens: Int = 600,
+        temperature: Double = 0.5,
+        timeoutSec: Int = 45,
+        budgeted: Boolean = false,
+    ): CompatResult {
+        if (messages.length() == 0) return CompatResult(false, error = "empty_messages")
+        val key = try {
+            SecureStore.get(appCtx).ifBlank { BuildConfig.QWEN_API_KEY }.trim()
+        } catch (_: Exception) {
+            ""
+        }
+        if (key.isEmpty()) return CompatResult(false, error = "no_api_key")
+        if (prefs.getBoolean("force_fail", false)) return CompatResult(false, error = "forced_fail")
+        val m = model.trim().ifEmpty { "qwen-flash" }
+        if (budgeted && !budget.canSpendModel(m, 1600)) {
+            return CompatResult(false, error = "budget_exceeded", model = m)
+        }
+        val settings = try { VoiceStore(appCtx).load() } catch (_: Exception) { null }
+        val host = if (settings?.region == "singapore") "dashscope-intl.aliyuncs.com" else "dashscope.aliyuncs.com"
+        val url = "https://$host/compatible-mode/v1/chat/completions"
+        val body = JSONObject()
+            .put("model", m)
+            .put("messages", messages)
+            .put("max_tokens", maxTokens.coerceIn(64, 2000))
+            .put("temperature", temperature.coerceIn(0.0, 1.0))
+        if (tools != null && tools.length() > 0) {
+            body.put("tools", tools)
+            body.put("tool_choice", "auto")
+        }
+        val t0 = System.currentTimeMillis()
+        var httpErr = ""
+        try {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(timeoutSec.coerceIn(5, 90).toLong(), TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
+            val req = Request.Builder().url(url)
+                .header("Authorization", "Bearer $key")
+                .header("Content-Type", "application/json")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string() ?: ""
+                val ms = System.currentTimeMillis() - t0
+                if (!resp.isSuccessful) {
+                    httpErr = "http_${resp.code}:${text.replace('\n', ' ').take(140)}"
+                    lastDetail = httpErr
+                    Log.w(TAG, "LLM_COMPAT_HTTP ${resp.code} model=$m")
+                    return CompatResult(false, error = "http_fail(${httpErr.take(90)})", model = m, ms = ms)
+                }
+                val payload = JSONObject(text)
+                val msg = payload.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                    ?: JSONObject()
+                val content = msg.optString("content").trim()
+                val toolCalls = msg.optJSONArray("tool_calls")?.takeIf { it.length() > 0 }
+                if (content.isBlank() && toolCalls == null) {
+                    return CompatResult(false, error = "empty_output", model = m, ms = ms)
+                }
+                val usage = payload.optJSONObject("usage") ?: JSONObject()
+                val tin = usage.optInt("prompt_tokens", 0)
+                val tout = usage.optInt("completion_tokens", 0)
+                val total = tin + tout
+                recordUsage(task, m, tin, tout, total, ms)
+                val cost = budget.charge(task, m, tin, tout, budgeted)
+                try {
+                    val rs = com.deskpet.eyes.core.metrics.RuntimeStats
+                    rs.event(
+                        "model_call", ms = ms, source = rs.SRC_REAL,
+                        meta = JSONObject().put("kind", "text_compat").put("task", task)
+                            .put("model", m).put("tokens", total).put("ok", true),
+                    )
+                    rs.event(
+                        "meta:cost", source = rs.SRC_REAL,
+                        meta = JSONObject().put("cny", cost).put("model", m).put("task", task),
+                    )
+                } catch (_: Exception) {
+                }
+                Log.i(
+                    TAG,
+                    "LLM_COMPAT_OK task=$task model=$m tokens=$tin/$tout ms=$ms cost=$cost " +
+                        "tools=${toolCalls?.length() ?: 0} chars=${content.length}",
+                )
+                return CompatResult(true, content, toolCalls, msg, m, tin, tout, ms)
+            }
+        } catch (e: Exception) {
+            val ms = System.currentTimeMillis() - t0
+            httpErr = e.javaClass.simpleName + ":" + (e.message ?: "").take(140)
+            lastDetail = httpErr
+            Log.w(TAG, "LLM_COMPAT_ERR model=$m ${e.javaClass.simpleName}")
+            return CompatResult(false, error = "http_fail(${httpErr.take(90)})", model = m, ms = ms)
+        }
     }
 
     private fun callOnce(

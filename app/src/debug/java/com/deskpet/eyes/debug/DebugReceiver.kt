@@ -39,7 +39,9 @@ class DebugReceiver : BroadcastReceiver() {
             // P5.3~5.6 会调用真实模型/本地模型的命令
             cmd == "agent tick" || cmd == "agent think" || cmd == "agent reflect" ||
             cmd.startsWith("diary gen") || cmd.startsWith("mem2 index") || cmd.startsWith("llm chat") ||
-            cmd.startsWith("eval7") || cmd.startsWith("llm probe")
+            cmd.startsWith("eval7") || cmd.startsWith("llm probe") ||
+            // 小爱接入：真实模型调用 / 小爱播报请求
+            cmd.startsWith("terminal chat") || cmd.startsWith("xiaomi say")
         if (slow) {
             Thread({
                 val result = dispatch(context, cmd)
@@ -88,6 +90,11 @@ class DebugReceiver : BroadcastReceiver() {
                 )
                 """{"ok":true,"opened":"settings"}"""
             }
+
+            // 小爱接入：局域网 OpenAI 接口 / 终端对话 / 小爱主动播报
+            cmd == "lan" || cmd.startsWith("lan ") -> lanResult(context, cmd)
+            cmd.startsWith("terminal ") -> terminalResult(context, cmd)
+            cmd.startsWith("xiaomi ") -> xiaomiResult(context, cmd)
 
             cmd == "usage" -> com.deskpet.eyes.voice.ChatStore(context).usageSummaryJson()
 
@@ -2799,6 +2806,159 @@ class DebugReceiver : BroadcastReceiver() {
                     com.deskpet.eyes.core.dev.DevClock.json()
                 }
                 else -> """{"ok":false,"error":"unknown_clock_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    // ---------------- 小爱接入调试 ----------------
+
+    private fun lanResult(context: Context, cmd: String): String {
+        return try {
+            val reg = com.deskpet.eyes.core.chat.TerminalRegistry.get(context)
+            val srv = com.deskpet.eyes.core.chat.LocalOpenAiServer.get(context)
+            val rest = cmd.removePrefix("lan").trim()
+            when {
+                rest == "" || rest == "state" -> {
+                    val o = reg.stateJson()
+                    o.put("server", srv.stateJson())
+                    org.json.JSONObject().put("ok", true).put("state", o).toString()
+                }
+                rest == "on" -> {
+                    reg.setEnabled(true); srv.applyConfig()
+                    org.json.JSONObject().put("ok", true).put("enabled", true).toString()
+                }
+                rest == "off" -> {
+                    reg.setEnabled(false); srv.applyConfig()
+                    org.json.JSONObject().put("ok", true).put("enabled", false).toString()
+                }
+                rest == "start" -> org.json.JSONObject().put("ok", srv.start()).toString()
+                rest == "stop" -> {
+                    srv.stop(); org.json.JSONObject().put("ok", true).toString()
+                }
+                rest.startsWith("port ") -> {
+                    val p = rest.removePrefix("port ").trim().toIntOrNull() ?: -1
+                    val ok = reg.setPort(p)
+                    if (ok) srv.applyConfig()
+                    org.json.JSONObject().put("ok", ok).put("port", reg.port()).toString()
+                }
+                rest == "token" || rest == "tokens" -> {
+                    val arr = org.json.JSONArray()
+                    for (t in reg.terminals()) {
+                        arr.put(org.json.JSONObject().put("id", t.id).put("type", t.type).put("name", t.name)
+                            .put("shared", t.shared).put("token_tail", t.token.takeLast(4)))
+                    }
+                    org.json.JSONObject().put("ok", true).put("terminals", arr).toString()
+                }
+                rest.startsWith("token add ") -> {
+                    val p = rest.removePrefix("token add ").trim().split(Regex("\\s+"))
+                    if (p.isEmpty()) """{"ok":false,"error":"usage: lan token add <id> <type> <name...>"}"""
+                    else {
+                        val id = p.getOrElse(0) { "terminal" }
+                        val type = p.getOrElse(1) { "text" }
+                        val name = p.drop(2).joinToString(" ").ifBlank { id }
+                        val t = reg.upsert(id, type, name)
+                        org.json.JSONObject().put("ok", true).put("terminal",
+                            org.json.JSONObject().put("id", t.id).put("type", t.type).put("name", t.name)
+                                .put("token", t.token)).toString()
+                    }
+                }
+                rest.startsWith("token reset ") -> {
+                    val id = rest.removePrefix("token reset ").trim()
+                    val t = reg.resetToken(id)
+                    if (t == null) """{"ok":false,"error":"not_found"}"""
+                    else org.json.JSONObject().put("ok", true).put("terminal",
+                        org.json.JSONObject().put("id", t.id).put("token", t.token)).toString()
+                }
+                rest.startsWith("recall ") -> {
+                    // 以指定成员身份（owner_male / owner_female / 空=家庭共享）检索长期记忆，验证跨终端共享
+                    val p = rest.removePrefix("recall ").trim().split(Regex("\\s+"), limit = 2)
+                    val owner = p.getOrElse(0) { "" }
+                    val q = p.getOrElse(1) { "" }
+                    val hits = com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(owner) {
+                        com.deskpet.eyes.core.data.SqliteRepositories.get(context).memories.search(q, limit = 5)
+                    }
+                    val arr = org.json.JSONArray()
+                    for (m in hits) arr.put(org.json.JSONObject().put("id", m.id).put("content", m.content.take(80)))
+                    org.json.JSONObject().put("ok", true).put("owner", owner).put("query", q).put("hits", arr).toString()
+                }
+                rest.startsWith("model ") -> {
+                    reg.setModel(rest.removePrefix("model ").trim())
+                    org.json.JSONObject().put("ok", true).put("model", reg.model()).toString()
+                }
+                rest.startsWith("bridge ") -> {
+                    reg.setTtsBridgeUrl(rest.removePrefix("bridge ").trim())
+                    org.json.JSONObject().put("ok", true).put("bridge", reg.ttsBridgeUrl()).toString()
+                }
+                else -> """{"ok":false,"error":"unknown_lan_cmd"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun terminalResult(context: Context, cmd: String): String {
+        return try {
+            val rest = cmd.removePrefix("terminal").trim()
+            when {
+                rest.startsWith("chat ") -> {
+                    val p = rest.removePrefix("chat ").trim()
+                    val sp = p.indexOf(' ')
+                    if (sp <= 0) """{"ok":false,"error":"usage: terminal chat <terminalId> <text>"}"""
+                    else {
+                        val terminalId = p.substring(0, sp)
+                        val text = p.substring(sp + 1).trim()
+                        val r = com.deskpet.eyes.core.chat.UnifiedChatService.get(context).handle(
+                            com.deskpet.eyes.core.chat.UnifiedChatRequest(
+                                text = text, terminalId = terminalId, terminalType = "text",
+                                requestId = "dbg-" + System.currentTimeMillis(),
+                            )
+                        )
+                        org.json.JSONObject().put("ok", r.ok).put("reply", r.reply).put("model", r.model)
+                            .put("tokens_in", r.tokensIn).put("tokens_out", r.tokensOut).put("ms", r.ms)
+                            .put("tools", r.toolCalls).put("owner", r.owner).put("terminal", r.terminalId)
+                            .put("error", r.error).toString()
+                    }
+                }
+                rest.startsWith("history ") -> {
+                    val id = rest.removePrefix("history ").trim()
+                    val arr = com.deskpet.eyes.core.chat.UnifiedChatService.get(context).terminalHistoryJson(id)
+                    org.json.JSONObject().put("ok", true).put("messages", arr).toString()
+                }
+                rest == "trace" -> {
+                    val arr = com.deskpet.eyes.core.chat.UnifiedChatService.get(context).traceJson()
+                    org.json.JSONObject().put("ok", true).put("trace", arr).toString()
+                }
+                rest.startsWith("clear ") -> {
+                    // 仅清理某个文本终端的短期会话（测试/验收清理用；不影响语音会话与长期记忆）
+                    val id = rest.removePrefix("clear ").trim()
+                    val conv = "term:$id"
+                    val w = com.deskpet.eyes.core.data.DeskPetDb.get(context).writableDatabase
+                    val m = w.delete("messages", "conversation_id=?", arrayOf(conv))
+                    val s = w.delete("sessions", "conversation_id=?", arrayOf(conv))
+                    org.json.JSONObject().put("ok", true).put("terminal", id).put("messages", m).put("sessions", s).toString()
+                }
+                else -> """{"ok":false,"error":"usage: terminal chat <id> <text> | terminal history <id>"}"""
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        }
+    }
+
+    private fun xiaomiResult(context: Context, cmd: String): String {
+        return try {
+            val rest = cmd.removePrefix("xiaomi").trim()
+            when {
+                rest.startsWith("say ") -> {
+                    val text = rest.removePrefix("say ").trim()
+                    com.deskpet.eyes.core.tts.XiaomiSpeaker.say(
+                        context, org.json.JSONObject().put("text", text)
+                    ).toString()
+                }
+                rest == "state" -> com.deskpet.eyes.core.tts.XiaomiSpeaker.stateJson(context)
+                    .put("ok", true).toString()
+                else -> """{"ok":false,"error":"usage: xiaomi say <text> | xiaomi state"}"""
             }
         } catch (e: Exception) {
             """{"ok":false,"error":"${e.javaClass.simpleName}"}"""

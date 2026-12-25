@@ -234,7 +234,7 @@ class ChatStore(ctx: Context) {
         ).use { c ->
             while (c.moveToNext()) {
                 val model = c.getString(0) ?: ""
-                if (model.contains("mock")) continue // Mock 会话不计入用量与费用
+                if (model.contains("mock") || model.startsWith("text:terminal")) continue // Mock/文本终端会话不计入语音用量与费用
                 sessions++
                 turns += c.getInt(1)
                 upMs += c.getLong(2)

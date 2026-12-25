@@ -55,6 +55,14 @@ object CoreBootstrap {
             ConversationManager(appCtx).currentId()
             // P4.9 异步任务中心（后台慢任务 + 结果投递队列）
             com.deskpet.eyes.core.tasks.AsyncTaskCenter.init(appCtx)
+            // 小爱接入：交互采集 + 局域网 OpenAI 兼容服务（按配置自启动，App 重启后恢复）
+            try {
+                com.deskpet.eyes.core.capture.CaptureStore.init(appCtx)
+                val lan = com.deskpet.eyes.core.chat.TerminalRegistry.get(appCtx)
+                if (lan.enabled()) com.deskpet.eyes.core.chat.LocalOpenAiServer.get(appCtx).applyConfig()
+            } catch (e: Exception) {
+                Log.w(TAG, "LAN_INIT_FAIL ${e.javaClass.simpleName}")
+            }
             registerTools(appCtx)
             EventBus.sourceDeviceId = device.id
             EventBus.persistSink = { e -> SqliteRepositories.get(appCtx).events.append(e) }

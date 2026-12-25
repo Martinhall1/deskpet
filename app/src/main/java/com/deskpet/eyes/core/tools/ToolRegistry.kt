@@ -308,4 +308,14 @@ object ToolRegistry {
                 JSONObject(),
             )
         )
+        .put(
+            fn(
+                "xiaomi_speak",
+                "让小爱音箱主动播报一段文字（用于提醒、家庭留言、主动关怀、任务完成通知）。同一内容/同一 dedupe_key 短时间内不会重复播报。只有返回 ok=true 才表示小爱服务已接受；无法确认实际开始播放或播放完成，不要声称已经播放完毕。",
+                JSONObject()
+                    .put("text", p("string", "要播报的自然口语文本"))
+                    .put("dedupe_key", p("string", "去重键，如 task:<id> 或留言 ID；不填按文本内容去重")),
+                listOf("text"),
+            )
+        )
 }

@@ -37,6 +37,12 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
     /** P5.7.1：当前轮次用户消息 uuid，用于把工具保存的记忆绑定到来源（身份迟到后可精确归属）。 */
     @Volatile var sourceRefProvider: (() -> String)? = null
 
+    /**
+     * 小爱接入：统一文本终端显式指定说话人（来自终端声明/默认身份，绝不是声纹结果）。
+     * 为 null 时沿用原语音声纹逻辑；设置后所有依赖当前说话人的工具都只认该值。
+     */
+    @Volatile var speakerOverrideProvider: (() -> com.deskpet.eyes.core.household.SpeakerId)? = null
+
     fun execute(name: String, args: JSONObject): JSONObject {
         val t0 = SystemClock.elapsedRealtime()
         val res = try {
@@ -77,6 +83,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
                 "cancel_message" -> cancelMessage(args)
                 "get_message_status" -> getMessageStatus(args)
                 "acknowledge_message" -> acknowledgeMessage()
+                "xiaomi_speak" -> com.deskpet.eyes.core.tts.XiaomiSpeaker.say(appCtx, args)
                 "device.list" -> deviceList()
                 else -> error("unknown_tool")
             }
@@ -228,6 +235,7 @@ class ToolExecutor(private val ctx: Context, private val engine: EyeEngine) {
 
     /** 当前说话人（声纹识别结果，带时效校验）；UNKNOWN 时留言工具会明确报错，不猜测身份。 */
     private fun currentSpeaker(): com.deskpet.eyes.core.household.SpeakerId {
+        speakerOverrideProvider?.invoke()?.let { return it }
         val v = com.deskpet.eyes.EngineHolder.voice
         val spk = v?.householdManager()?.identityFresh()
             ?: com.deskpet.eyes.core.household.SpeakerId.UNKNOWN

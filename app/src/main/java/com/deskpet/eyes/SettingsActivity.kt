@@ -85,6 +85,12 @@ class SettingsActivity : Activity() {
     private lateinit var bargeEchoField: EditText
     private lateinit var semanticMemoryCheck: CheckBox
     private lateinit var semanticModelField: EditText
+    // ---- 小爱接入 / 局域网 OpenAI 接口 ----
+    private lateinit var lanCheck: CheckBox
+    private lateinit var lanPortField: EditText
+    private lateinit var lanStatusText: TextView
+    private lateinit var lanTokenText: TextView
+    private lateinit var lanBridgeField: EditText
 
     private val bg = Color.parseColor("#0B0F14")
     private val fg = Color.parseColor("#DDF1F6")
@@ -499,6 +505,57 @@ class SettingsActivity : Activity() {
             com.deskpet.eyes.core.conversation.ConversationManager(this).newConversation()
             Toast.makeText(this, "已开启全新对话", Toast.LENGTH_SHORT).show()
         })
+        // 小爱音箱接入：局域网 OpenAI 兼容服务（仅家庭局域网，不做公网映射）
+        root.addView(hint("小爱音箱接入 · 局域网 OpenAI 兼容接口（仅家庭局域网，不做公网映射）"))
+        lanCheck = CheckBox(this).apply {
+            text = "开启局域网文本对话服务（默认端口 18790，仅本机局域网可访问）"
+            isChecked = runCatching { com.deskpet.eyes.core.chat.TerminalRegistry.get(this@SettingsActivity).enabled() }.getOrDefault(true)
+            setTextColor(fg)
+        }
+        root.addView(lanCheck)
+        lanPortField = field(
+            "端口（1024-65535，默认 18790）",
+            runCatching { com.deskpet.eyes.core.chat.TerminalRegistry.get(this@SettingsActivity).port().toString() }.getOrDefault("18790"),
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        root.addView(lanPortField)
+        lanBridgeField = field(
+            "小爱主动播报适配器地址（可选，如 http://192.168.31.161:18791；留空=未启用主动播报）",
+            runCatching { com.deskpet.eyes.core.chat.TerminalRegistry.get(this@SettingsActivity).ttsBridgeUrl() }.getOrDefault(""),
+            InputType.TYPE_CLASS_TEXT,
+        )
+        root.addView(lanBridgeField)
+        lanStatusText = TextView(this).apply {
+            setTextColor(fg)
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+        }
+        root.addView(lanStatusText)
+        lanTokenText = TextView(this).apply {
+            setTextColor(Color.parseColor("#9FE8F5"))
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+        }
+        root.addView(lanTokenText)
+        root.addView(button("刷新局域网服务状态") { refreshLan() })
+        root.addView(button("生成/重置默认小爱终端访问密钥") {
+            runCatching {
+                val reg = com.deskpet.eyes.core.chat.TerminalRegistry.get(this)
+                reg.ensureDefault()
+                reg.resetToken(com.deskpet.eyes.core.chat.TerminalRegistry.DEFAULT_TERMINAL_ID)
+            }
+            refreshLan()
+            Toast.makeText(this, "已重置访问密钥，请同步更新 XiaoGPT 的 api_key", Toast.LENGTH_LONG).show()
+        })
+        root.addView(button("复制默认小爱终端访问密钥") {
+            runCatching {
+                val reg = com.deskpet.eyes.core.chat.TerminalRegistry.get(this)
+                val t = reg.ensureDefault()
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("duoduo_token", t.token))
+            }
+            Toast.makeText(this, "已复制访问密钥（不会写入日志）", Toast.LENGTH_SHORT).show()
+        })
         root.addView(button("关闭") { finish() })
 
         setContentView(ScrollView(this).apply {
@@ -543,6 +600,45 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshServerStatus()
+        refreshLan()
+    }
+
+    /** 小爱接入：刷新局域网服务状态、最近连接终端与访问密钥列表（仅本机设置页可见）。 */
+    private fun refreshLan() {
+        if (!::lanStatusText.isInitialized) return
+        try {
+            val reg = com.deskpet.eyes.core.chat.TerminalRegistry.get(this)
+            val j = com.deskpet.eyes.core.chat.LocalOpenAiServer.get(this).stateJson()
+            val sb = StringBuilder()
+            sb.append(if (j.optBoolean("running")) "运行中" else "未运行")
+            sb.append(" · 地址：").append(j.optString("ip").ifBlank { "未获取到 IP" })
+            sb.append(":").append(j.optInt("port"))
+            sb.append(" · 已运行 ").append(j.optLong("uptime_sec")).append(" 秒")
+            sb.append("\n接口：http://").append(j.optString("ip").ifBlank { "手机IP" }).append(":").append(j.optInt("port")).append("/v1")
+            sb.append("　模型：").append(j.optString("model"))
+            val recent = j.optJSONArray("recent")
+            if (recent != null && recent.length() > 0) {
+                sb.append("\n最近连接终端：")
+                for (i in 0 until minOf(3, recent.length())) {
+                    val r = recent.optJSONObject(i) ?: continue
+                    sb.append("\n- ").append(r.optString("name")).append("（").append(r.optString("id")).append("）")
+                        .append(" ").append(r.optString("remote")).append(" · 请求 ").append(r.optInt("requests"))
+                        .append(" 次 · 最近耗时 ").append(r.optLong("last_latency_ms")).append("ms")
+                }
+            } else {
+                sb.append("\n最近连接终端：暂无")
+            }
+            lanStatusText.text = sb.toString()
+            val tb = StringBuilder()
+            for (t in reg.terminals()) {
+                tb.append("终端：").append(t.name).append("（").append(t.id).append(" / ").append(t.type).append("）")
+                    .append(if (t.shared) " · 家庭共享" else "").append("\n")
+                    .append("访问密钥：").append(t.token).append("\n")
+            }
+            lanTokenText.text = tb.toString().trimEnd()
+        } catch (e: Exception) {
+            lanStatusText.text = "状态读取失败：${e.javaClass.simpleName}"
+        }
     }
 
     /** 本地 600Hz 测试音：用来判断「听不到声音」到底是播放通路还是云端问题。 */
@@ -641,6 +737,17 @@ class SettingsActivity : Activity() {
         com.deskpet.eyes.server.ServerStore(this).save(newServer)
         com.deskpet.eyes.server.ServerClient.get(this).onSettingsChanged()
         com.deskpet.eyes.core.assistant.LocationProvider(this).setDefaultCity(newServer.defaultCity)
+        // 小爱接入：保存局域网服务配置并立即生效（开关/端口变化会重启监听）
+        try {
+            val reg = com.deskpet.eyes.core.chat.TerminalRegistry.get(this)
+            reg.setEnabled(lanCheck.isChecked)
+            lanPortField.text.toString().toIntOrNull()?.let { p ->
+                if (!reg.setPort(p)) Toast.makeText(this, "端口需在 1024-65535 之间，已保留原端口", Toast.LENGTH_SHORT).show()
+            }
+            reg.setTtsBridgeUrl(lanBridgeField.text.toString())
+            com.deskpet.eyes.core.chat.LocalOpenAiServer.get(this).applyConfig()
+        } catch (_: Exception) {
+        }
         com.deskpet.eyes.core.memory.MemoryManager(this).setMemoryAllowed(settings.memoryEnabled)
         if (settings.cameraEnabled && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 2002)

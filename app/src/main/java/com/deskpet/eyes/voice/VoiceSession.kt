@@ -1941,6 +1941,9 @@ class VoiceSession(
     fun householdManager(): com.deskpet.eyes.core.household.HouseholdManager = household
     fun speakerEngine(): com.deskpet.eyes.core.household.SpeakerEngine = speakerEngine
 
+    /** 当前是否正在播报（实时回复或主动播报）：自然采集在此期间不学习声纹，避免把自己的声音学成家人。 */
+    fun isAssistantSpeaking(): Boolean = state == State.SPEAKING || audio.isPlaying || responseActive
+
     // ---------------- 集中式唤醒测试模式（不建立云端会话、不产生费用） ----------------
 
     /**

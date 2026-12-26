@@ -76,16 +76,26 @@ data class SpeakerTurn(
     val startedAtWall: Long,
     val stoppedAtWall: Long,
     val decision: String, // MATCH / UNKNOWN_SHORT / UNKNOWN_MARGIN / UNKNOWN_LOW / NO_REF / DISABLED / ERROR
+    /** 每个已注册成员各自的最高相似度（key=成员 id），用于同时呈现两人分数而不是只看最高分。 */
+    val scores: Map<String, Float> = emptyMap(),
 ) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("turn_id", turnId)
-        .put("speaker", speakerId.id)
-        .put("similarity", similarity.toDouble())
-        .put("runner_up", runnerUpSimilarity.toDouble())
-        .put("margin", margin.toDouble())
-        .put("speech_ms", speechMs)
-        .put("infer_ms", inferMs)
-        .put("decision", decision)
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+            .put("turn_id", turnId)
+            .put("speaker", speakerId.id)
+            .put("similarity", similarity.toDouble())
+            .put("runner_up", runnerUpSimilarity.toDouble())
+            .put("margin", margin.toDouble())
+            .put("speech_ms", speechMs)
+            .put("infer_ms", inferMs)
+            .put("decision", decision)
+        if (scores.isNotEmpty()) {
+            val s = JSONObject()
+            for ((k, v) in scores) s.put(k, v.toDouble())
+            o.put("scores", s)
+        }
+        return o
+    }
 }
 
 /** 家庭留言（P5.1）。 */

@@ -54,7 +54,7 @@ class SpeakerEngine(private val ctx: Context) {
 
     /** 从运行时配置重新加载判定参数；下一轮识别立即生效。 */
     fun reloadTuning() {
-        threshold = DevConfig.float(ctx, "speaker_threshold", 0.60f).coerceIn(0.3f, 0.95f)
+        threshold = DevConfig.float(ctx, "speaker_threshold", 0.56f).coerceIn(0.3f, 0.95f)
         margin = DevConfig.float(ctx, "speaker_margin", 0.04f).coerceIn(0f, 0.3f)
         minSpeechMs = DevConfig.long(ctx, "speaker_min_speech_ms", 1200L).coerceIn(200L, 5000L)
         Log.i(TAG, "SPEAKER_TUNING t=$threshold m=$margin min_ms=$minSpeechMs")
@@ -147,8 +147,9 @@ class SpeakerEngine(private val ctx: Context) {
     fun identifySync(turnId: Int, pcm16k: ShortArray, speechMs: Long, startedAtWall: Long, stoppedAtWall: Long): SpeakerTurn {
         val stopped = stoppedAtWall.takeIf { it > 0 } ?: System.currentTimeMillis()
         val started = startedAtWall.takeIf { it > 0 } ?: (stopped - speechMs)
-        fun result(speaker: SpeakerId, sim: Float, runner: Float, decision: String, infer: Long) =
-            SpeakerTurn(turnId, speaker, sim, runner, sim - runner, speechMs, infer, started, stopped, decision)
+        fun result(speaker: SpeakerId, sim: Float, runner: Float, decision: String, infer: Long,
+                   scores: Map<String, Float> = emptyMap()) =
+            SpeakerTurn(turnId, speaker, sim, runner, sim - runner, speechMs, infer, started, stopped, decision, scores)
 
         if (!ensureLoaded()) return result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", 0)
         if (speechMs < minSpeechMs) return result(SpeakerId.UNKNOWN, 0f, 0f, "UNKNOWN_SHORT", 0)
@@ -161,6 +162,7 @@ class SpeakerEngine(private val ctx: Context) {
         var best: Pair<SpeakerId, Float>? = null
         var runner = 0f
         var anyRef = false
+        val scores = LinkedHashMap<String, Float>()
         for (m in store.members()) {
             if (!m.registered) continue
             anyRef = true
@@ -169,6 +171,7 @@ class SpeakerEngine(private val ctx: Context) {
                 val s = cosine(emb, ref)
                 if (s > max) max = s
             }
+            scores[m.speakerId.id] = max
             if (best == null || max > best.second) {
                 runner = best?.second ?: 0f
                 best = m.speakerId to max
@@ -181,7 +184,7 @@ class SpeakerEngine(private val ctx: Context) {
             if (speechMs >= 2000L && DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)) {
                 pendingBootstrap = emb to System.currentTimeMillis()
             }
-            return result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs)
+            return result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs, scores)
         }
         val (spk, sim) = best!!
         val decision = when {
@@ -190,9 +193,13 @@ class SpeakerEngine(private val ctx: Context) {
             else -> "MATCH"
         }
         val speaker = if (decision == "MATCH") spk else SpeakerId.UNKNOWN
-        val turn = result(speaker, sim, runner, decision, inferMs)
+        val turn = result(speaker, sim, runner, decision, inferMs, scores)
         Log.i(TAG, "SPEAKER_TURN $turn")
-        if (decision == "MATCH") autoLearn(spk, emb, sim, runner, speechMs)
+        // 自然采集：质量评估 + 低置信暂存统计 + 近期有效样本留存（不改变注册库）
+        val quality = assessQuality(pcm16k)
+        val savedName = if (quality.ok) saveRecentSample(turn, pcm16k) else null
+        recordTurnObservation(turn, quality, savedName)
+        if (decision == "MATCH") autoLearn(spk, emb, sim, runner, speechMs, quality)
         else if (speechMs >= 2000L) pendingBootstrap = emb to System.currentTimeMillis()
         return turn
     }
@@ -201,9 +208,10 @@ class SpeakerEngine(private val ctx: Context) {
      * P5.7 高置信自动学习。只接收已通过阈值+分差判定的段；
      * 与已有段相似度过高（重复样本）不重复学习；低置信/重叠/电视声/朵朵播报一律不学。
      */
-    private fun autoLearn(spk: SpeakerId, emb: FloatArray, sim: Float, runner: Float, speechMs: Long) {
+    private fun autoLearn(spk: SpeakerId, emb: FloatArray, sim: Float, runner: Float, speechMs: Long, quality: SpeechQuality) {
         try {
             if (!DevConfig.bool(ctx, "speaker_autolearn_enabled", true)) return
+            if (!quality.ok) return // 质量不合格（静音/噪声/削波/低 SNR）样本绝不进入注册库
             if (speechMs < 2000L) return // 太短的段特征不稳，不参与学习
             if (sim < threshold + 0.05f || sim - runner < margin + 0.02f) return // 只学显著高置信样本
             val pm = try {
@@ -212,6 +220,10 @@ class SpeakerEngine(private val ctx: Context) {
                 null
             }
             if (pm?.isSpeaking() == true) return // 自己播报被麦克风重采，不学
+            try {
+                if (com.deskpet.eyes.EngineHolder.voice?.isAssistantSpeaking() == true) return // 实时回复播报回声，不学
+            } catch (_: Exception) {
+            }
             val now = System.currentTimeMillis()
             val last = lastLearnAt[spk.id] ?: 0L
             if (now - last < 10 * 60_000L) return // 限频，避免一次长对话灌满 8 段
@@ -225,6 +237,157 @@ class SpeakerEngine(private val ctx: Context) {
             Log.i(TAG, "SPEAKER_AUTOLEARN member=${spk.id} segments=$n sim=$sim")
         } catch (e: Exception) {
             Log.w(TAG, "SPEAKER_AUTOLEARN_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    // ---------------- 自然采集：质量评估 / 低置信暂存 / 近期样本 ----------------
+
+    /** 一轮语音的相对质量指标（20ms 帧能量统计；不依赖绝对音量，兼容真实低电平输入）。 */
+    data class SpeechQuality(
+        val ok: Boolean,
+        val reason: String,
+        val durationMs: Long,
+        val voicedMs: Long,
+        val speechRmsDbfs: Double,
+        val noiseDbfs: Double,
+        val snrDb: Double,
+        val peak: Int,
+        val clipped: Int,
+    )
+
+    /**
+     * 自然对话轮次质量评估：
+     * - 噪声底取 20ms 帧能量的 20 分位；语音帧门限 max(噪声底+9dB, -52dBFS)；
+     * - 不合格原因：too_short / short_voiced / too_quiet / too_loud / clipping / low_snr。
+     */
+    fun assessQuality(pcm16k: ShortArray): SpeechQuality {
+        if (pcm16k.isEmpty()) return SpeechQuality(false, "empty", 0, 0, -99.0, -99.0, 0.0, 0, 0)
+        val frame = 320
+        val nf = pcm16k.size / frame
+        var peak = 0
+        var clipped = 0
+        for (v in pcm16k) {
+            val a = kotlin.math.abs(v.toInt())
+            if (a > peak) peak = a
+            if (a >= 32767) clipped++
+        }
+        if (nf < 10) return SpeechQuality(false, "too_short", pcm16k.size / 16L, 0, -99.0, -99.0, 0.0, peak, clipped)
+        val db = DoubleArray(nf)
+        for (f in 0 until nf) {
+            var s = 0.0
+            val base = f * frame
+            for (i in 0 until frame) {
+                val x = pcm16k[base + i].toDouble()
+                s += x * x
+            }
+            val r = kotlin.math.sqrt(s / frame)
+            db[f] = if (r > 1e-9) 20.0 * kotlin.math.log10(r / 32768.0) else -99.0
+        }
+        val sorted = db.sortedArray()
+        val noise = sorted[(nf * 20 / 100).coerceIn(0, nf - 1)]
+        val thr = maxOf(noise + 9.0, -52.0)
+        var active = 0
+        var sqSum = 0.0
+        var count = 0
+        for (f in 0 until nf) {
+            if (db[f] > thr) {
+                active++
+                val base = f * frame
+                for (i in 0 until frame) {
+                    val x = pcm16k[base + i].toDouble()
+                    sqSum += x * x
+                }
+                count += frame
+            }
+        }
+        val voicedMs = active * 20L
+        val speechRms = if (count > 0) kotlin.math.sqrt(sqSum / count) else 0.0
+        val speechDb = if (speechRms > 1e-9) 20.0 * kotlin.math.log10(speechRms / 32768.0) else -99.0
+        val snr = speechDb - noise
+        val reason = when {
+            voicedMs < 1200L -> "short_voiced"
+            speechDb < -50.0 -> "too_quiet"
+            speechDb > -6.0 -> "too_loud"
+            clipped > 30 -> "clipping"
+            snr < 12.0 -> "low_snr"
+            else -> "ok"
+        }
+        return SpeechQuality(
+            ok = reason == "ok", reason = reason, durationMs = pcm16k.size / 16L, voicedMs = voicedMs,
+            speechRmsDbfs = round1(speechDb), noiseDbfs = round1(noise), snrDb = round1(snr),
+            peak = peak, clipped = clipped,
+        )
+    }
+
+    private fun round1(x: Double): Double = Math.round(x * 10.0) / 10.0
+    private fun round3(x: Float): Double = Math.round(x * 1000.0) / 1000.0
+
+    /** 保存本轮有效语音为 16k 单声道 WAV 到外部 files/vp/recent/，滚动保留最近 [MAX_RECENT_SAMPLES] 条；可被配置关闭。 */
+    private fun saveRecentSample(turn: SpeakerTurn, pcm16k: ShortArray): String? {
+        try {
+            if (!DevConfig.bool(ctx, "speaker_keep_samples", true)) return null
+            val base = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+            val dir = java.io.File(base, "vp/recent").apply { mkdirs() }
+            val name = "turn_%d_%s_s%d.wav".format(
+                System.currentTimeMillis(), turn.decision.lowercase(), (turn.similarity * 100).toInt(),
+            )
+            val f = java.io.File(dir, name)
+            val out = java.io.ByteArrayOutputStream(44 + pcm16k.size * 2)
+            fun le32(v: Int) {
+                out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+                out.write((v shr 16) and 0xFF); out.write((v shr 24) and 0xFF)
+            }
+            fun le16(v: Int) {
+                out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+            }
+            val dataLen = pcm16k.size * 2
+            out.write("RIFF".toByteArray(Charsets.US_ASCII)); le32(36 + dataLen)
+            out.write("WAVE".toByteArray(Charsets.US_ASCII))
+            out.write("fmt ".toByteArray(Charsets.US_ASCII)); le32(16); le16(1); le16(1)
+            le32(16000); le32(32000); le16(2); le16(16)
+            out.write("data".toByteArray(Charsets.US_ASCII)); le32(dataLen)
+            for (v in pcm16k) le16(v.toInt() and 0xFFFF)
+            f.writeBytes(out.toByteArray())
+            val files = dir.listFiles { x -> x.isFile && x.name.endsWith(".wav") }
+                ?.sortedBy { it.name } ?: emptyList()
+            if (files.size > MAX_RECENT_SAMPLES) {
+                for (i in 0 until files.size - MAX_RECENT_SAMPLES) files[i].delete()
+            }
+            return name
+        } catch (e: Exception) {
+            Log.w(TAG, "SPEAKER_SAMPLE_SAVE_FAIL ${e.javaClass.simpleName}")
+            return null
+        }
+    }
+
+    /** 每轮识别统计写入本地 JSONL（外部 files/vp/speaker_turns.jsonl，超限滚动保留 300 行）；低置信轮次同样暂存供后续分析。 */
+    private fun recordTurnObservation(turn: SpeakerTurn, q: SpeechQuality, sampleName: String?) {
+        try {
+            val base = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+            val f = java.io.File(base, "vp/speaker_turns.jsonl")
+            f.parentFile?.mkdirs()
+            val o = org.json.JSONObject()
+                .put("ts", System.currentTimeMillis())
+                .put("turn", turn.turnId)
+                .put("speaker", turn.speakerId.id)
+                .put("decision", turn.decision)
+                .put("similarity", round3(turn.similarity))
+                .put("runner_up", round3(turn.runnerUpSimilarity))
+                .put("margin", round3(turn.margin))
+                .put("scores", org.json.JSONObject().apply { for ((k, v) in turn.scores) put(k, round3(v)) })
+                .put("speech_ms", turn.speechMs)
+                .put("infer_ms", turn.inferMs)
+                .put("q_ok", q.ok).put("q_reason", q.reason)
+                .put("voiced_ms", q.voicedMs).put("dur_ms", q.durationMs)
+                .put("rms_dbfs", q.speechRmsDbfs).put("snr_db", q.snrDb).put("peak", q.peak)
+            if (sampleName != null) o.put("sample", sampleName)
+            f.appendText(o.toString() + "\n")
+            if (f.length() > 200_000L) {
+                val lines = f.readLines().takeLast(300)
+                f.writeText(lines.joinToString("\n") + "\n")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "SPEAKER_OBSERVE_FAIL ${e.javaClass.simpleName}")
         }
     }
 
@@ -324,7 +487,29 @@ class SpeakerEngine(private val ctx: Context) {
 
     /** 测试识别（管理界面/调试）：返回带判定的结果，不落任何音频。 */
     fun testIdentify(pcm16k: ShortArray): SpeakerTurn =
-        identifySync(turnCounter.incrementAndGet(), pcm16k, pcm16k.size / 32L, 0L, 0L)
+        identifySync(turnCounter.incrementAndGet(), pcm16k, pcm16k.size / 16L, 0L, 0L)
+
+    /**
+     * 离线排查（Debug/评测）：返回该段 PCM 与两成员每一段注册声纹的余弦相似度序列 + 每人最大相似度，
+     * 用于定位低相似度来源；不改变任何注册数据与识别状态。
+     */
+    fun probeSegments(pcm16k: ShortArray): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        if (!ensureLoaded()) return out.put("ok", false).put("error", "model_not_loaded")
+        val emb = extract(pcm16k) ?: return out.put("ok", false).put("error", "extract_failed")
+        for (m in store.members()) {
+            val arr = org.json.JSONArray()
+            var max = -2f
+            for (ref in store.loadEmbeddings(m.speakerId)) {
+                val s = cosine(emb, ref)
+                arr.put(Math.round(s * 1000.0) / 1000.0)
+                if (s > max) max = s
+            }
+            out.put(m.speakerId.id, arr)
+            out.put(m.speakerId.id + "_max", Math.round(max * 1000.0) / 1000.0)
+        }
+        return out.put("ok", true)
+    }
 
     // ---------------- 内部 ----------------
 
@@ -391,5 +576,6 @@ class SpeakerEngine(private val ctx: Context) {
     companion object {
         private const val TAG = "DeskPetVoice"
         private const val ASSET_MODEL = "speaker/campplus_zh_en.onnx"
+        private const val MAX_RECENT_SAMPLES = 24
     }
 }

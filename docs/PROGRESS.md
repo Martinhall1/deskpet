@@ -1,6 +1,35 @@
 # 项目进度
 
-更新时间：2026-12-25（Phase 8 Code Review 收尾：验收隔离/精确清理、待归属记忆标记、身份声明优先、联网验收反假阳性、守卫状态一致性）
+更新时间：2026-12-25（声纹离线诊断与双人识别校准：15段余弦矩阵/留一法、链路审查、阈值0.56、自然采集与低置信暂存）
+
+## 2026-12-25 声纹离线诊断与双人识别策略校准（依据现有 15 段实测，离线为主）
+
+**一、现有声纹离线分析（15 段：男8/女7，向量未归一化，cosine 采用归一化）**
+- 男-男组内：n=28 mean 0.516 median 0.569 range 0.280~0.706；女-女组内：n=21 mean 0.427 median 0.543 range 0.097~0.803；男-女跨组：n=112 mean 0.219 median 0.185 max 0.536。
+- 结构：M1~M6 自洽一簇(0.52~0.71)；M7/M8 偏弱(与 M1~M6 0.30~0.50，M7-M8 0.582)；F3~F7 强一簇(0.54~0.80)；F1/F2 与 F3~F7 仅 0.10~0.23，却与 M1~M6 达 0.42~0.54，且与静音/噪声参考近似 0.39~0.57 → 疑似噪声/错误归属段（未删除原始数据）。
+- 留一法（LOO，快照 15 段，仅 max 策略即逐段取最高分）：Top1 15/15；mean_center 13/15；topk(k2/k3) 13/15；weighted_p2 15/15。阈值 0.60 时 M7/M8(0.582) 被拒 → 13 正确+2 拒识；阈值 0.56 → 15/15 正确、0 误识、0 拒识（own_min 0.582 与 cross_max 0.536 中间）。
+- 冷启动（每人仅前 2 段作参考，测其余 11 段）：Top1 9/11；阈值 0.17 下 8 正确 + 3 拒识 + 0 误识。
+
+**二、音频链路与 0.364 低相似度排查**
+- 注册/验证：同为 `VOICE_RECOGNITION` 16k 单声道 PCM16、无增益、无 AEC/NS；`PcmLoader` 16k 直通、降混/重采样正确；AES-GCM 存取与字节序一致；`extract()` 以 /32768 归一化输入、cosine 正确归一化 → 计算链无错。
+- 发现并修复 `testIdentify` speechMs 减半（`size/32` → `size/16`，仅影响 min_speech 门限）。
+- 链路差异：真实交互为 `VOICE_COMMUNICATION` + 自适应软件增益（上限 24×，target 7000）+ 云端 VAD 分段；注册链路无增益。离线增益实验（×1~×21、RMS 归一 -36~-20dB、峰值 0.5FS、裁剪/不裁剪）：相似度变化 ≤0.04 → 纯幅度不是 0.364 的原因。
+- 0.364 结论（待进一步验证）：vp_verify1 与全部 15 段均低（0.17~0.39，male_max 0.355=旧M7），且非静音 embedding；而自然对话 6 轮对 owner_male 0.59~0.87 → 库和管线对自然说话的本人有效；该朗读录音属 -46dBFS 极低电平+朗读式短语音导致特征漂移（非阈值/计算错误）。
+
+**三、策略与阈值（已落地）**
+- 保持“每成员取各段最大余弦 + threshold/margin 双条件 + 保留 UNKNOWN”；新增每成员分数输出 `SpeakerTurn.scores{owner_male, owner_female}`（toJson `scores`）。
+- 校准默认阈值 0.60→0.56（`DevConfig` spec 与 `SpeakerEngine.reloadTuning`），运行时 `speaker params t=0.56` 已生效（margin 0.04 保持）。
+- 前后对比：阈值 0.60 → LOO 13 正确 + 2 拒识；0.56 → 15/15 正确 0 误识 0 拒识；自然聊天 6/6 MATCH(0.59~0.87)，低质量轮正确拒识。
+
+**四、自然采集改造（已实现，Debug 真机验证）**
+- 复用云端 VAD 起止 + turn PCM 采集；新增 `SpeakerEngine.assessQuality`（20ms 帧、噪声底/有效语音/SNR/削波）门控 autoLearn（质量不合格不学）。
+- 低置信/每轮统计暂存：`files/vp/speaker_turns.jsonl`（decision/similarity/scores/质量/耗时，滚动 300 行）；近期有效样本：`files/vp/recent/turn_*.wav`（滚动 24 条，配置 `speaker_keep_samples`）。
+- autoLearn 增加实时回复播报期间禁学（`VoiceSession.isAssistantSpeaking()`），避免回音学入。
+- 新增 Debug 排查命令：`speaker dump`（向量导出分析）、`speaker probe <wav>`（逐段相似度）。
+
+**五、验收数据（自然聊天 2026-12-25 21:51~21:53，约 2 分钟）**
+- 6 个自然轮次全部 `MATCH owner_male`：0.738/0.868/0.663/0.592/0.699/0.599（female 0.276~0.354，margin 0.287~0.514），infer 270~333ms；质量均 ok（有效语音 4.48~6.08s，rms -22~-18.6dBFS）；1 条低质量短噪声轮（0.549, q_ok=false）未学习；轮2 触发 autoLearn 追加 1 段（8 段上限滚动，最旧段被替换）。
+- 未提交/未推送（按约定需用户明确要求）。本地改动：`SpeakerEngine.kt`、`HouseholdModels.kt`、`DevConfig.kt`、`VoiceSession.kt`、`DebugReceiver.kt`、`docs/PROGRESS.md`。
 
 ## 2026-12-25 Phase 8 Code Review 收尾（定向修复，未跑大规模付费评测）
 - `accept_xiaoai.py`：全部测试改用独立终端 `accept-xiaomi` + 独立 Token（XiaoGPT 真实请求覆盖 api_key），不再触碰正式终端 `xiaomi-lx06`；测试结束移除 Token。提醒清理同时校验本次 nonce + task_id；记忆按 trace 返回的精确 `memory_id` 清理。回归 14/14 PASS，`xiaomi-lx06` 历史为空；测试数据清零。

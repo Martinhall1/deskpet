@@ -33,7 +33,8 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("async search") || cmd == "proactive eval" ||
             cmd.startsWith("decodebench") ||
             // P5.0 声纹提取/识别（模型加载+推理，最重约几百 ms）
-            cmd.startsWith("speaker feed") || cmd.startsWith("speaker enroll") ||
+            cmd.startsWith("speaker feed") || cmd.startsWith("speaker enroll") || cmd.startsWith("speaker record") ||
+            cmd.startsWith("speaker probe") ||
             cmd.startsWith("household feed") || cmd.startsWith("household enroll") ||
             cmd.startsWith("household checkdue") ||
             // P5.3~5.6 会调用真实模型/本地模型的命令
@@ -2337,6 +2338,9 @@ class DebugReceiver : BroadcastReceiver() {
                         engine.reloadTuning()
                         engine.statsJson()
                     }
+                    cmd.startsWith("speaker record ") -> recordWav(context, tail)
+                    cmd == "speaker dump" -> dumpEmbeddings(context)
+                    cmd.startsWith("speaker probe") -> probeFile(context, engine, tail)
                     cmd.startsWith("speaker feed") -> feedIdentify(context, engine, tail)
                     cmd.startsWith("speaker enroll") -> {
                         val sid = speakerFrom(tail.substringBefore(' ', ""))
@@ -2497,7 +2501,134 @@ class DebugReceiver : BroadcastReceiver() {
         else -> com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
     }
 
+    /**
+     * 真人声纹采集辅助（仅 Debug）：用独立 AudioRecord 录制固定时长 16k 单声道 WAV 到应用外部 files/vp/。
+     * 不做注册/识别，由 PC 侧脚本检测有效语音、裁静音、质量判定后再调用现有 speaker enroll / speaker feed。
+     */
+    private fun recordWav(context: Context, tail: String): String {
+        val args = tail.removePrefix("record").trim().split(Regex("\\s+"), limit = 2)
+        val ms = (args.getOrNull(0)?.toIntOrNull() ?: 8000).coerceIn(1000, 15000)
+        val rawName = args.getOrNull(1)?.trim().orEmpty().ifBlank { "rec_${System.currentTimeMillis()}.wav" }
+        val name = rawName.replace(Regex("[^A-Za-z0-9_.-]"), "_").let { if (it.endsWith(".wav")) it else "$it.wav" }
+        var rec: android.media.AudioRecord? = null
+        return try {
+            val dir = java.io.File(context.getExternalFilesDir(null), "vp").apply { mkdirs() }
+            val f = java.io.File(dir, name)
+            val sr = 16000
+            val total = sr * ms / 1000
+            val minBuf = android.media.AudioRecord.getMinBufferSize(
+                sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+            )
+            rec = android.media.AudioRecord(
+                android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, sr,
+                android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, 3200),
+            )
+            if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
+                return """{"ok":false,"error":"mic_unavailable","state":${rec.state}}"""
+            }
+            val pcm = ShortArray(total)
+            var got = 0
+            var readErrors = 0
+            rec.startRecording()
+            val buf = ShortArray(1600)
+            val startAt = android.os.SystemClock.elapsedRealtime()
+            while (got < total && android.os.SystemClock.elapsedRealtime() - startAt < ms + 3000L) {
+                val n = rec.read(buf, 0, minOf(buf.size, total - got))
+                if (n > 0) {
+                    System.arraycopy(buf, 0, pcm, got, n)
+                    got += n
+                } else if (n < 0) {
+                    readErrors++
+                    break
+                }
+            }
+            try { rec.stop() } catch (_: Exception) {
+            }
+            var peak = 0
+            var clip = 0
+            var sumSq = 0.0
+            for (i in 0 until got) {
+                val v = pcm[i].toInt()
+                val a = kotlin.math.abs(v)
+                if (a > peak) peak = a
+                if (a >= 32767) clip++
+                sumSq += v.toDouble() * v
+            }
+            val rms = if (got > 0) kotlin.math.sqrt(sumSq / got) else 0.0
+            val dbfs = if (rms > 1e-9) 20.0 * kotlin.math.log10(rms / 32768.0) else -99.0
+            // 写 16k 单声道 PCM16 WAV（小端）
+            val dataLen = got * 2
+            val out = java.io.ByteArrayOutputStream(44 + dataLen)
+            fun le32(v: Int) {
+                out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+                out.write((v shr 16) and 0xFF); out.write((v shr 24) and 0xFF)
+            }
+            fun le16(v: Int) {
+                out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+            }
+            out.write("RIFF".toByteArray(Charsets.US_ASCII)); le32(36 + dataLen)
+            out.write("WAVE".toByteArray(Charsets.US_ASCII))
+            out.write("fmt ".toByteArray(Charsets.US_ASCII)); le32(16); le16(1); le16(1)
+            le32(sr); le32(sr * 2); le16(2); le16(16)
+            out.write("data".toByteArray(Charsets.US_ASCII)); le32(dataLen)
+            for (i in 0 until got) le16(pcm[i].toInt() and 0xFFFF)
+            f.writeBytes(out.toByteArray())
+            org.json.JSONObject().put("ok", got > 0).put("path", f.absolutePath).put("name", name)
+                .put("requested_ms", ms).put("samples", got).put("captured_ms", got / 16)
+                .put("peak", peak).put("rms", Math.round(rms * 100.0) / 100.0)
+                .put("rms_dbfs", Math.round(dbfs * 10.0) / 10.0).put("clipping", clip)
+                .put("read_errors", readErrors).put("bytes", f.length()).toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "SPEAKER_RECORD_FAIL ${e.javaClass.simpleName}")
+            """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
+        } finally {
+            try { rec?.release() } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * 离线分析用（仅 Debug）：把现有两成员声纹段逐段解密导出为 JSON 到应用外部 files/vp/emb_dump.json。
+     * 仅本机调试取回 PC 临时分析，不写日志、不入库、不改变原始数据。
+     */
+    private fun dumpEmbeddings(context: Context): String {
+        val store = com.deskpet.eyes.core.household.SpeakerProfileStore.get(context)
+        val root = org.json.JSONObject()
+        var total = 0
+        for (sid in listOf(
+            com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE,
+            com.deskpet.eyes.core.household.SpeakerId.OWNER_FEMALE,
+        )) {
+            val arr = org.json.JSONArray()
+            for (emb in store.loadEmbeddings(sid)) {
+                val u = org.json.JSONArray()
+                for (v in emb) u.put(v.toDouble())
+                arr.put(u)
+                total++
+            }
+            root.put(sid.id, arr)
+        }
+        val dir = java.io.File(context.getExternalFilesDir(null), "vp").apply { mkdirs() }
+        val f = java.io.File(dir, "emb_dump.json")
+        f.writeText(root.toString())
+        return org.json.JSONObject().put("ok", true).put("path", f.absolutePath)
+            .put("male", root.optJSONArray("owner_male")?.length() ?: 0)
+            .put("female", root.optJSONArray("owner_female")?.length() ?: 0)
+            .put("total", total).put("bytes", f.length()).toString()
+    }
+
     /** 从设备/电脑推送的 WAV（16k 单声道 PCM16）提取声纹并识别。 */
+    /** 离线排查：逐段相似度序列（只读，不改变注册数据）。 */
+    private fun probeFile(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {
+        val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
+        if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""
+        val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes())
+            ?: return """{"ok":false,"error":"format_unsupported"}"""
+        val pcm = bytesToShorts(bytes)
+        return engine.probeSegments(pcm).put("samples", pcm.size).toString()
+    }
+
     private fun feedIdentify(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {
         val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
         if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""

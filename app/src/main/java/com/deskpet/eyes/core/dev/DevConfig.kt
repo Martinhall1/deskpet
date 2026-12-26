@@ -49,11 +49,12 @@ object DevConfig {
         Spec("follow_up_sec", "int", 5.0, 180.0, 30, Scope.VOICE, "连续交流窗口秒数"),
         Spec("idle_timeout_sec", "int", 10.0, 600.0, 60, Scope.VOICE, "无交互自动断开秒数"),
         // ---- 声纹 ----
-        Spec("speaker_threshold", "float", 0.3, 0.95, 0.60, Scope.SPEAKER, "声纹相似度阈值"),
+        Spec("speaker_threshold", "float", 0.3, 0.95, 0.56, Scope.SPEAKER, "声纹相似度阈值（按现有15段实测分布校准：组内留一最低0.582/跨组最高0.536）"),
         Spec("speaker_margin", "float", 0.0, 0.3, 0.04, Scope.SPEAKER, "两个候选最小分差"),
         Spec("speaker_min_speech_ms", "int", 200.0, 5000.0, 1200, Scope.SPEAKER, "最短有效语音 ms"),
         Spec("speaker_autolearn_enabled", "bool", 0.0, 1.0, 1, Scope.SPEAKER, "声纹自动学习开关（高置信轮次自动补段）"),
         Spec("speaker_bootstrap_enabled", "bool", 0.0, 1.0, 1, Scope.SPEAKER, "声纹冷启动自助绑定开关（我是XX）"),
+        Spec("speaker_keep_samples", "bool", 0.0, 1.0, 1, Scope.SPEAKER, "保存近期有效语音样本与原位统计（仅本地，离线调试用）"),
         // ---- 人格/主动 ----
         Spec("proactive_min_interval", "int", 5.0, 720.0, 45, Scope.PERSONA, "主动语音最小间隔分钟"),
         Spec("proactive_daily_max", "int", 0.0, 48.0, 6, Scope.PERSONA, "每天主动语音上限"),
@@ -104,6 +105,7 @@ object DevConfig {
                 "speaker_margin" -> e?.margin ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
                 "speaker_autolearn_enabled" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
                 "speaker_bootstrap_enabled" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
+                "speaker_keep_samples" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
                 else -> e?.minSpeechMs ?: prefs(ctx).getLong(spec.key, (spec.default as Number).toLong())
             }
         }
@@ -218,7 +220,7 @@ object DevConfig {
                 when (spec.key) {
                     "speaker_threshold" -> prefs(ctx).edit().putFloat(spec.key, (value as Number).toFloat()).apply()
                     "speaker_margin" -> prefs(ctx).edit().putFloat(spec.key, (value as Number).toFloat()).apply()
-                    "speaker_autolearn_enabled", "speaker_bootstrap_enabled" ->
+                    "speaker_autolearn_enabled", "speaker_bootstrap_enabled", "speaker_keep_samples" ->
                         prefs(ctx).edit().putBoolean(
                             spec.key,
                             value == true || (value is Number && value.toDouble() > 0.5),

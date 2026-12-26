@@ -61,7 +61,7 @@ class MockRealtimeProvider : RealtimeProvider {
                     var late = 0
                     while (sent < AUDIO_CHUNKS && running) {
                         if (cancelled && late >= 2) break
-                        l.onAudio(tone(120))
+                        if (playAudio) l.onAudio(tone(120))
                         sent++
                         if (cancelled) late++
                         Thread.sleep(60)
@@ -90,6 +90,9 @@ class MockRealtimeProvider : RealtimeProvider {
 
     /** Phase 9.1：建连延迟（毫秒），由 VoiceSession 按 DevConfig mock_ready_delay_ms 注入，用于交接测试。 */
     @Volatile var readyDelayMs = 0L
+
+    /** Phase 9.3：诊断静音模式——跳过回复音频播放（保留事件流），用于无回声干扰的正式链路采集验证。 */
+    @Volatile var playAudio = true
 
     override fun sendAudio(pcm: ByteArray, len: Int): Boolean {
         // Mock 不校验上行内容，仅统计字节并保证不阻塞采集线程

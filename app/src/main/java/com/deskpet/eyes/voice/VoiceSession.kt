@@ -1,4 +1,4 @@
-﻿package com.deskpet.eyes.voice
+package com.deskpet.eyes.voice
 
 import android.Manifest
 import android.content.Context
@@ -2263,6 +2263,35 @@ class VoiceSession(
         return startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
     }
 
+    /**
+     * Phase 9.3：AudioEngine 正式链路诊断会话（Mock 供应商，零云端）。
+     * 与正式会话共用 AudioEngine/AGC/上行/CaptureStore raw+proc，仅指定音源 Profile 并定时停止。
+     * 注意：AudioRecord 的音源在 start() 时构造，profile 必须在 startWith 之前注入（pendingDiagProfile）。
+     */
+    @Volatile
+    private var pendingDiagProfile: String? = null
+
+    fun startDiag(profileId: String, durationMs: Int, silent: Boolean = false): Boolean {
+        if (isActive) return false
+        if (alarmRinging) return false
+        settings = VoiceStore(appCtx).load()
+        stopWakeOnly()
+        pendingDataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+        pendingDiagProfile = profileId
+        val ok = startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
+        pendingDiagProfile = null
+        if (ok) {
+            try {
+                (provider as? MockRealtimeProvider)?.playAudio = !silent
+            } catch (_: Exception) {
+            }
+            main.postDelayed({
+                if (isActive) stop("diag_timeout")
+            }, durationMs.coerceIn(3000, 90000).toLong())
+        }
+        return ok
+    }
+
     private fun startWith(factory: () -> RealtimeProvider, modelLabel: String, fromWake: Boolean): Boolean {
         // auto 模式在免费额度模型间轮换；指定模型则固定使用
         val resolvedModel = if (modelLabel == "mock-provider") modelLabel else VoiceStore(appCtx).resolveModelForSession()
@@ -2323,7 +2352,7 @@ class VoiceSession(
             wakeTestActive = false
             Log.i(TAG, "WAKE_TEST_AUTO_STOP reason=session_start")
         }
-        val prof = AudioProfile.from(settings.audioProfile)
+        val prof = AudioProfile.from(pendingDiagProfile ?: settings.audioProfile)
         audio.profile = prof
         if (!fromWake) {
             if (!audio.start()) {
@@ -2791,7 +2820,7 @@ class VoiceSession(
                         pre = pendingPreroll
                         pendingPreroll = ByteArray(0)
                         if (!audioStarted) {
-                            val prof = AudioProfile.from(settings.audioProfile)
+                            val prof = AudioProfile.from(pendingDiagProfile ?: settings.audioProfile)
                             audio.profile = prof
                             if (!audio.start()) {
                                 onNotice?.invoke("麦克风初始化失败")
@@ -2832,7 +2861,7 @@ class VoiceSession(
                                 "gap_ms=${if (firstAudioFrameAt > 0L && lastDesktopFrameAt > 0L) firstAudioFrameAt - lastDesktopFrameAt - 20L else -1}",
                         )
                     } else if (!audioStarted) {
-                        val prof = AudioProfile.from(settings.audioProfile)
+                        val prof = AudioProfile.from(pendingDiagProfile ?: settings.audioProfile)
                         audio.profile = prof
                         if (!audio.start()) {
                             onNotice?.invoke("麦克风初始化失败")
@@ -3123,7 +3152,19 @@ class VoiceSession(
                         }
                         // Phase 7.10：语义门控会话的首轮用户话语先延迟记忆写入：若判断为旁聊/电视则丢弃（不形成用户事实）；
                         // 只有真实回答开始后才执行记忆处理（避免之前测试音频写入真实记忆的问题）
-                        if (semanticGateArmed && turns == 0) {
+                        // Phase 9.3：Mock 会话（自动化测试）用户文本绝不进入真实记忆管线，防止测试内容污染长期记忆
+                        val skipMemForMock = com.deskpet.eyes.core.capture.CaptureStore.dataClass ==
+                            com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+                        if (skipMemForMock) {
+                            try {
+                                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                                    appCtx, "memory_skipped_mock",
+                                    JSONObject().put("text_len", memText.length), captureKey, captureTurnKey,
+                                )
+                            } catch (_: Exception) {
+                            }
+                            Log.i(TAG, "MEMORY_SKIPPED_MOCK cls=mock")
+                        } else if (semanticGateArmed && turns == 0) {
                             captureMemPendingRef = ref
                             captureMemPendingText = memText
                             captureMemPendingOwner = ownerForMem

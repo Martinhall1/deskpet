@@ -93,6 +93,15 @@ enum class AudioProfile(
         fallbackHalfDuplex = false,
         bargeInCapable = true,
     ),
+    NATURAL_MIC(
+        "natural_mic", "自然对话（MIC 音源）",
+        MediaRecorder.AudioSource.MIC,
+        useAec = false, useNs = false, agcMax = 24f, agcTarget = 7000f, vadThreshold = 0.35f,
+        forceHalfDuplex = false,
+        desc = "Phase 9.3：与 natural 唯一差异是 AudioSource=MIC（绕过 VOICE_COMMUNICATION 系统数字静音门控，物理实验证明其切除有效人声）；AEC/NS/增益/VAD/全双工策略与 natural 完全一致。legacy(natural,VC) 保留可快速回退",
+        fallbackHalfDuplex = false,
+        bargeInCapable = true,
+    ),
     UNPROCESSED(
         "unprocessed", "实验：UNPROCESSED 原始音源（无系统预处理）",
         MediaRecorder.AudioSource.UNPROCESSED,

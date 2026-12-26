@@ -714,6 +714,15 @@ class DebugReceiver : BroadcastReceiver() {
             // Phase 9.1 统一上行统计（来源分布/拒绝/缓存丢弃）
             cmd == "voice uplink" -> """{"ok":true,"uplink":${voice.uplinkStatsJson()}}"""
 
+            // Phase 9.3：AudioEngine 正式链路诊断会话（Mock，零云端）
+            cmd.startsWith("voice diag ") -> {
+                val p = cmd.removePrefix("voice diag ").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                val prof = p.getOrNull(0) ?: "natural"
+                val ms = p.getOrNull(1)?.toIntOrNull() ?: 15000
+                val silent = p.getOrNull(2) == "silent"
+                """{"ok":${voice.startDiag(prof, ms, silent)},"profile":"$prof","duration_ms":$ms,"silent":$silent}"""
+            }
+
             // P4.11 打断链路调试（Mock 会话下验证停播/取消/迟到帧丢弃/停一下指令）
             cmd.startsWith("voice barge ") -> voice.debugBarge(cmd.removePrefix("voice barge ").trim()).toString()
             cmd.startsWith("voice mockbarge ") -> {

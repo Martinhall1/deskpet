@@ -1200,3 +1200,14 @@
 - 隐私/隔离：测试期间 desktop/wake 关闭，真人素材仅 LAN 播放（音箱直连拉流），HTTP 目录随机命名随用随清；手机/音箱状态已回读恢复（音量 12/12、desktop on）。
 - 产物：tools/phase92/{p921_run,p921_analyze,agc_offline}.py；tools/output/p921_analysis.json、p921/figs/*.png、p921_checkpoint.json。录音数据未入 git。
 - 下一步最值得实施：①natural profile 音源 VC→评估 MIC/VR（VC 门控实锤）；②正式 AGC 增加软峰值限制；③完成后需云端 ASR 小规模验证识别率（音频指标≠识别率）。
+## 2026-12-26 Phase 9.3 正式语音采集优化（已提交推送）
+
+- 分析修正：voice_mask 量纲 bug（PCM16 域用归一化阈值）修复后基线为 -33.7dB；E 改真软拐点限幅+新增 F(正式AGC+软限幅)，统计预过载/介入率/平顶/峰值压缩；矩阵二排序 bug 修复（数值样本数+静音低优先）。
+- VC 缺失定量（源区间映射+互相关对齐，含未通过样本无选择偏差）：VC present 6.5%/语音区间零切 19.2%(最长620ms)/低电平 56.6%（4条B类5条A类）；MIC present 100% zero 0%（10/10 OK）；VR/UNPROC 全 A 类（存在但低电平）。各源 pass 28/28。
+- AGC 六方案（n=28）：B -14.8dB/clip0.49%；C -15.6/clip4.0%；D/E -17.9；F(B+软限幅) -15.1/clip0.165% 最优组合。
+- natural_mic 正式配置入 AudioProfile（MIC，其余与 natural 一致，legacy natural 保留）；`audio profile natural_mic|natural` 一条命令切换/回退，持久化 SharedPreferences 已注意（需显式切换）。
+- 正式链路验证（voice diag 诊断会话=真实 AudioEngine+AGC+上行+Mock+raw/proc 落盘）：**VC present 18.8%/zero 61.5%/AGC 完全不工作(gain=1.0)**；**MIC present 100%/zero 0%/AGC 10.7x 健康**。修复 AudioRecord 音源构造时机 bug（pendingDiagProfile 预注入）。
+- 回声回归：MIC 在 Mock 播音下产生自激误打断（回声 peak 3377 vs echoBaseline 118，基线学习被门限阻断，2次/冷却窗，增益1.0同样复现）；farfield(VR) 零误打断零插话（回采过轻）；VC 无误打断但插话也被门控吞掉。
+- 部署决策：按 9.3 第八节条件，MIC 不满足"无明显自激/误打断"→ **保留 natural(VC) 为日常配置**，natural_mic 已就绪可一条命令切换；下一步：回声基线自适应修复（高回声帧缓慢上推 echoBaseline）后复测 MIC，或评估 VR+提高 agcTarget。
+- 防护：Mock 会话用户文本永久跳过真实记忆管线（memory_skipped_mock 事件）；diag 会话 CLS_MOCK 隔离。
+- 工具：p930_reanalysis/p930_accept/p930_round2/p930_chain_analysis.py；p921 增加全局恢复(音量逐一回读重试)/断点设备校验/每次播放白天检查。

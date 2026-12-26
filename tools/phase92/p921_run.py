@@ -187,7 +187,10 @@ def xcorr_verify(src_path, rec_path):
 
 
 def play_and_record(adb, serial, tail, url_name, url_ip, name, ms, source, http, pre_env=1.2, tail_wait=None):
-    """播放 URL + 并行录音 + 互相关确认。返回 dict 或 None（失败）。结束后 stop 音箱（防循环占用）。"""
+    """播放 URL + 并行录音 + 互相关确认。返回 dict 或 None（失败）。结束后 stop 音箱（防循环占用）。
+    每次播放前检查白天时段。"""
+    if not daytime_ok():
+        return {"error": "outside_daytime_window"}
     if not speaker_idle(tail):
         return {"error": "speaker_busy"}
     full_cmd, prev = record_clip(adb, serial, name, ms, source)
@@ -607,6 +610,62 @@ def s7_restore(adb, serial, ck):
     return ok
 
 
+def restore_all(adb, serial, ck):
+    """全局恢复（try/finally 调用）：按 s0 快照恢复音箱音量（逐一回读比对，失败重试2次）与手机状态。"""
+    data = ck.data_of("s0_prepare")
+    if not data.get("online"):
+        return False
+    ok = True
+    for d in data["online"]:
+        tail, vol = d["tail"], d["orig_vol"]
+        if vol is None:
+            continue
+        actual = None
+        for _ in range(3):
+            try:
+                xc.mina("stop", did_tail=tail)
+                xc.mina("volume", did_tail=tail, volume=int(vol))
+                time.sleep(0.8)
+                rb = xc.mina("status", did_tail=tail)
+                rr = rb.get("result")
+                actual = rr.get("volume") if isinstance(rr, dict) else None
+                if actual == vol:
+                    break
+            except Exception:
+                time.sleep(1)
+        if actual != vol:
+            ok = False
+            log(f"RESTORE_FAIL {tail} expect={vol} actual={actual}")
+    try:
+        p5.debug_cmd(adb, serial, "voice stop", wait=8)
+        snap = (data.get("snapshot", {}).get("phone", {}).get("session", {}))
+        if snap.get("desktop_mode"):
+            p5.debug_cmd(adb, serial, "voice desktop on", wait=8)
+        else:
+            p5.debug_cmd(adb, serial, "voice desktop off", wait=8)
+        if snap.get("wake_listening") or snap.get("wake_loaded"):
+            p5.debug_cmd(adb, serial, "wake on", wait=8)
+    except Exception as e:
+        ok = False
+        log("RESTORE_PHONE_FAIL", e)
+    log("restore_all ->", ok)
+    return ok
+
+
+def verify_snapshot_fresh(ck):
+    """断点续跑时重查设备状态：在线音箱集合/原始音量与快照不一致则要求重置 s0。"""
+    data = ck.data_of("s0_prepare")
+    if not data.get("online"):
+        return True
+    devs = xc.mina("list").get("devices") or []
+    cur = {d["did_tail"]: d.get("volume") for d in devs if str(d.get("presence")).lower() == "online"}
+    snap = {d["tail"]: d.get("orig_vol") for d in data["online"]}
+    if set(cur) != set(snap):
+        log("device set changed, reset s0", {"cur": cur, "snap": snap})
+        return False
+    return True
+
+
 def main():
     target = "vivo"
     only = None
@@ -619,10 +678,29 @@ def main():
     adb, serial = require_target(target, None)
     p5.ensure_app(adb, serial)
     ck = Ckpt()
+    # 断点续跑：设备状态与快照不一致时强制重做 s0
+    if ck.done("s0_prepare") and not verify_snapshot_fresh(ck):
+        for k in ("s0_prepare",):
+            ck.data["done"].pop(k, None)
+            ck.data.get("data", {}).pop(k, None)
+        ck.save()
 
     steps = ["s0_prepare", "s1_explore", "s2_select", "s3_calibrate", "s4_matrix1", "s5_matrix2", "s6_agc", "s7_restore"]
     if only:
         steps = [s for s in steps if s in only]
+    try:
+        run_steps(adb, serial, ck, steps, only)
+    finally:
+        # 全局恢复：任一步骤异常也执行；s7_restore 成功后会再次幂等恢复
+        if not ck.done("s7_restore"):
+            restore_all(adb, serial, ck)
+    # 清理临时 HTTP 目录（含可能的素材副本）
+    if os.path.isdir(HTTP_DIR):
+        shutil.rmtree(HTTP_DIR, ignore_errors=True)
+    log("ALL DONE")
+
+
+def run_steps(adb, serial, ck, steps, only):
     if "s0_prepare" in steps and not ck.done("s0_prepare"):
         s0_prepare(adb, serial, ck)
     if "s1_explore" in steps and not ck.done("s1_explore"):
@@ -637,14 +715,24 @@ def main():
     if "s4_matrix1" in steps and best_hw:
         s4_matrix1(adb, serial, ck, best_hw)
     if "s5_matrix2" in steps and best_hw:
-        # top2 音源：按 s4 已验证样本的 voice_rms 中位排序（差异小则全保留前2）
+        # top2 音源：按「有效数值样本数优先、数字静音低者优先」排序（修复按样本量排序的 bug）
         m1 = ck.data_of("s4_matrix1").get("rows", [])
         by_src = {}
+        zero_by_src = {}
         for r in m1:
-            if r.get("verified") and r.get("audio", {}).get("voice_rms_db") is not None:
-                by_src.setdefault(r["source"], []).append(r["audio"]["voice_rms_db"])
-        ranked = sorted(by_src, key=lambda s: -len(by_src[s]))
+            if not r.get("verified"):
+                continue
+            a = r.get("audio") or {}
+            zero_by_src.setdefault(r["source"], []).append(a.get("zero_pct") or 0)
+            if a.get("voice_rms_db") is not None:
+                by_src.setdefault(r["source"], []).append(a["voice_rms_db"])
+        def src_score(s):
+            n_numeric = len(by_src.get(s, []))
+            zero_med = float(np.median(zero_by_src.get(s, [100])))
+            return n_numeric * 10 - zero_med
+        ranked = sorted(set(list(by_src) + list(zero_by_src)), key=src_score, reverse=True)
         top = ranked[:2] if len(ranked) >= 2 else ["vc", "vr"]
+        log("matrix2 top sources:", top, {s: src_score(s) for s in ranked})
         s5_matrix2(adb, serial, ck, best_hw, top)
     if "s6_agc" in steps:
         s6_agc(ck)

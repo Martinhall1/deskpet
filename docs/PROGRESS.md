@@ -1178,3 +1178,13 @@
 - s476 案例判定：t10/t11 为云端 smart_turn_v2 将「朵朵，我叫什么名字？」切两段（t11 复用 t10 语音时间戳）→ C 类；t8/t9「嗯？」系语义门控提示词下的低信息应答（转录正确、延迟正常）→ E 类；A/B/D 不成立。
 - 验证：tools/phase91/verify91_handoff.py 38/38 PASS（Mock 建连延迟 0/300/800/1500/2500/4000ms，帧序号无丢中/重复/乱序，超 3s 有界截最旧，字节级 proc==源，停止后状态清零）；APK 94MB 持平，Native Heap ~117MB 正常。真实云端/桌面唤醒路径：NOT TESTED（需用户自然使用或授权）。
 - 改动文件：VoiceSession/AudioEngine/DesktopListener/QwenOmniProvider/MockRealtimeProvider/RealtimeProvider/AudioProfile/DevConfig/DebugReceiver + tools/phase91/。docs 与 Git 未提交。
+## 2026-12-26 Phase 9.2.0 小爱音箱自动化语音测试环境验证（已提交推送）
+
+- 设备发现：S12A(tail 49b9)/L15A(tail 1569) 在线，LX05 离线（历史残留已排除）。两台原始音量均 12，已恢复。
+- 控制能力（mina_ctl，容器内只读复用 token）：tts/音量设置与回读/player_get_status/player_stop/play_by_url 全部验证可用；播报桥 /say(L15A) 健康。
+- URL 播放：确认可用——音箱以 UA=xiaoai 直接局域网拉流 PC 临时 HTTP 服务（仅测试目录、随用随停）；WAV 16k/44.1k 均被接受；请求→拉流 1.5-2.6s，拉流→出声约 1s。
+- 物理闭环验证完成：tone(-24dBFS peak)> TTS 语音(-37dB RMS)> URL 播放本人语音(-43dB) 的电平顺序稳定可复现；S12A 两次优于 L15A，自动选源=S12A。
+- 关键发现：两台音箱当前都不在手机 50cm 范围（音量 50 下 tone 仅 -24dBFS）；「L15A 距手机 50cm」假设与实际录音证据不符，待用户确认摆放。URL 播放语音比 tone 低约 10-20dB（内容相关，机制未确认）。
+- 素材：从历史 raw 会话录音提取 6 条 owner 语音独立副本（%TEMP%\p9-diag\p92-material，manifest 标注 ASR 文本≠标准答案）；未动声纹/记忆/配置，测试期间 desktop/wake 均关闭并已恢复。
+- 工具：tools/phase92/{mina_ctl_src,xiaoai_ctl,p920_accept,p920_diag,p920_mat_once,p920_fmt_probe}.py；结果在 tools/output/p92_*.json 与 p92_recordings/（含波形图）。
+- 后续矩阵建议见交付报告：音源×增益单变量对照已具备无人值守条件，但需先解决声源电平（音箱摆位或音量策略）。

@@ -2509,9 +2509,17 @@ class DebugReceiver : BroadcastReceiver() {
      * 不做注册/识别，由 PC 侧脚本检测有效语音、裁静音、质量判定后再调用现有 speaker enroll / speaker feed。
      */
     private fun recordWav(context: Context, tail: String): String {
-        val args = tail.removePrefix("record").trim().split(Regex("\\s+"), limit = 2)
+        // Phase 9.2：可选第三个参数指定 AudioSource（vr/vc/mic/unprocessed，默认 vr 行为不变）
+        val args = tail.removePrefix("record").trim().split(Regex("\\s+"), limit = 3)
         val ms = (args.getOrNull(0)?.toIntOrNull() ?: 8000).coerceIn(1000, 15000)
         val rawName = args.getOrNull(1)?.trim().orEmpty().ifBlank { "rec_${System.currentTimeMillis()}.wav" }
+        val sourceName = (args.getOrNull(2)?.trim() ?: "vr").lowercase()
+        val audioSource = when (sourceName) {
+            "vc", "voice_communication" -> android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            "mic" -> android.media.MediaRecorder.AudioSource.MIC
+            "unprocessed" -> android.media.MediaRecorder.AudioSource.UNPROCESSED
+            else -> android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION
+        }
         val name = rawName.replace(Regex("[^A-Za-z0-9_.-]"), "_").let { if (it.endsWith(".wav")) it else "$it.wav" }
         var rec: android.media.AudioRecord? = null
         return try {
@@ -2523,7 +2531,7 @@ class DebugReceiver : BroadcastReceiver() {
                 sr, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
             )
             rec = android.media.AudioRecord(
-                android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, sr,
+                audioSource, sr,
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuf, 3200),
             )
@@ -2579,6 +2587,7 @@ class DebugReceiver : BroadcastReceiver() {
             f.writeBytes(out.toByteArray())
             org.json.JSONObject().put("ok", got > 0).put("path", f.absolutePath).put("name", name)
                 .put("requested_ms", ms).put("samples", got).put("captured_ms", got / 16)
+                .put("audio_source", sourceName)
                 .put("peak", peak).put("rms", Math.round(rms * 100.0) / 100.0)
                 .put("rms_dbfs", Math.round(dbfs * 10.0) / 10.0).put("clipping", clip)
                 .put("read_errors", readErrors).put("bytes", f.length()).toString()

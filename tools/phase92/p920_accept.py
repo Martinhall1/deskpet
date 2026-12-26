@@ -49,7 +49,14 @@ TEST_VOLUME = 40
 def check(name, cond, detail=""):
     RESULTS.append({"name": name, "pass": bool(cond), "detail": str(detail)[:400]})
     print(("PASS " if cond else "FAIL ") + name + ("" if cond else " | " + str(detail)[:300]), flush=True)
+    if not cond and os.environ.get("P92_FAIL_FAST") == "1":
+        raise SystemExit("FAIL_FAST: " + name)
     return bool(cond)
+
+
+def vol_or_default(v, default=12):
+    """原始音量可能为 0/None，不能用 `or` 回退（0 会被误判）。"""
+    return default if v is None else int(v)
 
 
 def adb_shell(adb, serial, args, timeout=30):
@@ -290,7 +297,7 @@ def main():
                 entries.append(entry)
                 print(f"  B-{hw}[{i}] {json.dumps(entry, ensure_ascii=False)[:320]}", flush=True)
                 time.sleep(2.5)  # 间隔，避免高频
-            rv2 = xc.mina("volume", did_tail=tail, volume=int(orig_volume.get(tail) or 12))
+            rv2 = xc.mina("volume", did_tail=tail, volume=vol_or_default(orig_volume.get(tail)))
             restored["volume"].add(tail)
             check(f"B-{hw} 恢复音量{orig_volume.get(tail)}", rv2.get("ok", False), rv2)
             tts_report[hw] = entries
@@ -307,6 +314,9 @@ def main():
                 ip = lan_ip()
                 for ddev in online:
                     tail = ddev["did_tail"]; hw = ddev.get("hardware", tail)
+                    # Review-1 修复：URL 播放前显式恢复测试音量（TTS 阶段后音量已被还原）
+                    xc.mina("volume", did_tail=tail, volume=TEST_VOLUME)
+                    time.sleep(0.4)
                     name = f"p92_url_{hw}.wav"
                     full_cmd = full_cmd_record(name, ms=10000)
                     dbg_fire_and_forget(adb, serial, full_cmd)
@@ -380,18 +390,23 @@ def main():
         print("REPORT " + io_path, flush=True)
 
     finally:
-        # ---------- 7. 恢复 ----------
+        # ---------- 7. 恢复（回读实际状态，不只信命令返回值） ----------
         try:
             for tail, vol in orig_volume.items():
                 if tail not in restored["volume"]:
-                    xc.mina("volume", did_tail=tail, volume=int(vol or 12))
+                    xc.mina("volume", did_tail=tail, volume=vol_or_default(vol))
             p5.debug_cmd(adb, serial, "voice stop", wait=8)
             p5.debug_cmd(adb, serial, "voice desktop on", wait=8)
             p5.debug_cmd(adb, serial, "wake on", wait=8)
             restored["phone"] = True
         finally:
+            vols = {d["did_tail"]: d.get("volume") for d in
+                    ((xc.mina("list").get("devices")) or [])}
             st2 = p5.debug_cmd(adb, serial, "voice state", wait=8)
-            print("RESTORED " + json.dumps({"phone": restored["phone"], "state": (st2 or {}).get("session", {})},
+            sess2 = (st2 or {}).get("session", {})
+            ok = (sess2.get("desktop_mode") is True) and (sess2.get("state") in ("IDLE", "LOCAL_LISTENING"))
+            print("RESTORED " + json.dumps({"phone": restored["phone"], "desktop_mode": sess2.get("desktop_mode"),
+                                            "state": sess2.get("state"), "volumes": vols, "verify": ok},
                                            ensure_ascii=False)[:400], flush=True)
 
     passed = sum(1 for r in RESULTS if r["pass"])

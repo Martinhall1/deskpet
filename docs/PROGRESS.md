@@ -1188,3 +1188,15 @@
 - 素材：从历史 raw 会话录音提取 6 条 owner 语音独立副本（%TEMP%\p9-diag\p92-material，manifest 标注 ASR 文本≠标准答案）；未动声纹/记忆/配置，测试期间 desktop/wake 均关闭并已恢复。
 - 工具：tools/phase92/{mina_ctl_src,xiaoai_ctl,p920_accept,p920_diag,p920_mat_once,p920_fmt_probe}.py；结果在 tools/output/p92_*.json 与 p92_recordings/（含波形图）。
 - 后续矩阵建议见交付报告：音源×增益单变量对照已具备无人值守条件，但需先解决声源电平（音箱摆位或音量策略）。
+## 2026-12-26 Phase 9.2.1 无人值守声学探索与麦克风优化实验（已提交推送）
+
+- 工具修复（Review 6 项）：p920 音量恢复时机/回读、vol or 12 的 0 值 bug、严格状态恢复回读、FAIL_FAST；p921 主运行器带检查点断点续跑/超时/连续3败停分支/防争用(播放中等待)/白天检查/播放后 stop 防循环占用。
+- 互相关验证修正：稳态 tone 包络无结构 → 改为降采样波形+整流包络双通道取大（tone 阳性 0.36 vs 阴性 0.08；语音 0.53+）。
+- 实验结果（S12A，音量阶梯 20-50 回读确认，全部互相关确认）：
+  - 选源 S12A（4/4  verified，均值-39.6dB，单调性 1.0）；L15A 0 verified（物理上不在拾音范围）。
+  - AudioSource 对照（同素材同音量）：MIC 最优（voice RMS -32~-33、zero 1.2-1.4%、floor -66）；VC 存在严重数字静音门控（zero 85-94%、有效语音段仅 40-50ms）；VR/UNPROCESSED 无门控但电平低 ~10dB（peak<0.02）。
+  - 定标：URL 语音回放物理上限 ≈-38dB（音箱音量≤50 封顶）；MIC 路径恰好实现 -33dB 正常档（重复性 ±1dB）；弱/强档 ≈-38/-21（强档源有削波，仅作电平参考）。
+  - AGC 离线对照（n=28）：无增益 -50dB；正式 AGC(B) -32.3dB、削波 0.49%；固定 8x(C) -32dB、削波 4.0%；平滑 AGC(D) 欠增益 -42.5dB（20%/帧爬升太慢）；D+限幅(E) 削波 0 但同样欠增益。结论：B 现网最优，建议 B+软峰值限制；C 不可用。
+- 隐私/隔离：测试期间 desktop/wake 关闭，真人素材仅 LAN 播放（音箱直连拉流），HTTP 目录随机命名随用随清；手机/音箱状态已回读恢复（音量 12/12、desktop on）。
+- 产物：tools/phase92/{p921_run,p921_analyze,agc_offline}.py；tools/output/p921_analysis.json、p921/figs/*.png、p921_checkpoint.json。录音数据未入 git。
+- 下一步最值得实施：①natural profile 音源 VC→评估 MIC/VR（VC 门控实锤）；②正式 AGC 增加软峰值限制；③完成后需云端 ASR 小规模验证识别率（音频指标≠识别率）。

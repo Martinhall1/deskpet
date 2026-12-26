@@ -21,14 +21,22 @@ TMP = os.environ["TEMP"]
 MATERIAL = os.path.join(TMP, "p9-diag", "p92-material")
 HTTP_DIR = os.path.join(TMP, "p9-diag", "p92-http")
 OUT_DIR = os.path.join(TOOLS, "output", "p92_recordings")
-TAIL = "49b9"  # S12A
-ORIG_VOL = 12
 
 
 def main():
     target = "vivo"
-    if "--target" in sys.argv:
-        target = sys.argv[sys.argv.index("--target") + 1]
+    tail = "49b9"          # S12A
+    play_vol = 50
+    orig_vol = 12
+    args = sys.argv[1:]
+    if "--target" in args:
+        target = args[args.index("--target") + 1]
+    if "--tail" in args:
+        tail = args[args.index("--tail") + 1]
+    if "--vol" in args:
+        play_vol = int(args[args.index("--vol") + 1])
+    if "--orig-vol" in args:
+        orig_vol = int(args[args.index("--orig-vol") + 1])
     adb, serial = require_target(target, None)
     p5.ensure_app(adb, serial)
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -48,7 +56,7 @@ def main():
         http = HttpAudio(HTTP_DIR)
         http.start()
         ip = lan_ip()
-        xc.mina("volume", did_tail=TAIL, volume=50)
+        xc.mina("volume", did_tail=tail, volume=play_vol)
         time.sleep(0.5)
         for f in picks:
             name = f"p92_mat2_{f}"
@@ -68,12 +76,12 @@ def main():
                 entry["audio"] = analyze_wav(local)
             report[f] = entry
             print(f"MAT2 {json.dumps(entry, ensure_ascii=False)[:380]}", flush=True)
-            xc.mina("stop", did_tail=TAIL)
+            xc.mina("stop", did_tail=tail)
             time.sleep(1.5)
     finally:
         if http:
             http.stop()
-        xc.mina("volume", did_tail=TAIL, volume=ORIG_VOL)
+        xc.mina("volume", did_tail=tail, volume=orig_vol)
         p5.debug_cmd(adb, serial, "voice stop", wait=8)
         p5.debug_cmd(adb, serial, "voice desktop on", wait=8)
         p5.debug_cmd(adb, serial, "wake on", wait=8)

@@ -51,8 +51,8 @@ interface RealtimeProvider {
 
     fun connect(listener: Listener, settings: VoiceSettings)
 
-    /** 发送一帧 PCM16 单声道 16k 音频。 */
-    fun sendAudio(pcm: ByteArray, len: Int)
+    /** 发送一帧 PCM16 单声道 16k 音频；返回 true 表示本地发送队列已接受（不代表云端已接收）。 */
+    fun sendAudio(pcm: ByteArray, len: Int): Boolean
 
     /** 取消正在生成的回答（用户打断）。 */
     fun cancelResponse()

@@ -1161,3 +1161,20 @@
 ## Phase 0.5 记录（已完成）
 
 环境探测、本地工具链复用、scrcpy 录屏封装、最小冒烟工程与全链路自动化、Git 基线提交等均已完成，详见 `docs/TEST_REPORT.md` 前半部分与 `docs/ENVIRONMENT.md`。
+## 2026-12-26 Phase 9.0 语音输入质量专项诊断（只读，未改源码/未提交）
+
+- 环境：vivo V2232A，Android 16（SDK36），APK 1.4(5) Debug，desktop_mode+语义门控开启，audio_profile=natural，model=auto→qwen-audio-3.1-realtime-flash。
+- 核心发现：①50cm 正常说话原始电平极低（raw RMS -41~-43dBFS），软件增益 10~15dB 后 proc 峰值削波至 0dBFS（0.001~0.025%）；②VOICE_COMMUNICATION 上行存在 56~83% 精确数字零（系统门控）；③129 轮真实对话中 39% 得到「嗯，我在呢」式低信息回复、35% 转录≤4 字；④待机（VOICE_RECOGNITION,40x/9000）与会话（VOICE_COMMUNICATION,24x/7000）增益策略不一致；⑤连接建立期仅 ≤2s 预录补发，非唤醒路径无补发。
+- 证据位置：%TEMP%\p9-diag\（conversation_log.txt、audio_report.txt、seg_report.txt、figs\*.png、turns.json）
+- 结论：根因优先级为 前端电平/增益/削波 > VAD/连接期截断 > 门控应答策略；清晰直对语音识别正常，暂不需要独立 ASR。优化建议见会话报告，待用户决策后进入 9.1。
+## 2026-12-26 Phase 9.1 语音链路完整性修复与诊断增强（未提交，待 Review）
+
+- 统一上行入口 sendUplink（VoiceSession）：preroll/handoff/realtime/reconnect/inject 全走单入口，uplinkLock 串行化；proc 录音=实际提交 provider 的顺序与内容；统计区分来源/拒绝/缓存丢弃（voice uplink 命令）。
+- 交接修复：onReady 先启动会话麦再停待机麦，按会话首帧时间戳截断交接音频（双麦重叠不重复上传）；预录+交接上限 2s→4s 有界；建连/重连期帧进 3s 有界队列、就绪按序补发（reconnect 来源）；handoff 事件记录缺口/截断/ring 丢弃。
+- 声纹回溯：speech_started 时从带时间戳上行环（6s）回溯 ≤2s 前缀，修复首句样本缺头，防跨轮污染；未动阈值/模型/策略。
+- 缺陷修复：DevConfig AUDIO scope 曾把所有键读成 outputGainNow/setOutputGainNow（新增 mock_ready_delay_ms/input_soft_agc 暴露该 bug，已修）；DevConfig.long 增加 float 存储兼容。
+- Debug 能力：AudioProfile.UNPROCESSED（对照实验）、input_soft_agc 软增益开关、mock_ready_delay_ms 建连延迟注入；事件补录 srv_speech_started/user_transcript_final/response_created。
+- 重新离线分析（6 会话 raw/proc）：有效语音 raw RMS P50 -33.2dBFS（P90 -23）；AGC 增益中位 2.9-4.7x，相邻帧突变>3dB 占 22%；削波仅 3-17 帧且<1ms 瞬时（修正 9.0 高估）；数字静音 raw=proc 同位置（39-71%，最长 2.3-4.6s），零帧从不落入语音段内→门控不切语音内部。
+- s476 案例判定：t10/t11 为云端 smart_turn_v2 将「朵朵，我叫什么名字？」切两段（t11 复用 t10 语音时间戳）→ C 类；t8/t9「嗯？」系语义门控提示词下的低信息应答（转录正确、延迟正常）→ E 类；A/B/D 不成立。
+- 验证：tools/phase91/verify91_handoff.py 38/38 PASS（Mock 建连延迟 0/300/800/1500/2500/4000ms，帧序号无丢中/重复/乱序，超 3s 有界截最旧，字节级 proc==源，停止后状态清零）；APK 94MB 持平，Native Heap ~117MB 正常。真实云端/桌面唤醒路径：NOT TESTED（需用户自然使用或授权）。
+- 改动文件：VoiceSession/AudioEngine/DesktopListener/QwenOmniProvider/MockRealtimeProvider/RealtimeProvider/AudioProfile/DevConfig/DebugReceiver + tools/phase91/。docs 与 Git 未提交。

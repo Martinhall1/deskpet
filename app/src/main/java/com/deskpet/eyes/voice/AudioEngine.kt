@@ -93,6 +93,16 @@ class AudioEngine(private val ctx: Context) {
         private set
     @Volatile private var uploading = false
     @Volatile private var running = false
+    /** Phase 9.1：会话建连期间为 true——帧照常回调给 VoiceSession 做有界缓存，避免连接期丢帧。 */
+    @Volatile var buffered = false
+    /** Phase 9.1：上行软件增益总开关（Debug 参数 input_soft_agc，默认开，行为不变）。 */
+    @Volatile var softAgcEnabled = true
+        private set
+    /** 采集首帧/末帧的 elapsedRealtime，用于交接缺口分析。 */
+    @Volatile var firstFrameAtElapsed: Long = 0L
+        private set
+    @Volatile var lastFrameAtElapsed: Long = 0L
+        private set
     /** 当前音频实验配置（开始会话前设置，start 时生效）。 */
     @Volatile var profile: AudioProfile = AudioProfile.BASELINE
     @Volatile var lastGain: Float = 1f
@@ -143,6 +153,7 @@ class AudioEngine(private val ctx: Context) {
         if (running) return true
         // 每次开会话读取一次运行时播放增益（Debug 调参后无需重装）
         outputGain = DevConfig.float(ctx, "output_gain", 1f).coerceIn(0.5f, 3f)
+        softAgcEnabled = DevConfig.bool(ctx, "input_soft_agc", true)
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         // 不用 MODE_IN_COMMUNICATION：它会把输出强制路由到听筒，桌面场景根本听不清
         am.mode = AudioManager.MODE_NORMAL
@@ -242,6 +253,9 @@ class AudioEngine(private val ctx: Context) {
 
         running = true
         uploading = false
+        buffered = false
+        firstFrameAtElapsed = 0L
+        lastFrameAtElapsed = 0L
         outputMuted = false
         outputEpoch = 0
         responseStartedAt = 0L
@@ -414,6 +428,9 @@ class AudioEngine(private val ctx: Context) {
                     -1
                 }
                 if (n <= 0) continue
+                val frameAt = SystemClock.elapsedRealtime()
+                if (firstFrameAtElapsed == 0L) firstFrameAtElapsed = frameAt
+                lastFrameAtElapsed = frameAt
                 // 每秒输出一次采集峰值：用于判断「麦克风是否真的有声音」，
                 // 0 表示硬件/隐私开关层面就是静音，非 0 但服务端不响应则是格式或灵敏度问题。
                 val rawPeak = updateInputLevel(buf, n)
@@ -484,7 +501,7 @@ class AudioEngine(private val ctx: Context) {
                 val agcMax = profile.agcMax
                 val agcTarget = profile.agcTarget
                 // 播放期间冻结 AGC：避免把扬声器回声一起放大，导致回声基线与门限被抬高
-                if (!playingNow) {
+                if (softAgcEnabled && !playingNow) {
                     // Phase 7.13：只放大显著高于原始底噪的帧（远场小声 raw 50~150 也能被放大；安静/噪声环境不抬高底噪）
                     if (upRawFloor <= 0.0) upRawFloor = maxOf(rawPeak.toDouble(), 8.0)
                     val speechLike = rawPeak > maxOf(40.0, upRawFloor * 2.2) && rawPeak <= 6000
@@ -518,7 +535,8 @@ class AudioEngine(private val ctx: Context) {
                     rawMaxSinceLog = 0
                 }
                 // 半双工后备：机器人说话期间不把扬声器的声音送回去，避免自问自答
-                if (uploading && !(halfDuplex && isPlaying)) {
+                // Phase 9.1：buffered=true（建连中）时帧照常上抛，由 VoiceSession 有界缓存，连接就绪后按序补发
+                if ((uploading || buffered) && !(halfDuplex && isPlaying)) {
                     onInput?.invoke(buf, n)
                 }
             }

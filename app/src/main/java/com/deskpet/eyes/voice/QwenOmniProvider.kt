@@ -63,11 +63,12 @@ class QwenOmniProvider : RealtimeProvider {
         }
     }
 
-    override fun sendAudio(pcm: ByteArray, len: Int) {
-        val socket = ws ?: return
-        if (len <= 0) return
+    override fun sendAudio(pcm: ByteArray, len: Int): Boolean {
+        val socket = ws ?: return false
+        if (len <= 0) return false
         val b64 = Base64.encodeToString(pcm, 0, len, Base64.NO_WRAP)
-        socket.send("""{"type":"input_audio_buffer.append","audio":"$b64"}""")
+        // Phase 9.1：返回本地发送队列是否接受；云端是否实际接收无法从本地确认
+        return socket.send("""{"type":"input_audio_buffer.append","audio":"$b64"}""")
     }
 
     override fun cancelResponse() {

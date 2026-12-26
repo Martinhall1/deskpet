@@ -1,4 +1,4 @@
-package com.deskpet.eyes.voice
+﻿package com.deskpet.eyes.voice
 
 import android.Manifest
 import android.content.Context
@@ -128,6 +128,30 @@ class VoiceSession(
     private var connectReadyMs = 0L
     private var uplinkBytes = 0L
     private var downlinkBytes = 0L
+    // ---- Phase 9.1 统一上行：发送/记录/统计/声纹回溯全部串行化，保证顺序与可观测 ----
+    private val uplinkLock = Any()
+    /** 已交给 provider（或其发送队列）的总字节；uplinkBytes 保持原语义（ provider.sendAudio 调用计数）。 */
+    @Volatile private var uplinkSentBytes = 0L
+    @Volatile private var uplinkPrerollBytes = 0L
+    @Volatile private var uplinkHandoffBytes = 0L
+    @Volatile private var uplinkRealtimeBytes = 0L
+    @Volatile private var uplinkReconnectBytes = 0L
+    @Volatile private var uplinkInjectBytes = 0L
+    @Volatile private var uplinkRejected = 0L
+    /** 建连/重连期间：帧进入有界待发送队列，就绪后按序补发（source=reconnect）。 */
+    @Volatile private var uplinkBuffering = false
+    private val uplinkPending = ArrayDeque<ByteArray>()
+    private var uplinkPendingBytes = 0
+    /** 待发送队列上限（毫秒），超出丢弃最旧帧并计数，防止无界缓存。 */
+    private val uplinkPendingMaxMs = 3000
+    @Volatile private var uplinkPendingDroppedMs = 0L
+    /** 上行 PCM 环形缓存（带帧时间戳，供云端 speech_started 时回溯首句前缀，有限防跨轮污染）。 */
+    private val uplinkRing = ArrayDeque<Pair<Long, ByteArray>>()
+    private var uplinkRingBytes = 0
+    private val uplinkRingMaxMs = 6000
+    /** 声纹回溯上限：最多回溯 2s 前缀，避免混入上一轮说话人。 */
+    private val speakerBackfillMaxMs = 2000
+    @Volatile private var speakerBackfillTotalMs = 0L
     private var turns = 0
     private var lastActivity = 0L
     private var usageJson: String? = null
@@ -407,6 +431,124 @@ class VoiceSession(
         performBarge("local", peak, echo)
     }
 
+    // ---------------- Phase 9.1 统一上行入口 ----------------
+
+    /**
+     * 所有上行音频（实时/预录补发/交接补发/重连补发/调试注入）的唯一入口。
+     * 串行化保证：proc 录音、发送顺序、统计与声纹回溯缓存严格一致。
+     * 注意：返回/统计只代表「本地发送队列已接受」，云端是否实际接收无法从本地确认。
+     *
+     * @param source preroll / handoff / realtime / reconnect / inject
+     * @param ring   是否进入声纹回溯环形缓存（inject=false，防止污染）
+     */
+    private fun sendUplink(pcm: ByteArray, len: Int, source: String, ring: Boolean = true): Boolean {
+        if (len <= 0) return false
+        synchronized(uplinkLock) {
+            val p = provider
+            if (p == null || uplinkBuffering) {
+                // 建连/重连中：进入有界队列，就绪后按序补发
+                val copy = pcm.copyOf(len)
+                uplinkPending.addLast(copy)
+                uplinkPendingBytes += len
+                val maxBytes = 16000 * 2 * uplinkPendingMaxMs / 1000
+                while (uplinkPendingBytes > maxBytes && uplinkPending.isNotEmpty()) {
+                    val drop = uplinkPending.removeFirst()
+                    uplinkPendingBytes -= drop.size
+                    uplinkPendingDroppedMs += drop.size / 32
+                }
+                return true
+            }
+            val accepted = try { p.sendAudio(pcm, len) } catch (_: Exception) { false }
+            uplinkSentBytes += len
+            uplinkBytes += len
+            if (!accepted) uplinkRejected += len
+            when (source) {
+                "preroll" -> uplinkPrerollBytes += len
+                "handoff" -> uplinkHandoffBytes += len
+                "reconnect" -> uplinkReconnectBytes += len
+                "inject" -> uplinkInjectBytes += len
+                else -> uplinkRealtimeBytes += len
+            }
+            if (ring) {
+                val frame = pcm.copyOf(len)
+                val now = SystemClock.elapsedRealtime()
+                uplinkRing.addLast(now to frame)
+                uplinkRingBytes += len
+                val maxBytes = 16000 * 2 * uplinkRingMaxMs / 1000
+                while (uplinkRingBytes > maxBytes && uplinkRing.isNotEmpty()) {
+                    uplinkRingBytes -= uplinkRing.removeFirst().second.size
+                }
+            }
+            // 统一 proc 录音：唯一反映「实际提交给 provider」的顺序与内容
+            val ck = captureKey
+            if (ck.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioProcessed(appCtx, ck, pcm, len)
+            return accepted
+        }
+    }
+
+    /** 会话就绪后按序冲刷建连/重连期间缓存的帧（有界，统计为 reconnect 来源）。 */
+    private fun flushUplinkPending() {
+        synchronized(uplinkLock) {
+            uplinkBuffering = false
+            if (uplinkPending.isEmpty()) return
+            var flushedMs = 0
+            while (uplinkPending.isNotEmpty()) {
+                val f = uplinkPending.removeFirst()
+                uplinkPendingBytes -= f.size
+                sendUplink(f, f.size, "reconnect")
+                flushedMs += f.size / 32
+            }
+            Log.i(TAG, "UPLINK_RECONNECT_FLUSH ms=$flushedMs dropped_ms=$uplinkPendingDroppedMs")
+        }
+    }
+
+    /** 按 640B（20ms）分块经统一入口发送一段连续音频（预录/交接/重连补发）。 */
+    private fun sendUplinkChunks(pcm: ByteArray, source: String) {
+        var off = 0
+        while (off < pcm.size) {
+            val n = minOf(640, pcm.size - off)
+            sendUplink(pcm.copyOfRange(off, off + n), n, source)
+            off += n
+        }
+    }
+
+    private fun resetUplinkState() {
+        synchronized(uplinkLock) {
+            uplinkBuffering = false
+            uplinkPending.clear()
+            uplinkPendingBytes = 0
+            uplinkPendingDroppedMs = 0
+            uplinkRing.clear()
+            uplinkRingBytes = 0
+            uplinkSentBytes = 0
+            uplinkPrerollBytes = 0
+            uplinkHandoffBytes = 0
+            uplinkRealtimeBytes = 0
+            uplinkReconnectBytes = 0
+            uplinkInjectBytes = 0
+            uplinkRejected = 0
+        }
+        speakerBackfillTotalMs = 0
+    }
+
+    fun uplinkStatsJson(): String {
+        synchronized(uplinkLock) {
+            return JSONObject()
+                .put("sent_ms", uplinkSentBytes / 32)
+                .put("preroll_ms", uplinkPrerollBytes / 32)
+                .put("handoff_ms", uplinkHandoffBytes / 32)
+                .put("realtime_ms", uplinkRealtimeBytes / 32)
+                .put("reconnect_ms", uplinkReconnectBytes / 32)
+                .put("inject_ms", uplinkInjectBytes / 32)
+                .put("rejected_ms", uplinkRejected / 32)
+                .put("pending_ms", uplinkPendingBytes / 32)
+                .put("pending_dropped_ms", uplinkPendingDroppedMs)
+                .put("ring_ms", uplinkRingBytes / 32)
+                .put("buffering", uplinkBuffering)
+                .toString()
+        }
+    }
+
     // ---------------- P5.0 每轮说话人识别 ----------------
 
     /** 采集线程回调里按帧累积当前语音轮 PCM（上限 12s，复用上行缓冲，不额外抢麦克风）。 */
@@ -424,6 +566,30 @@ class VoiceSession(
             turnBytes = 0
             turnCollecting = true
             turnStartWall = System.currentTimeMillis()
+            // Phase 9.1：云端 speech_started 晚于本地首帧上传——从上行环形缓存回溯 ≤2s 前缀，
+            // 修复首句声纹样本缺头（此前预录/建连期音频未进入 collectTurnPcm）。
+            // 上限 2s 且只取缓存内最近段，避免把更早的上一轮说话人/背景声拼入。
+            val cutoff = SystemClock.elapsedRealtime() - speakerBackfillMaxMs
+            val backfill = ArrayList<ByteArray>()
+            var backfillBytes = 0
+            synchronized(uplinkLock) {
+                for ((ts, f) in uplinkRing) {
+                    if (ts < cutoff) continue
+                    backfill.add(f)
+                    backfillBytes += f.size
+                }
+            }
+            val maxBytes = 16000 * 2 * speakerBackfillMaxMs / 1000
+            var dropBytes = 0
+            while (backfillBytes - dropBytes > maxBytes && backfill.isNotEmpty()) {
+                dropBytes += backfill.removeAt(0).size
+            }
+            for (f in backfill) turnPcm.add(f)
+            turnBytes += backfillBytes - dropBytes
+            if (turnBytes > 0) {
+                speakerBackfillTotalMs += turnBytes / 32
+                Log.i(TAG, "TURN_BACKFILL ms=${turnBytes / 32}")
+            }
         }
     }
 
@@ -2166,6 +2332,7 @@ class VoiceSession(
                 return false
             }
             audioStarted = true
+            audio.buffered = true
             applyUserVolume()
         } else {
             audioStarted = false
@@ -2173,16 +2340,10 @@ class VoiceSession(
         // P4.11 打断模式：stable=半双工（回退基线）；natural=全双工上行+本地双讲门控
         applyAudioMode(prof)
         audio.onInput = { buf, len ->
-            val p = provider
-            if (p != null) {
-                uplinkBytes += len
-                p.sendAudio(buf, len)
-            }
+            // Phase 9.1：统一上行入口（发送 + proc 录音 + 统计 + 声纹回溯环形缓存，顺序串行化）
+            sendUplink(buf, len, "realtime")
             // P5.0 说话人轮次采集（复用上行帧，不阻塞）
             collectTurnPcm(buf, len)
-            // Phase 7.10：上传的处理后音频（16k PCM16）
-            val ck = captureKey
-            if (ck.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioProcessed(appCtx, ck, buf, len)
         }
         audio.onLocalBargeIn = { peak, echo -> main.post { handleLocalBargeIn(peak, echo) } }
 
@@ -2215,6 +2376,9 @@ class VoiceSession(
         connectStartedAt = SystemClock.elapsedRealtime()
         connectedAt = 0L
         connectReadyMs = 0L
+        // Phase 9.1：统一上行状态重置；建连期间帧进入有界缓存，就绪后按序补发
+        resetUplinkState()
+        uplinkBuffering = true
         uplinkBytes = 0
         downlinkBytes = 0
         turns = 0
@@ -2273,6 +2437,8 @@ class VoiceSession(
         stopWakeOnly()
         stopDesktopOnly()
         audio.setUploading(false)
+        audio.buffered = false
+        resetUplinkState()
         audio.onLocalBargeIn = null
         finishDeliveries(interrupted = true)
         audio.interruptPlayback()
@@ -2428,7 +2594,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}"}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered}}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -2466,8 +2632,8 @@ class VoiceSession(
             var off = 0
             while (off < pcm.size && !closing) {
                 val n = minOf(640, pcm.size - off)
-                p.sendAudio(pcm.copyOfRange(off, off + n), n)
-                uplinkBytes += n
+                // Phase 9.1：注入音频也走统一上行入口（不进入声纹回溯环，防止污染）
+                sendUplink(pcm.copyOfRange(off, off + n), n, "inject", ring = false)
                 off += n
                 try {
                     Thread.sleep(20)
@@ -2487,6 +2653,12 @@ class VoiceSession(
 
     private fun connect() {
         val p = providerFactory?.invoke() ?: return
+        // Phase 9.1：Mock 供应商注入建连延迟（DevConfig mock_ready_delay_ms），用于交接自动化测试
+        if (p is MockRealtimeProvider) {
+            p.readyDelayMs = try {
+                com.deskpet.eyes.core.dev.DevConfig.long(appCtx, "mock_ready_delay_ms", 0L)
+            } catch (_: Exception) { 0L }
+        }
         provider = p
         // 每次（含重连）连接都重置握手计时，避免重连时 connect_ms 被算成整场会话时长
         connectStartedAt = SystemClock.elapsedRealtime()
@@ -2606,28 +2778,60 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
-                    // 唤醒 / DESKTOP 开口衔接：先停本地采集（独占麦克风），取出开口后的缓存 PCM
+                    val firstReady = connectedAt == 0L
+                    // 唤醒 / DESKTOP 开口衔接：先启动会话采集、再按会话首帧时间戳截断交接音频，双麦切换无缺口也不重复上传
                     var pre: ByteArray = ByteArray(0)
-                    if (fromWake) {
+                    var handoff = ByteArray(0)
+                    var truncatedPreMs = 0L
+                    var truncatedHandoffMs = 0L
+                    var lastDesktopFrameAt = 0L
+                    var firstAudioFrameAt = 0L
+                    if (fromWake && firstReady) {
                         stopWakeOnly()
                         pre = pendingPreroll
                         pendingPreroll = ByteArray(0)
-                        // 必须先取交接缓冲再停采集（stop 会清空环形缓冲）
-                        val handoff = desktop.drainHandoff()
-                        stopDesktopOnly()
-                        if (handoff.isNotEmpty()) {
-                            val merged = ByteArray(pre.size + handoff.size)
-                            System.arraycopy(pre, 0, merged, 0, pre.size)
-                            System.arraycopy(handoff, 0, merged, pre.size, handoff.size)
-                            pre = merged
+                        if (!audioStarted) {
+                            val prof = AudioProfile.from(settings.audioProfile)
+                            audio.profile = prof
+                            if (!audio.start()) {
+                                onNotice?.invoke("麦克风初始化失败")
+                                stop("audio_init_failed")
+                                return@post
+                            }
+                            audioStarted = true
+                            applyAudioMode(prof)
+                            applyUserVolume()
                         }
+                        audio.buffered = true
+                        // 等待会话首帧（通常 <100ms）确定双麦切换切点；超时则全量交接（宁可少量重叠也不丢句首）
+                        val waitUntil = SystemClock.elapsedRealtime() + 300
+                        while (audio.firstFrameAtElapsed == 0L && SystemClock.elapsedRealtime() < waitUntil) {
+                            try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                        }
+                        firstAudioFrameAt = audio.firstFrameAtElapsed
+                        lastDesktopFrameAt = desktop.lastFrameElapsed
+                        handoff = desktop.drainHandoff(
+                            cutoffElapsed = if (firstAudioFrameAt > 0L) firstAudioFrameAt else Long.MAX_VALUE,
+                        )
+                        stopDesktopOnly()
                         if (pre.isEmpty()) pre = wake.drainPending()
-                        // 上限 2s，避免异常情况下一次性灌入过多上行音频
-                        val maxBytes = 64 * 1024
-                        if (pre.size > maxBytes) pre = pre.copyOfRange(pre.size - maxBytes, pre.size)
-                        Log.i(TAG, "PREBUFFER bytes=${pre.size} ms=${pre.size / 32}")
-                    }
-                    if (!audioStarted) {
+                        // Phase 9.1 有界上限 4s（优先保首句完整），超出截断并记录，禁止无限制灌入环境音
+                        val maxBytes = 128 * 1024
+                        if (pre.size > maxBytes) {
+                            truncatedPreMs = (pre.size - maxBytes) / 32L
+                            pre = pre.copyOfRange(pre.size - maxBytes, pre.size)
+                        }
+                        if (handoff.size > maxBytes) {
+                            truncatedHandoffMs = (handoff.size - maxBytes) / 32L
+                            handoff = handoff.copyOfRange(handoff.size - maxBytes, handoff.size)
+                        }
+                        Log.i(
+                            TAG,
+                            "PREBUFFER preroll_ms=${pre.size / 32} handoff_ms=${handoff.size / 32} " +
+                                "trunc_pre_ms=$truncatedPreMs trunc_handoff_ms=$truncatedHandoffMs " +
+                                "gap_ms=${if (firstAudioFrameAt > 0L && lastDesktopFrameAt > 0L) firstAudioFrameAt - lastDesktopFrameAt - 20L else -1}",
+                        )
+                    } else if (!audioStarted) {
                         val prof = AudioProfile.from(settings.audioProfile)
                         audio.profile = prof
                         if (!audio.start()) {
@@ -2638,23 +2842,39 @@ class VoiceSession(
                         audioStarted = true
                         applyAudioMode(prof)
                         applyUserVolume()
+                        audio.buffered = true
                     }
                     connectedAt = SystemClock.elapsedRealtime()
                     connectReadyMs = if (connectStartedAt > 0L) connectedAt - connectStartedAt else 0L
                     lastActivity = connectedAt
                     reconnectAttempt = 0
-                    // 只补发「唤醒之后」的音频（最多 3 秒），唤醒前的环境声音永远不会上传
-                    if (pre.isNotEmpty()) {
-                        var off = 0
-                        while (off < pre.size) {
-                            val n = minOf(640, pre.size - off)
-                            p.sendAudio(pre.copyOfRange(off, off + n), n)
-                            uplinkBytes += n
-                            off += n
-                        }
-                    }
+                    // Phase 9.1 顺序补发：预录 → 交接 → 建连/重连缓存帧（统一入口，proc 录音与实际提交一致）
+                    sendUplinkChunks(pre, "preroll")
+                    sendUplinkChunks(handoff, "handoff")
+                    flushUplinkPending()
+                    audio.buffered = false
                     audio.setUploading(true)
                     setState(State.LISTENING)
+                    if (fromWake && firstReady) {
+                        try {
+                            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                                appCtx, "handoff",
+                                JSONObject()
+                                    .put("preroll_ms", pre.size / 32)
+                                    .put("handoff_ms", handoff.size / 32)
+                                    .put("trunc_pre_ms", truncatedPreMs)
+                                    .put("trunc_handoff_ms", truncatedHandoffMs)
+                                    .put(
+                                        "gap_ms",
+                                        if (firstAudioFrameAt > 0L && lastDesktopFrameAt > 0L) firstAudioFrameAt - lastDesktopFrameAt - 20L else -1,
+                                    )
+                                    .put("ring_dropped_ms", desktop.ringDroppedMs)
+                                    .put("connect_ready_ms", connectReadyMs),
+                                captureKey, "",
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
                     try {
                         com.deskpet.eyes.core.metrics.RuntimeStats.event("session_connect", ms = connectReadyMs)
                     } catch (_: Exception) {
@@ -2671,6 +2891,15 @@ class VoiceSession(
                     userSpeaking = true
                     captureTurnSpeechStartAt = System.currentTimeMillis()
                     startTurnCollection()
+                    // Phase 9.1：轻量事件记录，供「回答滞后/轮次关联」类问题离线还原时序
+                    try {
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "srv_speech_started",
+                            JSONObject().put("turn_seq", turnSeq).put("speaking_state", state.name),
+                            captureKey, "",
+                        )
+                    } catch (_: Exception) {
+                    }
                     // P4.11 对话事件即时驱动：用户开始说话 → 眼神专注、轻微微动
                     try {
                         persona.onEvent(PersonaEvent.USER_SPEAK_START)
@@ -2736,6 +2965,15 @@ class VoiceSession(
                         } catch (_: Exception) {
                         }
                         val msgUuid = store.addMessage(sessionId, "user", text)
+                        // Phase 9.1：最终转录事件（时序还原：speech_started → transcript → response_created）
+                        try {
+                            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                                appCtx, "user_transcript_final",
+                                JSONObject().put("text", text.take(120)).put("chars", text.length).put("msg_uuid", msgUuid),
+                                captureKey, "",
+                            )
+                        } catch (_: Exception) {
+                        }
                         // Phase 8：采集用户纠偏/否定/重复提问信号（仅本地统计，不改变回答逻辑）
                         try {
                             val norm = text.trim()
@@ -2935,6 +3173,16 @@ class VoiceSession(
                     quietResponse = false
                     responseDownBytes = 0L
                     captureTurnResponseAt = System.currentTimeMillis()
+                    // Phase 9.1：回答创建事件（含当时的用户文字与门控状态，供时序还原）
+                    try {
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "response_created",
+                            JSONObject().put("response_seq", responseSeq).put("last_user_text", lastUserTextForGate.take(80))
+                                .put("gate_armed", semanticGateArmed).put("turns", turns),
+                            captureKey, "",
+                        )
+                    } catch (_: Exception) {
+                    }
                     // Phase 7.10：真实回答已经开始 → 首轮延迟的记忆处理现在执行（旁聊被 stay_quiet 时不会执行）
                     flushDeferredMemory()
                     audio.allowOutput()
@@ -3136,6 +3384,10 @@ class VoiceSession(
                 main.post {
                     if (!alive()) return@post
                     audio.setUploading(false)
+                    audio.buffered = false
+                    // Phase 9.1：重连期间上行帧进入有界缓存，新连接就绪后按序补发，不丢音频
+                    uplinkBuffering = true
+                    audio.buffered = true
                     audio.interruptPlayback()
                     if (fatalAuthError) {
                         setState(State.ERROR)

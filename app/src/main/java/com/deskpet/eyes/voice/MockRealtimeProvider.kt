@@ -26,7 +26,12 @@ class MockRealtimeProvider : RealtimeProvider {
             try {
                 Thread.sleep(250)
                 l.onOpen()
-                Thread.sleep(150)
+                if (readyDelayMs > 0) {
+                    Log.i(TAG, "MOCK_READY_DELAY ms=$readyDelayMs")
+                    Thread.sleep(readyDelayMs)
+                } else {
+                    Thread.sleep(150)
+                }
                 l.onReady()
                 repeat(ROUNDS) { round ->
                     if (!running) return@Thread
@@ -79,8 +84,17 @@ class MockRealtimeProvider : RealtimeProvider {
         }, "deskpet-mock").apply { isDaemon = true; start() }
     }
 
-    override fun sendAudio(pcm: ByteArray, len: Int) {
-        // Mock 不校验上行内容，仅保证不阻塞采集线程
+    /** Phase 9.1：统计上行字节数，供帧序号/字节一致性验证。 */
+    @Volatile var receivedBytes = 0L
+        private set
+
+    /** Phase 9.1：建连延迟（毫秒），由 VoiceSession 按 DevConfig mock_ready_delay_ms 注入，用于交接测试。 */
+    @Volatile var readyDelayMs = 0L
+
+    override fun sendAudio(pcm: ByteArray, len: Int): Boolean {
+        // Mock 不校验上行内容，仅统计字节并保证不阻塞采集线程
+        if (len > 0) receivedBytes += len
+        return running
     }
 
     override fun cancelResponse() {

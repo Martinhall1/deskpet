@@ -48,6 +48,8 @@ object DevConfig {
         Spec("barge_in_echo_margin", "float", 1.1, 4.0, 1.7, Scope.VOICE, "打断回声门限系数"),
         Spec("follow_up_sec", "int", 5.0, 180.0, 30, Scope.VOICE, "连续交流窗口秒数"),
         Spec("idle_timeout_sec", "int", 10.0, 600.0, 60, Scope.VOICE, "无交互自动断开秒数"),
+        Spec("input_soft_agc", "bool", 0.0, 1.0, 1, Scope.AUDIO, "上行软件增益总开关（0=旁路增益做对照实验，默认开行为不变）"),
+        Spec("mock_ready_delay_ms", "float", 0.0, 10000.0, 0, Scope.AUDIO, "Mock 供应商建连延迟 ms（交接/补发自动化测试用）"),
         // ---- 声纹 ----
         Spec("speaker_threshold", "float", 0.3, 0.95, 0.56, Scope.SPEAKER, "声纹相似度阈值（按现有15段实测分布校准：组内留一最低0.582/跨组最高0.536）"),
         Spec("speaker_margin", "float", 0.0, 0.3, 0.04, Scope.SPEAKER, "两个候选最小分差"),
@@ -70,8 +72,16 @@ object DevConfig {
     fun float(ctx: Context, key: String, def: Float): Float =
         prefs(ctx).getFloat(key, def)
 
-    fun long(ctx: Context, key: String, def: Long): Long =
+    fun long(ctx: Context, key: String, def: Long): Long = try {
         prefs(ctx).getLong(key, def)
+    } catch (_: ClassCastException) {
+        // set() 对 float 型 Spec 存的是 putFloat，读取时兼容回退
+        try {
+            prefs(ctx).getFloat(key, def.toFloat()).toLong()
+        } catch (_: Exception) {
+            def
+        }
+    }
 
     fun bool(ctx: Context, key: String, def: Boolean): Boolean =
         prefs(ctx).getBoolean(key, def)
@@ -109,8 +119,12 @@ object DevConfig {
                 else -> e?.minSpeechMs ?: prefs(ctx).getLong(spec.key, (spec.default as Number).toLong())
             }
         }
-        Scope.AUDIO -> EngineHolder.voice?.outputGainNow()
-            ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
+        Scope.AUDIO -> when (spec.key) {
+            "output_gain" -> EngineHolder.voice?.outputGainNow()
+                ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
+            "input_soft_agc" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
+            else -> prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
+        }
     }
 
     fun list(ctx: Context): String {
@@ -229,10 +243,17 @@ object DevConfig {
                 }
                 EngineHolder.voice?.speakerEngine()?.reloadTuning()
             }
-            Scope.AUDIO -> {
-                val g = (value as Number).toFloat()
-                prefs(ctx).edit().putFloat(spec.key, g).apply()
-                EngineHolder.voice?.setOutputGainNow(g)
+            Scope.AUDIO -> when (spec.key) {
+                "output_gain" -> {
+                    val g = (value as Number).toFloat()
+                    prefs(ctx).edit().putFloat(spec.key, g).apply()
+                    EngineHolder.voice?.setOutputGainNow(g)
+                }
+                "input_soft_agc" -> prefs(ctx).edit().putBoolean(
+                    spec.key,
+                    value == true || (value is Number && value.toDouble() > 0.5),
+                ).apply()
+                else -> prefs(ctx).edit().putFloat(spec.key, (value as Number).toFloat()).apply()
             }
             Scope.VOICE, Scope.PERSONA, Scope.AI -> {
                 val store = VoiceStore(ctx)

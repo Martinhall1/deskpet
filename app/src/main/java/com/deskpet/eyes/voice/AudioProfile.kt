@@ -92,6 +92,15 @@ enum class AudioProfile(
         desc = "VOICE_COMMUNICATION 自带回声抑制，不额外开启 AEC/NS，验证不依赖半双工的自然打断与全双工；回采电平需与 baseline 对照",
         fallbackHalfDuplex = false,
         bargeInCapable = true,
+    ),
+    UNPROCESSED(
+        "unprocessed", "实验：UNPROCESSED 原始音源（无系统预处理）",
+        MediaRecorder.AudioSource.UNPROCESSED,
+        useAec = false, useNs = false, agcMax = 24f, agcTarget = 7000f, vadThreshold = 0.35f,
+        forceHalfDuplex = false,
+        desc = "Phase 9.1：UNPROCESSED 原始音源（API24+，绕过系统语音预处理/门控），用于对照实验区分「系统处理」与「应用增益」的影响；需真机支持实测",
+        fallbackHalfDuplex = false,
+        bargeInCapable = true,
     );
 
     companion object {

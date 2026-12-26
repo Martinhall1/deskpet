@@ -711,6 +711,9 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
+            // Phase 9.1 统一上行统计（来源分布/拒绝/缓存丢弃）
+            cmd == "voice uplink" -> """{"ok":true,"uplink":${voice.uplinkStatsJson()}}"""
+
             // P4.11 打断链路调试（Mock 会话下验证停播/取消/迟到帧丢弃/停一下指令）
             cmd.startsWith("voice barge ") -> voice.debugBarge(cmd.removePrefix("voice barge ").trim()).toString()
             cmd.startsWith("voice mockbarge ") -> {

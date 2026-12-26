@@ -49,7 +49,7 @@ class DesktopListener(private val ctx: Context) {
         private const val ABORT_SILENCE_MS = 240
         private const val NOISE_RATIO = 3.0
         private const val WARMUP_MS = 300L
-        private const val HANDOFF_MS = 3000
+        private const val HANDOFF_MS = 5000
         private const val AGC_TARGET = 9000f
         private const val AGC_MAX = 40f
         private const val AGC_UP = 0.6f
@@ -93,12 +93,20 @@ class DesktopListener(private val ctx: Context) {
         private set
     @Volatile private var gainNow = 1f
         private set
+    /** Phase 9.1：最后一帧待机录音的 elapsedRealtime 与环形缓冲溢出丢弃统计（交接缺口分析）。 */
+    @Volatile var lastFrameElapsed: Long = 0L
+        private set
+    @Volatile var ringDroppedFrames: Long = 0L
+        private set
+    @Volatile var ringDroppedMs: Long = 0L
+        private set
 
     private var record: AudioRecord? = null
     private var thread: Thread? = null
-    private val ring = ArrayDeque<ByteArray>()
+    /** 带采集时间戳的环形缓冲（Pair<elapsedRealtime, 20ms帧>）：交接时按时间戳截断，避免与会话麦重叠重复上传。 */
+    private val ring = ArrayDeque<Pair<Long, ByteArray>>()
     /** 与 ring 同步的原始音频（仅采集开启时维护）。 */
-    private val rawRing = ArrayDeque<ByteArray>()
+    private val rawRing = ArrayDeque<Pair<Long, ByteArray>>()
     private val liveState = DetState()
     private var startedAt = 0L
     private var cooldownUntil = 0L
@@ -138,9 +146,13 @@ class DesktopListener(private val ctx: Context) {
         Log.i(TAG, "DESKTOP_HOLD_FOR_HANDOFF")
     }
 
-    fun drainHandoff(): ByteArray {
+    /**
+     * 取出交接音频。cutoffElapsed 之前的帧返回并清空（会话麦首帧时间），
+     * 之后由会话采集链路覆盖，避免双麦重叠期间重复上传。
+     */
+    fun drainHandoff(cutoffElapsed: Long = Long.MAX_VALUE): ByteArray {
         holdMode = false
-        return drainRing()
+        return drainRing(cutoffElapsed)
     }
 
     // ---------------- 采集 ----------------
@@ -199,6 +211,7 @@ class DesktopListener(private val ctx: Context) {
                     -1
                 }
                 if (n <= 0) continue
+                lastFrameElapsed = SystemClock.elapsedRealtime()
                 val frame = buf.copyOf(n)
                 val sink = segmentSink
                 val rawFrame = if (sink != null) frame.copyOf(n) else null
@@ -408,8 +421,8 @@ class DesktopListener(private val ctx: Context) {
         // 环形缓冲已包含当前帧（pushRing 先于检测），直接复制即可，避免重复
         val rr = synchronized(rawRing) { rawRing.toList() }
         val pr = synchronized(ring) { ring.toList() }
-        for (b in rr) rb.write(b)
-        for (b in pr) pb.write(b)
+        for ((_, b) in rr) rb.write(b)
+        for ((_, b) in pr) pb.write(b)
         segStartedThisFrame = true
         segRaw = rb
         segProc = pb
@@ -448,27 +461,34 @@ class DesktopListener(private val ctx: Context) {
     // ---------------- 检测逻辑 ----------------
 
     private fun pushRing(frame: ByteArray, maxMs: Int, rawFrame: ByteArray?) {
+        val ts = SystemClock.elapsedRealtime()
         synchronized(ring) {
-            ring.addLast(frame)
-            val maxFrames = (maxMs.coerceIn(200, 4000) / FRAME_MS).coerceAtLeast(1)
-            while (ring.size > maxFrames) ring.removeFirst()
+            ring.addLast(ts to frame)
+            val maxFrames = (maxMs.coerceIn(200, 8000) / FRAME_MS).coerceAtLeast(1)
+            while (ring.size > maxFrames) {
+                ring.removeFirst()
+                ringDroppedFrames++
+                ringDroppedMs += FRAME_MS
+            }
         }
         if (rawFrame != null) {
             synchronized(rawRing) {
-                rawRing.addLast(rawFrame)
-                val maxFrames = (maxMs.coerceIn(200, 4000) / FRAME_MS).coerceAtLeast(1)
+                rawRing.addLast(ts to rawFrame)
+                val maxFrames = (maxMs.coerceIn(200, 8000) / FRAME_MS).coerceAtLeast(1)
                 while (rawRing.size > maxFrames) rawRing.removeFirst()
             }
         }
     }
 
-    private fun drainRing(): ByteArray {
+    /** 拼接 cutoffElapsed 之前的帧；环形缓冲整体清空（含 cutoff 之后的帧，由会话链路覆盖）。 */
+    private fun drainRing(cutoffElapsed: Long = Long.MAX_VALUE): ByteArray {
         synchronized(ring) {
             var size = 0
-            for (f in ring) size += f.size
+            for ((ts, f) in ring) if (ts < cutoffElapsed) size += f.size
             val out = ByteArray(size)
             var off = 0
-            for (f in ring) {
+            for ((ts, f) in ring) {
+                if (ts >= cutoffElapsed) continue
                 System.arraycopy(f, 0, out, off, f.size)
                 off += f.size
             }
@@ -536,6 +556,9 @@ class DesktopListener(private val ctx: Context) {
         rawFloor = 0.0
         liveState.noise = 0.0
         liveState.speechRun = 0
+        ringDroppedFrames = 0L
+        ringDroppedMs = 0L
+        lastFrameElapsed = 0L
         kwsAcc.reset()
         synchronized(ring) { ring.clear() }
         synchronized(rawRing) { rawRing.clear() }
@@ -561,6 +584,8 @@ class DesktopListener(private val ctx: Context) {
             .put("noise", noiseFloor.toInt())
             .put("threshold_now", maxOf(threshold * 32767f, (noiseFloor * NOISE_RATIO).toFloat()).toInt())
             .put("last_latency_ms", lastLatencyMs)
+            .put("last_frame_elapsed", lastFrameElapsed)
+            .put("ring_dropped_ms", ringDroppedMs)
             .put("last_trigger_ago_ms", if (lastTriggerAt > 0) SystemClock.elapsedRealtime() - lastTriggerAt else -1)
         if (lastError.isNotEmpty()) o.put("error", lastError)
         return o.toString()

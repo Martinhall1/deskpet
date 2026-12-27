@@ -88,6 +88,31 @@ class AudioEngine(private val ctx: Context) {
         private set
     @Volatile var echoBaseline = 0
         private set
+    // ---- Phase 9.4 播放参考回声估计：实际写入 AudioTrack 的 PCM 能量包络预测麦克风回声 ----
+    private val playLock = Any()
+    private val playMsRing = LongArray(600)   // 20ms 播放帧时间戳（elapsedRealtime）
+    private val playPeakRing = IntArray(600)  // 对应帧峰值（post outputGain）
+    private var playRingN = 0L
+    private var playedAcc = 0                 // 已累积播放样本数（24kHz）
+    private var playedPeak = 0                // 当前播放帧峰值
+    // 波形级参考（24k→16k 抽取），供归一化互相关区分「回声（与播放相关）」vs「人声（不相关）」
+    private val PLAY_FRM = 480                // 9.6s × 50帧/s
+    private val playFrmMs = LongArray(PLAY_FRM)
+    private val playFrmPcm = ShortArray(PLAY_FRM * (SAMPLE_RATE_IN / 50))
+    private var playFrmN = 0L
+    private var decimIdx = 0L                 // 已处理 24k 采样序号（%3 决定保留）
+    private var decimBufPos = 0               // 当前 16k 帧内已填采样数
+    private val micMsRing = LongArray(240)    // 麦克风帧时间戳（播放期间）
+    private val micPeakRing = IntArray(240)
+    private var micRingN = 0L
+    /** 播放→麦克风回声延迟估计（ms），开播后包络互相关校准。 */
+    @Volatile var echoDelayMs = 140
+        private set
+    /** 播放峰值→回声峰值传递系数，播放期间在线学习（只学低于人声门限的回声帧）。 */
+    @Volatile var echoTransfer = 0.2f
+        private set
+    private var echoCalibrated = false
+    private var lastEchoCalAt = 0L
     /** 播放音量 0..1，供眼睛 SPEAKING 状态使用。 */
     @Volatile var level = 0f
         private set
@@ -444,7 +469,7 @@ class AudioEngine(private val ctx: Context) {
                 // P5.2 修复7：n 是字节数，16 位采样计数应为 n/2（此前削波率被低估一半）
                 captureSamples += n / 2L
 
-                // ---- 播放期间本地双讲（用户插话）检测：回声基线自适应 + 连续确认 + 冷却 ----
+                // ---- 播放期间本地双讲（用户插话）检测：播放参考回声估计 + 自适应基线 + 冷却 ----
                 val playingNow = isPlaying && !outputMuted
                 val nowElapsed = SystemClock.elapsedRealtime()
                 if (playingNow && localBargeIn) {
@@ -454,36 +479,84 @@ class AudioEngine(private val ctx: Context) {
                         echoBaseline = maxOf(rawPeak, 60)
                         echoSeeded = true
                     }
+                    val thresholdPeak = (bargeInThreshold * 32767f).toInt().coerceAtLeast(350)
+                    // 麦克风帧历史（供延迟校准）
+                    val mslot = (micRingN % micMsRing.size).toInt()
+                    micMsRing[mslot] = nowElapsed
+                    micPeakRing[mslot] = rawPeak
+                    micRingN++
+                    // 延迟校准：播放开始后每 500ms 包络互相关一次，成功即锁定到本次播放结束
+                    if (!echoCalibrated && nowElapsed - lastEchoCalAt > 500 && micRingN > 60) {
+                        lastEchoCalAt = nowElapsed
+                        echoCalibrated = calibrateEchoDelay()
+                    }
+                    // Phase 9.4 播放参考回声估计：实际已播放 PCM 包络 × 传递系数
+                    // 参考包络取延迟 ±2 帧滑动最大（回声拖尾/播放缓存抖动平滑）
+                    var refPk = 0
+                    for (d in echoDelayMs - 40..echoDelayMs + 40 step 20) {
+                        val v = playedPeakAt(nowElapsed - d)
+                        if (v > refPk) refPk = v
+                    }
+                    val refPeak = refPk
+                    val echoEstPeak = (refPeak * echoTransfer).toInt()
+                    lastEchoEst = echoEstPeak
+                    lastEchoRef = refPeak
+                    // 传递系数学习在下方 NCC 回声帧分支内进行（只学波形确认的回声帧）
                     // 只在播放开始 250ms 后、且不处于冷却期时判定
                     val settled = responseStartedAt > 0 && nowElapsed - responseStartedAt > 250L
                     val cooled = nowElapsed - lastBargeAt > bargeInCooldownMs
                     if (settled && cooled) {
-                        val thresholdPeak = (bargeInThreshold * 32767f).toInt().coerceAtLeast(350)
-                        val echoGate = maxOf((echoBaseline * bargeInEchoMargin).toInt(), echoBaseline + 300, thresholdPeak)
-                        if (rawPeak > echoGate) {
-                            bargeRunMs += frameMs
-                            if (rawPeak > bargeRunPeak) bargeRunPeak = rawPeak
-                        } else {
+                        // 波形级判别（Phase 9.4 方案C）：与延迟对齐的播放参考做归一化互相关。
+                        // 回声与播放波形高相关（>0.4），人声/瞬态不相关——这是区分
+                        // 「扬声器自己的大声回声」与「用户插话」的根本依据，
+                        // 包络/电平门限在回声尖峰（3~25×估计）面前会失效。
+                        val ncc = if (echoCalibrated) nccWithPlayed(buf, n, nowElapsed - echoDelayMs) else 0f
+                        lastEchoNcc = ncc
+                        if (ncc > 0.4f) {
+                            // 回声帧：绝不计为插话；用于基线与传递系数学习
                             bargeRunMs = 0
                             bargeRunPeak = 0
-                            // 只有「不像人声」的帧才用来更新回声基线，避免把用户声音学进回声里
                             echoBaseline = ((echoBaseline * 0.85f) + (rawPeak * 0.15f)).toInt()
-                        }
-                        if (bargeRunMs >= bargeInConfirmMs) {
-                            lastBargeAt = nowElapsed
-                            localBargeCount++
-                            lastBargePeak = bargeRunPeak
-                            lastBargeEcho = echoBaseline
-                            lastBargeConfirmMs = bargeRunMs.toInt()
-                            bargeRunMs = 0
-                            bargeRunPeak = 0
-                            Log.i(
-                                TAG,
-                                "BARGE_LOCAL peak=$lastBargePeak echo=$lastBargeEcho confirm_ms=$lastBargeConfirmMs",
+                            if (echoBaseline < 8) echoBaseline = 8
+                            if (refPeak > 300 && rawPeak > 40) {
+                                val instEcho = rawPeak.toFloat() / refPeak
+                                if (instEcho in 0.03f..1.5f) echoTransfer += (instEcho - echoTransfer) * 0.02f
+                            }
+                        } else {
+                            val echoGate = maxOf(
+                                (echoBaseline * bargeInEchoMargin).toInt(),
+                                echoBaseline + 300,
+                                echoEstPeak + echoEstPeak * 4 / 5,
+                                thresholdPeak,
+                                // 延迟校准完成前提高门限：开播瞬间的扬声器启动瞬态/咔哒声
+                                // 与回声包络不相关，est 无法覆盖，先按 2× 人声门限放行
+                                if (echoCalibrated) 0 else thresholdPeak,
                             )
-                            try {
-                                onLocalBargeIn?.invoke(lastBargePeak, lastBargeEcho)
-                            } catch (_: Exception) {
+                            if (rawPeak > echoGate) {
+                                bargeRunMs += frameMs
+                                if (rawPeak > bargeRunPeak) bargeRunPeak = rawPeak
+                            } else {
+                                bargeRunMs = 0
+                                bargeRunPeak = 0
+                                // 基线分级更新：正常回声快跟踪、偏高帧极慢上推、疑似人声不学
+                                updateEchoBaseline(rawPeak, echoEstPeak, thresholdPeak)
+                            }
+                            if (bargeRunMs >= bargeInConfirmMs) {
+                                lastBargeAt = nowElapsed
+                                localBargeCount++
+                                lastBargePeak = bargeRunPeak
+                                lastBargeEcho = echoBaseline
+                                lastBargeConfirmMs = bargeRunMs.toInt()
+                                bargeRunMs = 0
+                                bargeRunPeak = 0
+                                Log.i(
+                                    TAG,
+                                    "BARGE_LOCAL peak=$lastBargePeak echo=$lastBargeEcho confirm_ms=$lastBargeConfirmMs est=$echoEstPeak ref=$refPeak ncc=$ncc",
+                                )
+                                try {
+                                    onLocalBargeIn?.invoke(lastBargePeak, lastBargeEcho)
+                                } catch (_: Exception) {
+                                }
                             }
                         }
                     } else {
@@ -495,7 +568,19 @@ class AudioEngine(private val ctx: Context) {
                 } else {
                     bargeRunMs = 0
                     bargeRunPeak = 0
-                    if (!playingNow) echoSeeded = false
+                    lastEchoEst = 0
+                    lastEchoRef = 0
+                    if (!playingNow) {
+                        // Phase 9.4：播放结束的瞬间把 AGC 增益重置——冻结期高达 24x 的增益
+                        // 若继续作用，会把回声尾部/环境噪声放大 24 倍上传，诱发云端 VAD 误触发
+                        if (echoSeeded) {
+                            agcGain = 1f
+                            upRawFloor = 0.0
+                        }
+                        echoSeeded = false
+                        echoCalibrated = false
+                        micRingN = 0L
+                    }
                 }
                 // 软件增益：按当前 AudioProfile 的上限/目标电平把过小输入拉回云端 VAD 能感知的电平
                 val agcMax = profile.agcMax
@@ -514,7 +599,9 @@ class AudioEngine(private val ctx: Context) {
                 }
                 captureGain = agcGain
                 lastGain = agcGain
-                if (agcGain > 1.05f) applyGain(buf, n, agcGain)
+                // Phase 9.4：播放期间不回放软件增益——MIC 模式下增益高达 10x，
+                // 会把扬声器回声放大 10 倍上传云端并淹没问题帧（回声自激主因之一）
+                if (!playingNow && agcGain > 1.05f) applyGain(buf, n, agcGain)
                 for (i in 0 until n) {
                     val v = buf[i].toInt()
                     if (v >= 32700 || v <= -32700) clippedSamples++
@@ -523,7 +610,7 @@ class AudioEngine(private val ctx: Context) {
                 peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
                 framesSinceLog++
                 if (framesSinceLog >= 1000 / FRAME_MS) {
-                    Log.i(TAG, "MIC_PEAK raw=$rawPeak rawmax=$rawMaxSinceLog gain=${"%.1f".format(agcGain)} out=$peakSinceLog echo=$echoBaseline playing=$playingNow barge=$localBargeCount profile=${profile.id}")
+                    Log.i(TAG, "MIC_PEAK raw=$rawPeak rawmax=$rawMaxSinceLog gain=${"%.1f".format(agcGain)} out=$peakSinceLog echo=$echoBaseline eest=$lastEchoEst ref=$lastEchoRef edelay=$echoDelayMs ncc=${"%.2f".format(lastEchoNcc)} playing=$playingNow barge=$localBargeCount profile=${profile.id}")
                     if (peakSinceLog < 120) {
                         silentRuns++
                         if (silentRuns == 3) Log.w(TAG, "MIC_SILENT 连续 3 秒几乎无输入")
@@ -604,6 +691,51 @@ class AudioEngine(private val ctx: Context) {
                     }
                     isPlaying = true
                     updateLevel(data)
+                    // Phase 9.4：播放参考包络（20ms 帧峰值，post outputGain，供回声估计/延迟校准）
+                    run {
+                        var off = 0
+                        val frameSamples = SAMPLE_RATE_OUT / (1000 / FRAME_MS)
+                        while (off + 1 < data.size) {
+                            val seg = minOf(frameSamples * 2, data.size - off)
+                            var p = 0
+                            var i = off
+                            while (i + 1 < off + seg) {
+                                val s = ((data[i].toInt() and 0xFF) or (data[i + 1].toInt() shl 8)).toShort().toInt()
+                                val a = if (s < 0) -s else s
+                                if (a > p) p = a
+                                i += 2
+                            }
+                            playedAcc += seg / 2
+                            if (p > playedPeak) playedPeak = p
+                            if (playedAcc >= frameSamples) {
+                                pushPlayFrame(SystemClock.elapsedRealtime(), playedPeak)
+                                playedAcc -= frameSamples
+                                playedPeak = 0
+                            }
+                            off += seg
+                        }
+                        // 波形参考：24k→16k（每 3 采样保留前 2），320 采样成帧入环（供 NCC 判别）
+                        var i = 0
+                        while (i + 1 < data.size) {
+                            val s = ((data[i].toInt() and 0xFF) or (data[i + 1].toInt() shl 8)).toShort()
+                            decimIdx++
+                            if (decimIdx % 3 != 0L) {
+                                val slot = ((playFrmN % PLAY_FRM) * 320).toInt() + decimBufPos
+                                playFrmPcm[slot] = s
+                                decimBufPos++
+                                if (decimBufPos >= 320) {
+                                    // 帧定稿必须加锁：读者在 playLock 内读 playFrmN/playFrmMs，
+                                    // 无锁时可能先看到 playFrmN++ 而时间戳尚未写入（读到 t=0 直接放弃 NCC）
+                                    synchronized(playLock) {
+                                        playFrmMs[(playFrmN % PLAY_FRM).toInt()] = SystemClock.elapsedRealtime()
+                                        playFrmN++
+                                    }
+                                    decimBufPos = 0
+                                }
+                            }
+                            i += 2
+                        }
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "TRACK_WRITE_FAIL ${e.javaClass.simpleName}")
                 }
@@ -634,6 +766,166 @@ class AudioEngine(private val ctx: Context) {
             i += 2
         }
         return peak
+    }
+
+    // ---- Phase 9.4 播放参考回声估计辅助 ----
+
+    /** 最近一次回声估计值（诊断日志用）：est=refPeak×echoTransfer，ref=播放包络峰值。 */
+    @Volatile var lastEchoEst: Int = 0
+        private set
+    @Volatile var lastEchoRef: Int = 0
+        private set
+    /** 最近一次麦克帧 vs 播放参考的归一化互相关（回声≈>0.4，人声≈<0.2）。 */
+    @Volatile var lastEchoNcc: Float = 0f
+        private set
+
+    /**
+     * 当前麦克帧与 atMs 时刻播放帧的归一化互相关（±2 帧搜索取最大）。
+     * 回声与播放波形高相关；用户人声/环境瞬态不相关。返回 0 表示无参考。
+     */
+    private fun nccWithPlayed(buf: ByteArray, nBytes: Int, atMs: Long): Float {
+        val mLen = minOf(nBytes / 2, 320)
+        if (mLen < 160) return 0f
+        val mic = ShortArray(mLen)
+        var mi = 0.0
+        var i = 0
+        while (i + 1 < mLen * 2) {
+            val s = ((buf[i].toInt() and 0xFF) or (buf[i + 1].toInt() shl 8)).toShort()
+            mic[i / 2] = s
+            mi += s
+            i += 2
+        }
+        mi /= mLen
+        synchronized(playLock) {
+            var idx = playFrmN - 1
+            val floor = maxOf(0L, playFrmN - PLAY_FRM)
+            var base = -1L
+            while (idx >= floor) {
+                val slot = (idx % PLAY_FRM).toInt()
+                val t = playFrmMs[slot]
+                if (t <= 0L) return 0f
+                if (t <= atMs) {
+                    base = idx
+                    break
+                }
+                idx--
+            }
+            if (base < 0) return 0f
+            var best = 0f
+            var k = 0
+            while (k < 3 && base - k >= floor) {
+                val slot = ((base - k) % PLAY_FRM).toInt()
+                var ri = 0.0
+                var j = 0
+                while (j < mLen) {
+                    ri += playFrmPcm[slot * 320 + j]
+                    j++
+                }
+                ri /= mLen
+                var cov = 0.0; var vx = 0.0; var vy = 0.0
+                j = 0
+                while (j < mLen) {
+                    val a = mic[j] - mi
+                    val b = playFrmPcm[slot * 320 + j] - ri
+                    cov += a * b; vx += a * a; vy += b * b
+                    j++
+                }
+                if (vx > 0 && vy > 0) {
+                    val c = (cov / sqrt(vx * vy)).toFloat()
+                    if (c > best) best = c
+                }
+                k++
+            }
+            return best
+        }
+    }
+
+    private fun pushPlayFrame(ms: Long, peak: Int) {
+        synchronized(playLock) {
+            val slot = (playRingN % playMsRing.size).toInt()
+            playMsRing[slot] = ms
+            playPeakRing[slot] = peak
+            playRingN++
+        }
+    }
+
+    /** 取不晚于 atMs 的最接近播放帧峰值（0=无参考）。 */
+    private fun playedPeakAt(atMs: Long): Int {
+        synchronized(playLock) {
+            var i = playRingN - 1
+            val floor = maxOf(0L, playRingN - playMsRing.size)
+            while (i >= floor) {
+                val slot = (i % playMsRing.size).toInt()
+                val t = playMsRing[slot]
+                if (t <= 0L) return 0
+                if (t <= atMs) return playPeakRing[slot]
+                i--
+            }
+        }
+        return 0
+    }
+
+    /** 回声基线分级更新：正常回声快跟踪（0.85/0.15）、偏高帧极慢上推（0.98/0.02）、疑似人声不学。 */
+    private fun updateEchoBaseline(rawPeak: Int, echoEstPeak: Int, thresholdPeak: Int) {
+        echoBaseline = when {
+            rawPeak <= maxOf(echoEstPeak * 2, thresholdPeak / 2) ->
+                ((echoBaseline * 0.85f) + (rawPeak * 0.15f)).toInt()
+            rawPeak <= thresholdPeak * 2 ->
+                ((echoBaseline * 0.98f) + (rawPeak * 0.02f)).toInt()
+            else -> echoBaseline
+        }
+        if (echoBaseline < 8) echoBaseline = 8
+    }
+
+    /**
+     * 播放→麦克风回声延迟校准：最近 ≤120 个麦克风帧的包络与播放包络做互相关。
+     * 搜索限 40..240ms（物理合理：AudioTrack 缓存 + 扬声器→麦克风路径；
+     * 包络自相关在语音上有周期性歧义，曾误选 400ms 导致 est/NCC 同时失效），
+     * 多个延迟相关接近时取最早者。corr>0.35 才算成功。
+     */
+    private fun calibrateEchoDelay(): Boolean {
+        val win = minOf(120, micRingN.toInt())
+        if (win < 60) return false
+        var bestDelay = echoDelayMs
+        var bestCorr = 0.0
+        var delay = 40
+        while (delay <= 240) {
+            var n = 0
+            var sx = 0.0; var sy = 0.0; var sxx = 0.0; var syy = 0.0; var sxy = 0.0
+            var k = 0
+            while (k < win) {
+                val idx = micRingN - 1 - k
+                val slot = (idx % micMsRing.size).toInt()
+                val t = micMsRing[slot]
+                val mx = micPeakRing[slot]
+                k++
+                if (t <= 0L) continue
+                val py = playedPeakAt(t - delay)
+                if (py <= 0) continue
+                val x = mx.toDouble(); val y = py.toDouble()
+                sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y
+                n++
+            }
+            if (n >= 40) {
+                val cov = sxy - sx * sy / n
+                val vx = sxx - sx * sx / n
+                val vy = syy - sy * sy / n
+                if (vx > 0 && vy > 0) {
+                    val corr = cov / sqrt(vx * vy)
+                    // 相关接近最优（差<0.06）时取更早的延迟，消除包络周期歧义
+                    if (corr > bestCorr + 0.06 || (corr > 0.35 && corr > bestCorr - 0.06 && delay < bestDelay)) {
+                        bestCorr = corr; bestDelay = delay
+                    }
+                }
+            }
+            delay += 10
+        }
+        if (bestCorr > 0.35) {
+            echoDelayMs = bestDelay
+            Log.i(TAG, "ECHO_CAL delay_ms=$echoDelayMs corr=${"%.2f".format(bestCorr)} transfer=${"%.2f".format(echoTransfer)}")
+            return true
+        }
+        return false
     }
 
     private fun updateLevel(chunk: ByteArray) {

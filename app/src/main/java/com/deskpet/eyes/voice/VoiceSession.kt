@@ -100,6 +100,9 @@ class VoiceSession(
     @Volatile private var generation = 0
     @Volatile private var closing = false
     @Volatile private var appForeground = false
+    /** Phase 9.4：audio_test 隔离模式——真实云端模型评测会话：
+     * CLS_MOCK 记账 + 禁长期记忆读写/召回 + 禁工具，不携带真实家庭记忆与私人历史对话。 */
+    @Volatile var audioTestMode = false
     /** 闹钟响铃期间抑制本地 VAD/唤醒，避免扬声器回声导致持续误触发。 */
     @Volatile private var alarmRinging = false
     @Volatile private var audioStarted = false
@@ -738,7 +741,11 @@ class VoiceSession(
             sessionPersonaSuffix = personaSuffix + offerSuffix + householdSuffix + identitySwitchNote
             // P5.7.1：身份未知时也构建上下文（ContextBuilder 只注入家庭共享/待归属信息，不注入私人历史）
             ctxRefreshSeq++
-            sessionCtxSuffix = try {
+            sessionCtxSuffix = if (audioTestMode) {
+                // Phase 9.4：audio_test 会话不加载长期记忆/历史对话
+                captureRecallIds = ""
+                ""
+            } else try {
                 contextBuilder.buildForSession(conversationId, sessionId, 2000).also {
                     captureRecallIds = contextBuilder.takeLastRecallIds().joinToString(",").take(400)
                 }
@@ -767,6 +774,7 @@ class VoiceSession(
     private fun refreshContextForUserText(text: String, minIntervalMs: Long = 2500L) {
         val sid = sessionId
         if (sid < 0 || text.isBlank()) return
+        if (audioTestMode) return // Phase 9.4：audio_test 会话不做记忆召回
         val now = SystemClock.elapsedRealtime()
         if (now - lastCtxRefreshAt < minIntervalMs) return
         lastCtxRefreshAt = now
@@ -1810,10 +1818,17 @@ class VoiceSession(
     fun desktopStatsJson(): String = desktop.statsJson()
 
     /** 离线喂 WAV/裸 PCM 走同一套 VAD 判决，用于无麦克风环境（WSA）验证检测逻辑。 */
+    /** Phase 9.4：file-based 调试命令的路径解析——内部 filesDir 优先，外部 files 目录兜底。 */
+    private fun resolveInputFile(path: String): java.io.File {
+        val f = java.io.File(path)
+        if (f.isAbsolute) return f
+        val inner = java.io.File(ctx.filesDir, path)
+        if (inner.exists()) return inner
+        return java.io.File(ctx.getExternalFilesDir(null), path)
+    }
+
     fun desktopDetectFile(path: String): String {
-        val file = java.io.File(path).let {
-            if (it.isAbsolute) it else java.io.File(ctx.filesDir, it.path)
-        }
+        val file = resolveInputFile(path)
         if (!file.exists() || !file.canRead()) {
             return """{"ok":false,"error":"file_not_found","path":${JSONObject.quote(path)}}"""
         }
@@ -1923,7 +1938,7 @@ class VoiceSession(
 
     /** 离线模拟远场/低音量：用当前桌面检测逻辑（可传阈值/确认/rms 比例覆盖）跑一遍 WAV，不连云端。 */
     fun desktopSimFile(path: String, threshold: Float?, confirmMs: Int?, rmsRatio: Float?): String {
-        val file = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(ctx.filesDir, it.path) }
+        val file = resolveInputFile(path)
         if (!file.exists() || !file.canRead()) return """{"ok":false,"error":"file_not_found"}"""
         val pcm = PcmLoader.to16kMonoPcm16(file.readBytes()) ?: return """{"ok":false,"error":"format_unsupported"}"""
         val oldT = desktop.threshold
@@ -1952,7 +1967,7 @@ class VoiceSession(
 
     /** 离线验证共享 KWS（与 DesktopListener 相同的 feedShared 路径）；不连云端、零费用。 */
     fun kwsFeedTest(path: String): String {
-        val file = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(ctx.filesDir, it.path) }
+        val file = resolveInputFile(path)
         if (!file.exists() || !file.canRead()) return """{"ok":false,"error":"file_not_found"}"""
         val pcm = PcmLoader.to16kMonoPcm16(file.readBytes()) ?: return """{"ok":false,"error":"format_unsupported"}"""
         val wasListening = desktopListening
@@ -2271,18 +2286,31 @@ class VoiceSession(
     @Volatile
     private var pendingDiagProfile: String? = null
 
-    fun startDiag(profileId: String, durationMs: Int, silent: Boolean = false): Boolean {
+    /** Phase 9.4：最近一次 diag 会话注入的回复 PCM 字节数（0=未注入或加载失败）。 */
+    @Volatile var lastDiagReplyBytes: Int = 0
+        private set
+
+    fun startDiag(profileId: String, durationMs: Int, silent: Boolean = false, replyFile: String? = null): Boolean {
         if (isActive) return false
         if (alarmRinging) return false
         settings = VoiceStore(appCtx).load()
         stopWakeOnly()
         pendingDataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
         pendingDiagProfile = profileId
+        lastDiagReplyBytes = 0
         val ok = startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
         pendingDiagProfile = null
         if (ok) {
             try {
-                (provider as? MockRealtimeProvider)?.playAudio = !silent
+                val mock = provider as? MockRealtimeProvider
+                mock?.playAudio = !silent
+                if (!replyFile.isNullOrBlank()) {
+                    val base = appCtx.getExternalFilesDir(null)
+                    val pcm = MockRealtimeProvider.loadWav24k(java.io.File(base, replyFile).absolutePath)
+                    mock?.playPcm = pcm
+                    lastDiagReplyBytes = pcm?.size ?: 0
+                    if (pcm == null) Log.w(TAG, "DIAG_REPLY_LOAD_FAIL $replyFile")
+                }
             } catch (_: Exception) {
             }
             main.postDelayed({
@@ -2312,6 +2340,8 @@ class VoiceSession(
         // 本地称呼词已明确命中（叫了“朵朵”）的会话不再门控，直接回答
         semanticGateArmed = settings.desktopMode && settings.desktopSemanticGate && !settings.desktopRequireName && !wakeNameConfirmed
         wakeNameConfirmed = false
+        // Phase 9.4：audio_test 会话按 Mock 数据类记账与防护（禁真实记忆管线/真实任务）
+        if (audioTestMode) pendingDataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
         // Phase 7.10：会话数据分类（真实家庭/自动测试/Mock/音频注入/调试/真实模型评测）
         val cls = when {
             pendingDataClass.isNotBlank() -> pendingDataClass
@@ -2623,7 +2653,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered}}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -2709,7 +2739,8 @@ class VoiceSession(
                     executor.execute(name, args)
                 }
             }
-            p.extraTools = if (settings.toolsEnabled) com.deskpet.eyes.core.tools.ToolRegistry.tools() else null
+            // Phase 9.4：audio_test 会话禁工具（不执行真实任务）
+            p.extraTools = if (settings.toolsEnabled && !audioTestMode) com.deskpet.eyes.core.tools.ToolRegistry.tools() else null
             p.onToolExec = { name, ms, ok ->
                 latTool.add(ms)
                 Log.i(TAG, "TOOL_LAT name=$name exec_ms=$ms ok=$ok")
@@ -2725,7 +2756,11 @@ class VoiceSession(
         val g = ++generation
         // 构建跨会话上下文（画像 / 长期记忆 / 摘要 / 上次对话），只追加到系统提示词，不改动用户原始人格；
         // Phase 7.1：语义门控会话可能只是旁聊被静默，收紧上下文预算降低每次触发费用
-        val ctxSuffix = try {
+        // Phase 9.4：audio_test 会话不加载长期记忆/历史对话/家庭画像上下文
+        val ctxSuffix = if (audioTestMode) {
+            captureRecallIds = ""
+            "\n[audio_test：隔离评测模式，本轮未加载长期记忆/历史对话/家庭画像，不执行真实任务]"
+        } else try {
             contextBuilder.buildForSession(conversationId, sessionId, if (semanticGateArmed) 1600 else 2200).also {
                 captureRecallIds = contextBuilder.takeLastRecallIds().joinToString(",").take(400)
             }
@@ -2733,7 +2768,7 @@ class VoiceSession(
             Log.w(TAG, "CTX_BUILD_FAIL ${e.javaClass.simpleName}")
             ""
         }
-        val toolSuffix = (if (settings.toolsEnabled) TOOL_PROMPT_SUFFIX else "") + WAKE_INTERACTION_HINT
+        val toolSuffix = (if (settings.toolsEnabled && !audioTestMode) TOOL_PROMPT_SUFFIX else "") + WAKE_INTERACTION_HINT
         val timeSuffix = com.deskpet.eyes.core.assistant.TimeProvider.promptContext()
         // P4.7 人格/情绪连续性 + P4.8 主动提议待确认上下文
         val personaSuffix = try {

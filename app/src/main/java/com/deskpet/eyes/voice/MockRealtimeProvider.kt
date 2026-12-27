@@ -54,17 +54,31 @@ class MockRealtimeProvider : RealtimeProvider {
                         l.onAssistantTranscript(ch.toString(), false)
                         Thread.sleep(28)
                     }
-                    // 24kHz 单声道 PCM16 正弦音，每片 120ms，模拟流式播放
-                    // P4.11：取消后仍补发 2 片迟到音频（模拟服务端在收到 cancel 前的在途数据），
-                    // 客户端应丢弃且不播放，用于验证「取消后不再出声」
+                    // Phase 9.4：真实回复 PCM（24kHz mono PCM16）优先；缺省退回 440Hz 正弦，
+                    // 每片 120ms 流式播放，取消后仍补发 2 片迟到音频（验证客户端丢弃）
                     var sent = 0
                     var late = 0
-                    while (sent < AUDIO_CHUNKS && running) {
-                        if (cancelled && late >= 2) break
-                        if (playAudio) l.onAudio(tone(120))
-                        sent++
-                        if (cancelled) late++
-                        Thread.sleep(60)
+                    val pcm = playPcm
+                    if (pcm != null) {
+                        val chunkBytes = AudioEngine.SAMPLE_RATE_OUT * 120 / 1000 * 2
+                        var off = 0
+                        while (off < pcm.size && running) {
+                            if (cancelled && late >= 2) break
+                            val end = minOf(pcm.size, off + chunkBytes)
+                            l.onAudio(pcm.copyOfRange(off, end))
+                            sent++
+                            if (cancelled) late++
+                            off = end
+                            Thread.sleep(60)
+                        }
+                    } else {
+                        while (sent < AUDIO_CHUNKS && running) {
+                            if (cancelled && late >= 2) break
+                            if (playAudio) l.onAudio(tone(120))
+                            sent++
+                            if (cancelled) late++
+                            Thread.sleep(60)
+                        }
                     }
                     if (!running) return@Thread
                     if (!cancelled) {
@@ -93,6 +107,9 @@ class MockRealtimeProvider : RealtimeProvider {
 
     /** Phase 9.3：诊断静音模式——跳过回复音频播放（保留事件流），用于无回声干扰的正式链路采集验证。 */
     @Volatile var playAudio = true
+
+    /** Phase 9.4：真实回复 PCM（24kHz mono PCM16），设置后代替 440Hz 正弦（回声测试必须自然语音）。 */
+    @Volatile var playPcm: ByteArray? = null
 
     override fun sendAudio(pcm: ByteArray, len: Int): Boolean {
         // Mock 不校验上行内容，仅统计字节并保证不阻塞采集线程
@@ -128,5 +145,57 @@ class MockRealtimeProvider : RealtimeProvider {
         private const val ROUNDS = 2
         /** 12 片 × 120ms = 1.44s 播放，留出足够的自然打断测试窗口 */
         private const val AUDIO_CHUNKS = 12
+
+        /**
+         * Phase 9.4：解析 WAV 并转成 24kHz/mono/PCM16 裸 PCM（支持 16k/24k 单声道 16bit）。
+         * 供回声测试播放「真实朵朵回复」（自然语音频谱，而非 440Hz 正弦）。
+         */
+        fun loadWav24k(path: String): ByteArray? {
+            return try {
+                val b = java.io.File(path).readBytes()
+                if (b.size < 44 || b[0] != 'R'.code.toByte() || b[8] != 'W'.code.toByte()) return null
+                var off = 12
+                var dataOff = -1; var dataLen = 0
+                var sr = 0; var ch = 0; var bits = 0
+                fun u16(o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
+                fun u32(o: Int) = u16(o) or (u16(o + 2) shl 16)
+                while (off + 8 <= b.size) {
+                    val id = String(b, off, 4, Charsets.US_ASCII)
+                    val sz = u32(off + 4)
+                    when (id) {
+                        "fmt " -> { ch = u16(off + 10); sr = u32(off + 12); bits = u16(off + 22) }
+                        "data" -> { dataOff = off + 8; dataLen = sz }
+                    }
+                    off += 8 + sz + (sz and 1)
+                }
+                if (dataOff < 0 || sr <= 0 || ch != 1 || bits != 16) return null
+                val pcm = b.copyOfRange(dataOff, minOf(b.size, dataOff + dataLen))
+                when (sr) {
+                    24000 -> pcm
+                    16000 -> upsample16to24(pcm)
+                    else -> null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /** 16kHz→24kHz 线性插值上采样。 */
+        private fun upsample16to24(pcm: ByteArray): ByteArray {
+            val nIn = pcm.size / 2
+            val nOut = nIn * 3 / 2
+            val out = ByteArray(nOut * 2)
+            fun s(i: Int): Int = ((pcm[i * 2].toInt() and 0xFF) or (pcm[i * 2 + 1].toInt() shl 8)).toShort().toInt()
+            for (i in 0 until nOut) {
+                val pos = i * 2.0 / 3.0
+                val i0 = pos.toInt().coerceIn(0, nIn - 1)
+                val i1 = minOf(i0 + 1, nIn - 1)
+                val frac = pos - i0
+                val v = (s(i0) * (1.0 - frac) + s(i1) * frac).toInt()
+                out[i * 2] = (v and 0xFF).toByte()
+                out[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+            }
+            return out
+        }
     }
 }

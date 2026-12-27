@@ -42,11 +42,21 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("diary gen") || cmd.startsWith("mem2 index") || cmd.startsWith("llm chat") ||
             cmd.startsWith("eval7") || cmd.startsWith("llm probe") ||
             // 小爱接入：真实模型调用 / 小爱播报请求
-            cmd.startsWith("terminal chat") || cmd.startsWith("xiaomi say") || cmd.startsWith("p8 llm")
+            cmd.startsWith("terminal chat") || cmd.startsWith("xiaomi say") || cmd.startsWith("p8 llm") ||
+            // Phase 9.4：本地 WAV → 云端 ASR 真实转录（联网计费）
+            cmd.startsWith("voice asr ") ||
+            // Phase 9.4 修复：文件喂入命令会停/启桌面监听并做整段离线检测，必须后台执行，
+            // 主线程执行会卡死广播通道（实测 voice state 亦超时）
+            cmd.startsWith("voice desktop feed ") || cmd.startsWith("voice kws feed ") ||
+            cmd.startsWith("voice desktop sim ")
         if (slow) {
             Thread({
-                val result = dispatch(context, cmd)
-                finish(context, cmd, result)
+                // Phase 9.4：慢命令串行化——并发执行会共享/竞争唤醒引擎与桌面监听状态导致死锁；
+                // 锁只约束慢命令队列，普通命令仍在主线程即时响应（voice state 不被阻塞）
+                synchronized(SLOW_LOCK) {
+                    val result = dispatch(context, cmd)
+                    finish(context, cmd, result)
+                }
             }, "deskpet-debug").apply { isDaemon = true; start() }
             return
         }
@@ -634,6 +644,12 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd == "voice wake mock" -> """{"ok":${voice.debugWakeMock()},"session":${voice.stateJson()}}"""
 
+            // Phase 9.4：audio_test 隔离模式（真实云端评测会话：CLS_MOCK 记账，禁记忆读写/召回/工具/真实任务）
+            cmd == "voice audiotest on" || cmd == "voice audiotest off" -> {
+                voice.audioTestMode = cmd.endsWith(" on")
+                """{"ok":true,"audio_test":${voice.audioTestMode}}"""
+            }
+
             // ---- P4.0 DESKTOP 模式（无唤醒词）调试入口 ----
             cmd == "voice desktop on" || cmd == "voice desktop off" ->
                 voice.applyDesktopParams(cmd.endsWith(" on"), null)
@@ -715,12 +731,22 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "voice uplink" -> """{"ok":true,"uplink":${voice.uplinkStatsJson()}}"""
 
             // Phase 9.3：AudioEngine 正式链路诊断会话（Mock，零云端）
+            // Phase 9.4 扩展：[silent] 或 [file <外部files相对路径>] 注入真实回复 PCM
             cmd.startsWith("voice diag ") -> {
                 val p = cmd.removePrefix("voice diag ").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
                 val prof = p.getOrNull(0) ?: "natural"
                 val ms = p.getOrNull(1)?.toIntOrNull() ?: 15000
                 val silent = p.getOrNull(2) == "silent"
-                """{"ok":${voice.startDiag(prof, ms, silent)},"profile":"$prof","duration_ms":$ms,"silent":$silent}"""
+                val fileIdx = p.indexOf("file")
+                val replyFile = if (fileIdx >= 0) p.getOrNull(fileIdx + 1) else null
+                val ok = voice.startDiag(prof, ms, silent, replyFile)
+                """{"ok":$ok,"profile":"$prof","duration_ms":$ms,"silent":$silent,"reply_file":${org.json.JSONObject.quote(replyFile ?: "")},"reply_bytes":${voice.lastDiagReplyBytes}}"""
+            }
+
+            // Phase 9.4：本地 WAV → 云端 ASR 真实转录评测（计费，key 不出设备）
+            cmd.startsWith("voice asr ") -> {
+                val p = cmd.removePrefix("voice asr ").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                AsrDebug.transcribe(context, p.getOrNull(0) ?: "", p.getOrNull(1) ?: "qwen3-asr-flash")
             }
 
             // P4.11 打断链路调试（Mock 会话下验证停播/取消/迟到帧丢弃/停一下指令）
@@ -2642,7 +2668,7 @@ class DebugReceiver : BroadcastReceiver() {
     /** 从设备/电脑推送的 WAV（16k 单声道 PCM16）提取声纹并识别。 */
     /** 离线排查：逐段相似度序列（只读，不改变注册数据）。 */
     private fun probeFile(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {
-        val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
+        val f = resolveFile(context, path)
         if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""
         val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes())
             ?: return """{"ok":false,"error":"format_unsupported"}"""
@@ -2650,8 +2676,17 @@ class DebugReceiver : BroadcastReceiver() {
         return engine.probeSegments(pcm).put("samples", pcm.size).toString()
     }
 
+    /** Phase 9.4：file-based 命令路径解析——绝对路径 > 内部 filesDir > 外部 files 目录。 */
+    private fun resolveFile(context: Context, path: String): java.io.File {
+        val f = java.io.File(path)
+        if (f.isAbsolute) return f
+        val inner = java.io.File(context.filesDir, path)
+        if (inner.exists()) return inner
+        return java.io.File(context.getExternalFilesDir(null), path)
+    }
+
     private fun feedIdentify(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {
-        val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
+        val f = resolveFile(context, path)
         if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""
         val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes())
             ?: return """{"ok":false,"error":"format_unsupported"}"""
@@ -3213,5 +3248,8 @@ class DebugReceiver : BroadcastReceiver() {
 
     companion object {
         const val TAG = "DeskPetDebug"
+
+        /** 慢命令串行锁（见 onReceive） */
+        private val SLOW_LOCK = Any()
     }
 }

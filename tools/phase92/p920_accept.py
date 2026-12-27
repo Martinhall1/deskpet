@@ -76,8 +76,11 @@ def full_cmd_record(name, ms=12000, source="vr"):
     return f"speaker record {ms} {name} {source}"
 
 
-def dbg_wait_result(adb, serial, cmd, timeout=30.0):
-    prev = p5._read_result(adb, serial)
+def dbg_wait_result(adb, serial, cmd, timeout=30.0, prev=None):
+    """等待命令结果。prev 必须为「发送广播前」读取的 last_result 内容——
+    若读取时机在广播之后，快命令（<2s）的结果可能被当作 prev 而永远等不到变化（竞态超时）。"""
+    if prev is None:
+        prev = p5._read_result(adb, serial)
     deadline = time.time() + timeout
     while time.time() < deadline:
         out = p5._read_result(adb, serial)

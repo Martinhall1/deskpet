@@ -1211,3 +1211,36 @@
 - 部署决策：按 9.3 第八节条件，MIC 不满足"无明显自激/误打断"→ **保留 natural(VC) 为日常配置**，natural_mic 已就绪可一条命令切换；下一步：回声基线自适应修复（高回声帧缓慢上推 echoBaseline）后复测 MIC，或评估 VR+提高 agcTarget。
 - 防护：Mock 会话用户文本永久跳过真实记忆管线（memory_skipped_mock 事件）；diag 会话 CLS_MOCK 隔离。
 - 工具：p930_reanalysis/p930_accept/p930_round2/p930_chain_analysis.py；p921 增加全局恢复(音量逐一回读重试)/断点设备校验/每次播放白天检查。
+
+
+## Phase 9.4（2026-12-27）MIC 回声优化与真实云端验收
+
+### 真实 ASR 对照（qwen3-asr-flash，56 样本复用已有录音，¥0.24 含缓冲）
+- **VC 彻底不可用**：CER 中位 100%，33% 空转录（present 18.8%/零切 61.5% 的语音识别版实锤）。
+- **MIC 可用**：100% 非空转录；clear_short（B级）CER [0,6.7,6.7,0] 全组最优；VR+AGC 17.8 但仅 4 样本且 clear_short 13.3 差于 MIC。
+- **AGC（正式）**：MIC raw vs proc 无识别收益（弱信号档 proc 更好一次）；**软限幅无一致 ASR 收益**（不启用，仅保留为削波防护）。
+- 结论：MIC 远优于 VC；MIC ≥ VR；识别延迟 ~600-700ms。
+
+### 回声算法（AudioEngine 大改）
+播放参考回声估计：实际写入 AudioTrack 的 PCM 建 20ms 包络环 + 24k→16k 波形环；开播后包络互相关校准延迟（限 40~240ms 物理区间+最早优先）；回声帧 NCC>0.4 绝不判为插话（方案C波形级判别）；回声一致性传递系数在线学习；播放期 AGC 冻结且**完全不应用**（原 24x 增益放大回声是 9.3 自激主因）；播放结束 agcGain 立即重置 1.0（防回声尾 24x 上传诱发云端 VAD）；校准完成前门限 2×。离线仿真（合成房间回声）：误打断 2/9 场景（旧逻辑 35/9），正常插话 36/36、检测 P90 440ms。
+
+### 物理验收（p941，真机+S12A，场景A-F）
+- **A 纯回声：14 有效样本 17 次误打断（~0.08/s）——未达 0/10 验收线**。误打断均为与播放波形不相关（NCC≈0）的高幅瞬态 9k~27k：手机扬声器（距 MIC ~10cm）非线性失真/机械瞬态，电平/包络/NCC 门限均无法覆盖（线性 AEC 才能根治）。
+- C 双讲：12/12 录音确认收到用户语音（xcorr 0.30~0.63），≥2 次播放在插话期间被停（cancelled），但精确重叠/延迟受包络互相关歧义与 chatty 丢日志限制未能量化——**插话成功率未达可报告精度**。
+- B 单独用户语音可拾取；D/E/F 完成，F 显示降低/提高手机输出音量均不能同时满足零误打断+可靠插话。
+- **部署决策（按任务第八节）：保留 natural(VC) 日常，natural_mic 不回退部署**；回声新算法保留在代码中（对 VC 路径无副作用，VC 播放期间 barge 本就受限）。
+
+### 真实 Realtime 端到端（audio_test 隔离模式，预算内 ¥0）
+- audio_test 模式落地：oice audiotest on|off——CLS_MOCK 记账+禁长期记忆读写/召回+禁工具/禁声纹 autoLearn，key 不出设备。
+- 端到端**未完成（NOT TESTED）**：诊断链发现 ① natural(VC) 对 S12A 远场回放语音近乎全聋（VC 零切，桌面 VAD 无输入）② 桌面 KWS 对 S12A 合成/回放语音不命中（p942 基线同样 0/36）③ natural_mic 下 TTS 触发会话偶发且出现自激快循环（41ms 轮次×5-6，回声重触发，data_class=mock 已隔离记忆）。S12A 作为云端评测声源的触发链路不稳定是主阻塞，建议真人回家后用真声复测。
+
+### 影视对白子任务（p942，本地授权文件：新闻联播+B站讲述）
+- 提取 29 条自然语音片段（13M/2F，3-15s，F0 粗分）+ 108 条 SNR 混音（+20/+10/+5/0dB，无削波）。
+- **纯电视剧/新闻对白误唤醒 0/29**；混音不误唤醒（0/36，与纯素材基线一致）。声纹/记忆隔离由 CLS_MOCK 防护。云端理解类评测按授权范围不做（影视素材不上云）。
+
+### 基础设施修复（重要）
+- Debug 慢命令串行锁（SLOW_LOCK）修复并发死锁；file-based 命令（desktop/kws feed、speaker probe/feed）支持外部 files 目录；voice asr（qwen3-asr-flash base64 直传，key 经 SecureStore 不出设备）；Mock 支持真实回复 PCM 播放（loadWav24k）；dbg_wait_result 竞态修复（prev 必须在发广播前捕获）。
+- 设备 quirks 记录：息屏=音频全冻结（必须亮屏测试）；logcat 会整体死掉需 reboot；MIC_PEAK 等重复日志被 chatty 采样丢弃；adb push 非 ASCII 文件名失败。
+
+### 预算
+累计 ¥0.24/3.0（全部 ASR 评测含 20% 预留缓冲；Realtime 0 消费——端到端未跑成，无浪费）。账本 tools/output/budget_94.json 持久化。

@@ -199,7 +199,10 @@ class SpeakerEngine(private val ctx: Context) {
         val quality = assessQuality(pcm16k)
         val savedName = if (quality.ok) saveRecentSample(turn, pcm16k) else null
         recordTurnObservation(turn, quality, savedName)
-        if (decision == "MATCH") autoLearn(spk, emb, sim, runner, speechMs, quality)
+        // Phase 9.4：Mock/评测（CLS_MOCK）会话禁止自动学习，防止测试语音污染声纹注册库
+        val clsMock = com.deskpet.eyes.core.capture.CaptureStore.dataClass ==
+            com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+        if (decision == "MATCH" && !clsMock) autoLearn(spk, emb, sim, runner, speechMs, quality)
         else if (speechMs >= 2000L) pendingBootstrap = emb to System.currentTimeMillis()
         return turn
     }

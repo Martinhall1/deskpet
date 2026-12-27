@@ -1287,3 +1287,32 @@ qwen-audio-3.1-realtime-flash smart_turn_v2 行为：response 可早于用户转
 
 ### 预算
 累计 ¥1.398907/3.0（ASR ¥0.240509 + Realtime ¥0.358403 + 保守预留 ¥0.05），剩余 ¥1.60。账本 tools/output/budget_94.json。
+
+## Phase 9.5.1（2026-12-27）对话体验收尾与跨会话记忆诊断
+
+### P0-1 物理测试文件名编码（实锤并修复）
+- 根因确认：HttpAudio.do_GET 未做 URL 解码 + 素材中文文件名（A_0_算术1.wav），S12A 拉流 404，解释此前"仅 opener 成功"（opener 曾偶然成功为旧缓存）。修复：①素材一律 ASCII 文件名（A_0.wav），文本↔文件名经 material_map.json 关联；②p920_accept.HttpAudio do_GET 增加 urllib 解码 + 每请求记录路径/状态码/字节/来源 IP 并打印；③p953 播放前本地 HTTP GET 预检（200 且字节数与源文件一致才放行）；④拉流日志时间戳改在 mina 调用前捕获（S12A 在调用期间即拉流）。
+- 复测结果（物理链路 S12A→真实MIC→真实云端）：场景 A 三轮 8/16/10 全对；场景 B 牛肉面回忆+晚餐建议全对；每轮均见 S12A(192.168.31.28) 拉流 200 + 字节一致。中文文件名确为此前物理多轮失败主因，已排除。
+
+### P0-2 回复完成事件竞态加固
+- 不变量：每个真实 response 仅完成一次/落盘一次/统计 usage 一次/更新连续交流窗口一次；重复 done 只补记真实 usage（responseSeq 去重）；延迟重试严格绑定 generation+responseSeq（旧回复迟到回调不得作用于下一轮）；重试耗尽且转录未到时保持挂起由迟到转录补完成，不再提前锚定 FOLLOW_UP；startWith/stop 彻底清理 pendingAnsweredUsage/pendingAnsweredSeq/responseDoneRetries。
+- 离线事件序列模拟 tools/phase95/p954_race_sim.py：7 种序列（回复先到/转录先到/done重复/回调跨轮/空转录有音频/会话停止后立即新会话/工具stay_quiet）不变量全部 PASS。
+- 设备回归：场景 C 计划1 空回复后会话不再死亡，后续 5 轮全部完成（杭州/女朋友/高铁三问三对）。
+
+### P0-3 费用对账
+- 差额实锤：报告累计 1.398907 vs 明细合计 0.648912，差 0.75 = reserved_cny 实际滞留 0.8（0.05 为有意保留）。轨迹审计（remaining_cny 逐笔反推）证明 p952 各场景尾差后预留均干净回落 0.049995，泄漏全部发生在 p953 物理测试阶段。
+- 账本升级 v2 事件溯源：reserve/abort/commit 全部记录 moves（类型/金额/note/时间），reserved_cny 可由 moves 重放得出；reconcile() 幂等对账（重放不一致写显式"对账调整"move，二次执行无重复）；commit 增加 cost_source 区分 local_est（设备端估算）/official_price/cloud_actual。
+- 两轮证据化释放：①v1 遗留 0.75（p953 失败路径预留不配对）；②p953_run5 崩溃（NameError urllib）泄漏的 session 0.6+开场 0.15（moves 流水 22:28:54-56 两笔预留无对应释放，实锤）。当前：reserved 0.05（s743/s744 保守保留），账面与重放一致，spent ¥0.757253/3.0。
+- p952/p953 增加崩溃防护（outstanding 跟踪 + finally 释放未配对预留）。
+
+### 跨会话记忆诊断（源码取证 + 真实库只读统计 + 沙盒隔离验证）
+- 真实库统计（deskpet_chat.db 只读副本，排除 mock/测试）：真实用户消息 795；进入整理管线仅 242；turn_state：WAIT_CLOUD 429（全部 err=local_disabled，等云端批量但云端 consolidate 仅运行 5 次，积压最新 12-26 14:18）、SKIPPED 212、WRITTEN 30、INFERRED 6；记忆 110（active 56，从未被召回 33，待归属 42=38%）；画像 10/关系 3/事件 35（待归属 27）；向量覆盖 48/110；决策 230 次全部 APPLIED。真实数据中遗忘投诉表达 0 条、纠正版本 0 条、同内容重复 1 组。
+- 关键发现：①测试隔离缺口——audio_test 跳过记忆管线但消息仍入 chat store，自主智能体 21:08 反思 ingested 今日测试内容（open_questions 原话质疑"小明/小张""3+5链条"），agent_state 的 tomorrow_focus/suggestions 已被测试内容污染；②检索返回 SUPERSEDED 旧值（沙盒纠正实验：换问法同时命中八十八与六十六）；③4 条事实整理仅保留 3（狗名被模型判为琐碎 skip）；④多事实泛化组合查询无命中。
+- 沙盒隔离验证（mem sandbox on/clear + user + consolidate + ask，真实库零写入，结束后 mem list 回读正常）：7/9 通过——立即跨会话检索✓、沉默35s✓、纠正后旧值不再 ACTIVE✓、换问法✓、待归属 unknown可见/成员可见/claim✓；未通过：狗名事实未被整理保存、泛化组合查询无命中。
+- 记忆链路 12 问结论已固化在交付报告（消息落库/短期上下文/整理触发/模型分工/会话注入/断后保留/UNKNOWN 身份处理/身份确认即时刷新/检索异步/丢弃过滤清单/永远无法召回场景/audio_test 差异）。
+
+### 预算
+累计 spent ¥0.757253/3.0（ASR 0.240509 官方价 + Realtime 0.436749 本地估算 + Flash 整理 0.03），预留 0.05，剩余 ¥2.24。账本 v2 moves 81 条全程可重放对账。
+
+### 工具
+tools/phase95/{p951b_budget_audit,p954_race_sim,p955_mem_audit,p955b_mem_stats,p956_sandbox_cross}.py；结果 tools/output/p95/mem_audit/、sandbox_cross.json。budget.py 升级 v2（phase94）。

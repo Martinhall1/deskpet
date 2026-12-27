@@ -182,13 +182,22 @@ class HttpAudio:
                 return
 
             def do_GET(self):  # noqa: N802
-                name = os.path.basename(self.path.split("?")[0])
+                import urllib.parse
+                # Phase 9.5.1 P0-1：URL 解码（S12A 拉流路径此前未解码，中文文件名 404）
+                name = os.path.basename(urllib.parse.unquote(self.path.split("?")[0]))
                 path = os.path.join(outer.directory, name)
                 if not os.path.isfile(path):
+                    outer.hits.append({"ts": int(time.time() * 1000), "file": name,
+                                       "status": 404, "bytes": 0,
+                                       "ua": (self.headers.get("User-Agent") or "")[:80],
+                                       "peer": self.client_address[0]})
+                    print(f"[HttpAudio] 404 {name}", flush=True)
                     self.send_response(404); self.end_headers(); return
                 outer.hits.append({"ts": int(time.time() * 1000), "file": name,
+                                   "status": 200, "bytes": os.path.getsize(path),
                                    "ua": (self.headers.get("User-Agent") or "")[:80],
                                    "peer": self.client_address[0]})
+                print(f"[HttpAudio] 200 {name} {os.path.getsize(path)}B", flush=True)
                 with open(path, "rb") as f:
                     data = f.read()
                 self.send_response(200)

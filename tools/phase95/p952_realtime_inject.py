@@ -162,8 +162,12 @@ async def tts_to_wav(text, out_path, rate="+0%"):
 
 
 def gen_material(scenarios):
+    """生成已知文本 TTS 素材。Phase 9.5.1 P0-1：一律使用 ASCII 文件名
+    （S12A 拉流 URL 与设备推送对非 ASCII 文件名敏感），文本↔文件名经
+    material_map.json 映射关联。"""
     os.makedirs(MAT_DIR, exist_ok=True)
     files = {}
+    mapping = {}
     for sc in scenarios:
         oname = f"{sc}_opener.wav"
         opath = os.path.join(MAT_DIR, oname)
@@ -171,13 +175,17 @@ def gen_material(scenarios):
             dur = asyncio.run(tts_to_wav(OPENER[1], opath))
             log(f"TTS {oname} ({dur:.1f}s): {OPENER[1]}")
         files[(sc, -1)] = oname
+        mapping[oname] = {"scenario": sc, "case": OPENER[0], "text": OPENER[1]}
         for i, (case, text) in enumerate(SCENARIOS[sc]):
-            name = f"{sc}_{i}_{case}.wav"
+            name = f"{sc}_{i}.wav"
             path = os.path.join(MAT_DIR, name)
             if not os.path.exists(path):
                 dur = asyncio.run(tts_to_wav(text, path))
                 log(f"TTS {name} ({dur:.1f}s): {text}")
             files[(sc, i)] = name
+            mapping[name] = {"scenario": sc, "case": case, "text": text}
+    with open(os.path.join(MAT_DIR, "material_map.json"), "w", encoding="utf-8") as f:
+        json.dump(mapping, f, ensure_ascii=False, indent=1)
     return files
 
 
@@ -254,6 +262,14 @@ def main():
 
     files = gen_material(scenarios)
     snap_cfg = {}
+    outstanding = {"session": 0.0, "turn": 0.0}  # 崩溃防护：finally 中释放未配对预留
+
+    def release_outstanding():
+        for k in ("session", "turn"):
+            if outstanding[k] > 0:
+                budget.abort_reserve(outstanding[k], f"p952/crash-guard-{k}")
+                outstanding[k] = 0.0
+
     results = []
     try:
         snap_cfg = _snapshot_config(adb, serial)
@@ -290,6 +306,7 @@ def main():
             if not budget.reserve("realtime", est_session, f"p952/{sc}/session"):
                 log(f"[预算] 额度不足，停止（剩余 {budget.alloc_remaining('realtime')}）")
                 break
+            outstanding["session"] = est_session
             ok_ready, seen, _ = ensure_session(sc)
             if not ok_ready:
                 budget.commit("realtime", "qwen-audio-3.1-realtime-flash", note=f"p952/{sc}/未就绪",
@@ -301,6 +318,7 @@ def main():
             if budget.alloc_remaining("realtime") >= args.per_turn_cap:
                 est_op = min(args.per_turn_cap, budget.alloc_remaining("realtime"))
                 if budget.reserve("realtime", est_op, f"p952/{sc}/开场"):
+                    outstanding["turn"] = est_op
                     inj = dbg(adb, serial, f"voice inject {DEV_DIR}/{files[(sc, -1)]}", wait=15)
                     log(f"[{sc}/开场] 注入 ok={isinstance(inj, dict) and inj.get('ok')} 「{OPENER[1]}」")
                     st_op, done_op = wait_turn_done(adb, serial, seen, timeout_s=60)
@@ -315,9 +333,11 @@ def main():
                                       note=f"p952/{sc}/开场", usage=t_op.get("usage") or {},
                                       actual_cny=actual_op, reserved_cny=est_op,
                                       ms=tm_op.get("total_ms"))
+                        outstanding["turn"] = 0.0
                         log(f"  -> 开场回复={str(t_op.get('assistant_text'))[:50]!r} cost={actual_op}")
                     else:
-                        budget.abort_reserve(est_op)
+                        budget.abort_reserve(est_op, f"p952/{sc}/开场")
+                        outstanding["turn"] = 0.0
                         log(f"  !! 开场轮异常 st={st_op}，继续场景但首句风险自担")
             restarted = False
             i = 0
@@ -329,6 +349,7 @@ def main():
                 est = min(args.per_turn_cap, budget.alloc_remaining("realtime"))
                 if not budget.reserve("realtime", est, f"p952/{sc}/{case}"):
                     break
+                outstanding["turn"] = est
                 # 等上一轮播完（半双工）；会话死亡则重启一次重试
                 tw = time.time()
                 while time.time() - tw < 70:
@@ -351,7 +372,8 @@ def main():
                 t_inject = time.time()
                 st, done = wait_turn_done(adb, serial, seen, timeout_s=80)
                 if st == "dead":
-                    budget.abort_reserve(est)
+                    budget.abort_reserve(est, f"p952/{sc}/{case}")
+                    outstanding["turn"] = 0.0
                     results.append({"scenario": sc, "case": case, "expected": text, "error": "session_dead"})
                     if not restarted:
                         restarted = True
@@ -363,7 +385,8 @@ def main():
                     break
                 if st == "timeout" or not done:
                     log(f"  !! 80s 无完成 turn，用例记失败")
-                    budget.abort_reserve(est)
+                    budget.abort_reserve(est, f"p952/{sc}/{case}")
+                    outstanding["turn"] = 0.0
                     results.append({"scenario": sc, "case": case, "expected": text, "error": "no_turn"})
                     i += 1
                     continue
@@ -387,6 +410,7 @@ def main():
                               note=f"p952/{sc}/{case}", usage=usage,
                               actual_cny=actual, reserved_cny=est,
                               ms=tm.get("total_ms"))
+                outstanding["turn"] = 0.0
                 reply = t.get("assistant_text") or ""
                 ver, why = judge_turn(sc, case, reply)
                 first_audio = tm.get("first_audio_ms")
@@ -412,7 +436,12 @@ def main():
             dbg(adb, serial, "voice stop", wait=15)
             budget.commit("realtime", "qwen-audio-3.1-realtime-flash", note=f"p952/{sc}/session尾差",
                           actual_cny=0.0, reserved_cny=est_session)
+            outstanding["session"] = 0.0
     finally:
+        try:
+            release_outstanding()
+        except Exception:
+            pass
         try:
             _restore_config(adb, serial, snap_cfg)
             log("恢复完成：配置按快照回置")

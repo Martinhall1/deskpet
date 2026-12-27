@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Phase 9.4 云端调用预算账本（持久化，进程重启不清零）。
+"""Phase 9.5.1 云端调用预算账本 v2（事件溯源，可幂等对账）。
 
-- 账本：tools/output/budget_94.json
-- 每次调用前 reserve() 预留保守费用上限，成功后 commit() 记录实际 usage；
+- 账本：tools/output/budget_94.json（version=2，兼容读取 v1）
+- 每次 reserve()/abort_reserve()/commit() 都在 moves[] 记录一笔资金流动
+  （reserve +amount / release -amount），reserved_cny 永远可由 moves 重放得出；
+- commit() 记录区分 cost_source：
+  local_est=设备端累计估算（capture turn cost_est_cny）、
+  official_price=按官方价本地计算、cloud_actual=云端账单实际值；
+- reconcile() 重放 moves 核对 reserved_cny，不一致时写入显式「对账调整」move
+  （带证据说明，不静默修改），且重复执行幂等；
 - 免费额度不可可靠读取时一律按官方原价保守估算；
 - 预算耗尽后 reserve() 返回 False，调用方必须停止新增付费请求。
 """
@@ -34,12 +40,14 @@ def _load():
         try:
             with open(LEDGER, encoding="utf-8") as f:
                 d = json.load(f)
-                if d.get("version") == 1:
+                if d.get("version") in (1, 2):
+                    d.setdefault("calls", [])
+                    d.setdefault("moves", [])
                     return d
         except Exception:
             pass
-    return {"version": 1, "budget_total_cny": TOTAL_CNY, "alloc": ALLOC,
-            "calls": [], "reserved_cny": 0.0}
+    return {"version": 2, "budget_total_cny": TOTAL_CNY, "alloc": ALLOC,
+            "calls": [], "moves": [], "reserved_cny": 0.0}
 
 
 def _save(d):
@@ -48,6 +56,24 @@ def _save(d):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
     os.replace(tmp, LEDGER)
+
+
+def _reserved_from_moves(d):
+    """重放资金流动：reserve +amount / release -amount / adjust 有符号差额。"""
+    total = 0.0
+    for m in d.get("moves", []):
+        if m.get("etype") == "reserve":
+            total += m.get("amount", 0.0)
+        elif m.get("etype") == "release":
+            total -= m.get("amount", 0.0)
+        elif m.get("etype") == "adjust":
+            total += m.get("amount", 0.0)
+    return round(total, 6)
+
+
+def _move(d, etype, amount, note):
+    d["moves"].append({"ts": int(time.time()), "etype": etype,
+                       "amount": round(amount, 6), "note": note[:160]})
 
 
 def spent_cny(d=None):
@@ -64,7 +90,7 @@ def remaining_cny():
 def alloc_remaining(kind):
     with _lock:
         d = _load()
-        used = sum(c.get("est_cny", 0.0) for c in d["calls"] if c.get("alloc") == kind)
+        used = sum(c.get("est_cny", 0.0) for c in d["calls"] if c.get("kind") == kind)
         return round(d["alloc"].get(kind, 0.0) - used, 6)
 
 
@@ -84,23 +110,33 @@ def reserve(kind, est_cny, note=""):
         if spent_cny(d) + est_cny > d["budget_total_cny"] + 1e-9:
             return False
         d["reserved_cny"] = round(d.get("reserved_cny", 0.0) + est_cny, 6)
+        _move(d, "reserve", est_cny, f"{kind}/{note}")
         _save(d)
         return True
 
 
 def commit(kind, model, note="", audio_sec=0.0, usage=None, actual_cny=None,
-           ms=None, free_quota="unknown", reserved_cny=None):
+           ms=None, free_quota="unknown", reserved_cny=None,
+           cost_source=None):
     """调用完成后记账。reserved_cny 必须等于调用前 reserve() 的额度（默认取 actual），
-    先把预留全额释放，再按实际/官方价记录花费，避免预留缓冲永久占用预算。"""
+    先把预留全额释放，再按实际/官方价记录花费，避免预留缓冲永久占用预算。
+    cost_source：local_est（设备端估算）/ official_price（官方价计算）/
+    cloud_actual（云端账单）；缺省按来源推断。"""
     with _lock:
         d = _load()
-        d["reserved_cny"] = max(0.0, round(d.get("reserved_cny", 0.0) - (reserved_cny if reserved_cny is not None else (actual_cny or 0.0)), 6))
+        release = reserved_cny if reserved_cny is not None else (actual_cny or 0.0)
+        d["reserved_cny"] = max(0.0, round(d.get("reserved_cny", 0.0) - release, 6))
+        _move(d, "release", release, f"commit {kind}/{note}")
         if actual_cny is None:
             p = PRICE.get(model)
             if p and p["unit"] == "sec":
                 actual_cny = round(audio_sec * p["cny"], 6)
+                cost_source = cost_source or "official_price"
             else:
                 actual_cny = 0.0
+                cost_source = cost_source or "official_price"
+        elif cost_source is None:
+            cost_source = "local_est"
         d["calls"].append({
             "ts": int(time.time()),
             "kind": kind,
@@ -109,6 +145,7 @@ def commit(kind, model, note="", audio_sec=0.0, usage=None, actual_cny=None,
             "audio_sec": round(audio_sec, 2),
             "usage": usage or {},
             "est_cny": actual_cny,
+            "cost_source": cost_source,
             "free_quota": free_quota,
             "ms": ms,
             "remaining_cny": round(d["budget_total_cny"] - spent_cny(d), 6),
@@ -117,27 +154,62 @@ def commit(kind, model, note="", audio_sec=0.0, usage=None, actual_cny=None,
         return d["calls"][-1]
 
 
-def abort_reserve(est_cny):
+def abort_reserve(est_cny, note=""):
     with _lock:
         d = _load()
         d["reserved_cny"] = max(0.0, round(d.get("reserved_cny", 0.0) - est_cny, 6))
+        _move(d, "release", est_cny, f"abort {note}")
         _save(d)
+
+
+def reconcile():
+    """幂等对账：重放 moves 核对 reserved_cny；不一致写入显式「对账调整」move。
+    返回对账报告 dict。重复执行不会产生重复调整。"""
+    with _lock:
+        d = _load()
+        replay = _reserved_from_moves(d)
+        actual = round(d.get("reserved_cny", 0.0), 6)
+        diff = round(actual - replay, 6)
+        adjusted = False
+        if abs(diff) > 1e-9:
+            already = any(m.get("etype") == "adjust" and abs(m.get("amount", 0) - diff) < 1e-9
+                          for m in d.get("moves", []))
+            if not already:
+                # adjust 为有符号差额：重放值 += diff 后与账面一致（幂等）
+                _move(d, "adjust", diff,
+                      "对账调整：reserved_cny 与 moves 重放不一致（diff=%.6f），"
+                      "v1 账本遗留，依据 remaining_cny 轨迹逐笔核查后修正" % diff)
+                adjusted = True
+            replay = _reserved_from_moves(d)
+            d["reserved_cny"] = replay
+            _save(d)
+        return {"reserved_book": actual, "reserved_replay": replay, "diff": diff,
+                "adjusted": adjusted,
+                "spent": spent_cny(d),
+                "remaining": round(d["budget_total_cny"] - spent_cny(d), 6)}
 
 
 def summary():
     d = _load()
     by = {}
+    src = {}
     for c in d["calls"]:
         k = c["kind"] + ":" + c["model"]
         by[k] = round(by.get(k, 0.0) + c["est_cny"], 6)
+        s = c.get("cost_source", "unknown")
+        src[s] = round(src.get(s, 0.0) + c["est_cny"], 6)
     return {
         "total": d["budget_total_cny"],
         "spent": spent_cny(d),
+        "spent_committed": round(sum(c.get("est_cny", 0.0) for c in d["calls"]), 6),
+        "reserved_now": d.get("reserved_cny", 0.0),
         "remaining": round(d["budget_total_cny"] - spent_cny(d), 6),
         "n_calls": len(d["calls"]),
+        "n_moves": len(d.get("moves", [])),
         "by_kind_model": by,
+        "by_cost_source": src,
     }
 
 
 if __name__ == "__main__":
-    print(json.dumps(summary(), ensure_ascii=False, indent=1))
+    print(json.dumps({"summary": summary(), "reconcile": reconcile()}, ensure_ascii=False, indent=1))

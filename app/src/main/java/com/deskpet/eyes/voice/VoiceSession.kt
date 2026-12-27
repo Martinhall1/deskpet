@@ -780,6 +780,8 @@ class VoiceSession(
     private var responseDoneRetries = 0
     /** Phase 9.5：回复先于转录完成时挂起的用量，转录到达后由 captureBeginTurn 补完成。 */
     private var pendingAnsweredUsage: String? = null
+    /** Phase 9.5.1：挂起完成所属的 responseSeq，防止迟到回调/迟到转录错配到其他 response。 */
+    private var pendingAnsweredSeq = -1
     /** Phase 9.5：已完成收尾的 responseSeq，迟到的同序号 response.done 仅补记用量不再计数。 */
     private var lastCompletedResponseSeq = -1
     private fun refreshContextForUserText(text: String, minIntervalMs: Long = 2500L) {
@@ -934,11 +936,13 @@ class VoiceSession(
         // 否则该轮永远无法落盘（服务器不再补发 response），会话被误空闲超时杀死
         val pending = pendingAnsweredUsage
         if (pending != null) {
+            val pseq = pendingAnsweredSeq
             pendingAnsweredUsage = null
+            pendingAnsweredSeq = -1
             responseDoneRetries = 0
-            Log.i(TAG, "TURN_COMPLETING_AFTER_LATE_TRANSCRIPT turn=$captureTurnIndex")
+            Log.i(TAG, "TURN_COMPLETING_AFTER_LATE_TRANSCRIPT turn=$captureTurnIndex seq=$pseq")
             main.post {
-                if (!closing && captureTurnKey.isNotBlank()) completeAnsweredTurn(pending, generation)
+                if (!closing && captureTurnKey.isNotBlank()) completeAnsweredTurn(pending, generation, pseq)
             }
         }
     }
@@ -1009,20 +1013,18 @@ class VoiceSession(
 
     /**
      * Phase 9.5：回答完成统一收尾（正常路径与「回复先于转录」补完成路径共用）。
-     * gen 为发起时的会话代次，过期/关闭直接丢弃。
+     * gen 为发起时的会话代次，seq 为所属 responseSeq；过期/关闭/已完成直接丢弃。
+     * 不变量：每个真实 response 仅完成一次、落盘一次、统计 usage 一次、更新连续交流窗口一次。
      */
-    private fun completeAnsweredTurn(usage: String?, gen: Int) {
+    private fun completeAnsweredTurn(usage: String?, gen: Int, seq: Int) {
         main.post {
             if (gen != generation || closing) return@post
-            // Phase 9.5：服务器对每个 response 先发快速 done（数十毫秒、几乎无用量），
-            // 后发迟到的真实 done（数秒、含真实 usage）。补完成路径可能已用快速 done 收尾，
-            // 迟到的同序号 done 只补记真实用量，绝不重复计数/落盘/打开交流窗口。
-            if (responseSeq == lastCompletedResponseSeq) {
+            if (seq == lastCompletedResponseSeq && lastCompletedResponseSeq >= 0) {
                 addUsage(usage)
-                responseActive = false
+                Log.i(TAG, "COMPLETE_TURN_DUP_SEQ seq=$seq")
                 return@post
             }
-            lastCompletedResponseSeq = responseSeq
+            lastCompletedResponseSeq = seq
             responseActive = false
             addUsage(usage)
             lastActivity = SystemClock.elapsedRealtime()
@@ -2493,6 +2495,11 @@ class VoiceSession(
         captureTurnAssistant = StringBuilder()
         capturePrevUserText = ""
         lastCompletedResponseSeq = -1
+        // Phase 9.5.1 P0-2：跨会话彻底清理挂起/重试状态，旧会话的迟到回调与挂起用量
+        // 不得污染新会话（completeAnsweredTurn 另有 generation+seq 双重绑定兜底）
+        pendingAnsweredUsage = null
+        pendingAnsweredSeq = -1
+        responseDoneRetries = 0
         capturePromptHashes = JSONObject()
         captureMemPendingRef = ""
         captureMemPendingText = ""
@@ -2650,6 +2657,10 @@ class VoiceSession(
         responseActive = false
         interruptedResponse = false
         muteNextResponseOnce = false
+        // Phase 9.5.1 P0-2：会话停止即清理挂起/重试状态，防止跨会话串扰
+        pendingAnsweredUsage = null
+        pendingAnsweredSeq = -1
+        responseDoneRetries = 0
         // P5.0 清理说话人轮次采集状态
         synchronized(turnPcm) {
             turnPcm.clear()
@@ -3513,20 +3524,44 @@ class VoiceSession(
                     // Phase 9.5：智能轮次（smart_turn_v2）下 response.completed 可能早于
                     // 用户最终转录/助手转录到达（数字注入实测：短回复整体完成仅 39ms，
                     // 转录迟到 100ms~1s+，且服务器不再补发第二个 response）。
-                    // 轮次未建立/回复文本未落全时不得提前计数/落盘/打开连续交流窗口：
-                    // 记录挂起用量并短暂重试等转录；转录先到时由 captureBeginTurn 补完成。
-                    if ((captureTurnKey.isBlank() || captureTurnAssistant.isEmpty()) && responseDoneRetries < 3) {
+                    // Phase 9.5.1 P0-2：每个真实 response 只允许完成一次/落盘一次/统计
+                    // usage 一次/更新连续交流窗口一次；延迟重试严格绑定 responseSeq，
+                    // 旧回复的迟到回调不得作用于下一轮。
+                    if (responseSeq == lastCompletedResponseSeq && lastCompletedResponseSeq >= 0) {
+                        // 迟到重复 done（同一 response 的快速 done 已走补完成路径）：
+                        // 仅补记真实用量，绝不重复完成
+                        addUsage(usage)
+                        responseActive = false
+                        Log.i(TAG, "RESPONSE_DONE_DUP_SEQ seq=$responseSeq")
+                        return@post
+                    }
+                    val awaiting = captureTurnKey.isBlank() || captureTurnAssistant.isEmpty()
+                    if (awaiting && responseDoneRetries < 3) {
                         responseDoneRetries++
                         pendingAnsweredUsage = usage
+                        pendingAnsweredSeq = responseSeq
                         val g = generation
+                        val seq = responseSeq
                         main.postDelayed({
-                            if (g == generation && !closing) onResponseDone(usage)
+                            if (g == generation && !closing && responseSeq == seq) {
+                                onResponseDone(usage)
+                            } else {
+                                Log.i(TAG, "RESPONSE_DONE_RETRY_STALE seq=$seq now=$responseSeq gen=$g")
+                            }
                         }, 900)
+                        return@post
+                    }
+                    if (captureTurnKey.isBlank()) {
+                        // 重试耗尽转录仍未到：保持挂起（不提前计数/落盘/锚定连续交流窗口），
+                        // 由 captureBeginTurn 的迟到转录补完成；彻底丢失时由 idleCheck 兜底收会话
+                        pendingAnsweredUsage = usage
+                        pendingAnsweredSeq = responseSeq
+                        Log.i(TAG, "RESPONSE_DONE_PENDING_NO_TRANSCRIPT seq=$responseSeq")
                         return@post
                     }
                     responseDoneRetries = 0
                     pendingAnsweredUsage = null
-                    completeAnsweredTurn(usage, generation)
+                    completeAnsweredTurn(usage, generation, responseSeq)
                 }
             }
 

@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, TOOLS)
@@ -33,6 +34,33 @@ from p952_realtime_inject import (  # noqa: E402
 S12A = "49b9"
 
 
+def http_precheck(port, fname, timeout=8):
+    """本地 HTTP GET 预检：验证状态 200 且返回字节数与源文件一致。"""
+    import urllib.request
+    src = os.path.join(MAT_DIR, fname)
+    src_bytes = os.path.getsize(src) if os.path.isfile(src) else -1
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/{fname}", timeout=timeout) as r:
+            data = r.read()
+            status = r.status
+    except Exception as e:
+        return {"ok": False, "status": getattr(e, "code", "EXC"), "bytes": 0,
+                "src_bytes": src_bytes, "err": str(e)[:100]}
+    ok = (status == 200 and len(data) == src_bytes and src_bytes > 0)
+    return {"ok": ok, "status": status, "bytes": len(data), "src_bytes": src_bytes}
+
+
+def report_http_hits(http, since_ts, tag):
+    """打印本轮播放后的 HTTP 拉流记录（路径/状态码/字节/来源）。"""
+    hits = [h for h in http.hits if h["ts"] >= since_ts]
+    if hits:
+        for h in hits:
+            log(f"  [http] {h['file']} status={h['status']} bytes={h['bytes']} from={h['peer']}")
+    else:
+        log(f"  [http] !! 本轮无拉流记录（{tag}）")
+    return hits
+
+
 def dbg(adb, serial, cmd, wait=30.0):
     prev = p5._read_result(adb, serial)
     dbg_fire_and_forget(adb, serial, cmd)
@@ -51,6 +79,14 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     results = []
     snap_cfg = {}
+    outstanding = {"session": 0.0, "turn": 0.0}  # 崩溃防护：finally 中释放未配对预留
+
+    def release_outstanding():
+        for k in ("session", "turn"):
+            if outstanding[k] > 0:
+                budget.abort_reserve(outstanding[k], f"p953/crash-guard-{k}")
+                outstanding[k] = 0.0
+
     http = HttpAudio(MAT_DIR, port=18798)
     http.start()
     try:
@@ -83,6 +119,7 @@ def main():
             if not budget.reserve("realtime", est_session, f"p953/{sc}/session"):
                 log(f"[预算] 额度不足，停止")
                 break
+            outstanding["session"] = est_session
             r = dbg(adb, serial, "voice start", wait=25)
             ok_ready, st = wait_session_ready(adb, serial)
             log(f"[{sc}] voice start={isinstance(r, dict) and r.get('started')} ready={ok_ready} state={st.get('state')}")
@@ -102,6 +139,7 @@ def main():
                 est = min(RT_PER_TURN_CAP, budget.alloc_remaining("realtime"))
                 if not budget.reserve("realtime", est, f"p953/{tag}"):
                     break
+                outstanding["turn"] = est
                 # 等上一轮播完，防回声自激（半双工：播报时麦克风已暂停上传）
                 tw = time.time()
                 while time.time() - tw < 70:
@@ -115,15 +153,26 @@ def main():
                     results.append({"scenario": sc, "case": case, "expected": text,
                                     "error": "session_dead", "mode": "physical"})
                     break
-                fname = f"{sc}_opener.wav" if i < 0 else f"{sc}_{i}_{case}.wav"
-                import urllib.parse
+                fname = f"{sc}_opener.wav" if i < 0 else f"{sc}_{i}.wav"
                 u = f"http://{lan_ip()}:{http.port}/" + urllib.parse.quote(fname)
+                # Phase 9.5.1 P0-1：正式播放前本地 HTTP GET 预检（状态码+字节数一致才放行）
+                pre = http_precheck(http.port, fname)
+                log(f"[{tag}] HTTP预检 {pre['status']} bytes={pre['bytes']}（源文件 {pre['src_bytes']}B）")
+                if not pre["ok"]:
+                    budget.abort_reserve(est)
+                    results.append({"scenario": sc, "case": case, "expected": text,
+                                    "error": "http_precheck_fail", "mode": "physical",
+                                    "precheck": pre})
+                    continue
+                play_ts = int(time.time() * 1000)  # 须在 mina 调用前：S12A 在调用期间即拉流
                 pr = xc.mina("play_url", did_tail=S12A, url=u)
                 log(f"[{tag}] S12A 播放 ok={pr.get('ok')} 「{text}」")
                 st, done = wait_turn_done(adb, serial, seen, timeout_s=80)
+                report_http_hits(http, play_ts, tag)
                 if st != "ok" or not done:
                     log(f"  !! 无完成 turn st={st}")
-                    budget.abort_reserve(est)
+                    budget.abort_reserve(est, f"p953/{tag}")
+                    outstanding["turn"] = 0.0
                     results.append({"scenario": sc, "case": case, "expected": text,
                                     "error": st, "mode": "physical"})
                     continue
@@ -137,6 +186,7 @@ def main():
                 budget.commit("realtime", t.get("model", "qwen-audio-3.1-realtime-flash"),
                               note=f"p953/{tag}", usage=usage, actual_cny=actual,
                               reserved_cny=est, ms=tm.get("total_ms"))
+                outstanding["turn"] = 0.0
                 reply = t.get("assistant_text") or ""
                 rec = {"scenario": sc, "case": case, "expected": text, "mode": "physical",
                        "user_text": t.get("user_text"), "reply": reply, "status": t.get("status"),
@@ -152,7 +202,9 @@ def main():
             dbg(adb, serial, "voice stop", wait=15)
             budget.commit("realtime", "qwen-audio-3.1-realtime-flash", note=f"p953/{sc}/session尾差",
                           actual_cny=0.0, reserved_cny=est_session)
+            outstanding["session"] = 0.0
     finally:
+        release_outstanding()
         http.stop()
         try:
             _restore_config(adb, serial, snap_cfg)

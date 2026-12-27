@@ -479,6 +479,13 @@ class DebugReceiver : BroadcastReceiver() {
                     val content = cs.snapshotContent(h)
                     org.json.JSONObject().put("ok", content.isNotEmpty()).put("hash", h).put("content", content).toString()
                 }
+                rest == "events" || rest.startsWith("events ") -> {
+                    // Phase 9.5：capture events [session_id] [limit]
+                    val p = rest.removePrefix("events").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val session = if (p.size > 1 || (p.size == 1 && p[0].startsWith("s"))) p.getOrNull(0) ?: "" else ""
+                    val limit = (if (p.size > 1) p[1].toIntOrNull() else p.getOrNull(0)?.toIntOrNull()) ?: 100
+                    org.json.JSONObject().put("ok", true).put("events", cs.exportEvents(session, limit.coerceIn(1, 500))).toString()
+                }
                 else -> """{"ok":false,"error":"unknown_capture_cmd"}"""
             }
         } catch (e: Exception) {
@@ -649,6 +656,16 @@ class DebugReceiver : BroadcastReceiver() {
                 voice.audioTestMode = cmd.endsWith(" on")
                 """{"ok":true,"audio_test":${voice.audioTestMode}}"""
             }
+            cmd == "voice injectonly on" || cmd == "voice injectonly off" -> {
+                voice.uplinkInjectOnly = cmd.endsWith(" on")
+                """{"ok":true,"inject_only":${voice.uplinkInjectOnly}}"""
+            }
+            cmd == "voice wakehint on" || cmd == "voice wakehint off" ->
+                com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_wake_hint_enabled", cmd.endsWith(" on").toString())
+                    .let { """{"ok":true,"voice_wake_hint_enabled":${cmd.endsWith(" on")}}""" }
+            cmd == "voice promptminimal on" || cmd == "voice promptminimal off" ->
+                com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_prompt_minimal", cmd.endsWith(" on").toString())
+                    .let { """{"ok":true,"voice_prompt_minimal":${cmd.endsWith(" on")}}""" }
 
             // ---- P4.0 DESKTOP 模式（无唤醒词）调试入口 ----
             cmd == "voice desktop on" || cmd == "voice desktop off" ->

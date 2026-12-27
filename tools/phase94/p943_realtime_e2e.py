@@ -92,19 +92,126 @@ def wait_new_turns(adb, serial, seen_keys, timeout_s=75):
     return [], _extract_turns(capture_export(adb, serial))
 
 
+def _norm_turn(t):
+    """CaptureStore.exportJson（CaptureStore.kt 581-588）导出的 turn：
+    顶层为 id/session_id/idx/started_at/ended_at/data_class/status/payload，
+    业务字段（user_text/assistant_text/usage/cost_est_cny/timings 等）全部
+    嵌套在 payload 内。归一化为扁平 dict（payload 字段优先），兼容旧扁平结构。
+    Phase 9.5 P0-1：修复此前直接读顶层导致永远取不到 user_text 的解析错误。"""
+    if not isinstance(t, dict):
+        return {}
+    p = t.get("payload")
+    if not isinstance(p, dict):
+        p = {}
+    out = {k: v for k, v in t.items() if k != "payload"}
+    for k, v in p.items():
+        out[k] = v
+    return out
+
+
 def _extract_turns(exp):
     if isinstance(exp, dict):
         for k in ("turns", "items", "data"):
             if isinstance(exp.get(k), list):
-                return exp[k]
-        return [exp] if exp.get("user_text") else []
+                return [_norm_turn(t) for t in exp[k]]
+        return [_norm_turn(exp)] if isinstance(exp.get("payload"), dict) or exp.get("user_text") else []
     if isinstance(exp, list):
-        return exp
+        return [_norm_turn(t) for t in exp]
     return []
 
 
 def _turn_key(t):
-    return f"{t.get('session', '')}|{t.get('turn', '')}|{t.get('index', '')}|{t.get('started_at', '')}"
+    # 优先以真实导出 id 为唯一键；缺失时回退复合键
+    tid = t.get("id")
+    if tid:
+        return str(tid)
+    return f"{t.get('session_id', '')}|{t.get('idx', '')}|{t.get('started_at', '')}"
+
+
+def _snapshot_config(adb, serial):
+    """P0-4：修改配置前拍摄精确快照（voice cfg + voice state + capture state）。"""
+    snap = {}
+    try:
+        r = dbg(adb, serial, "voice cfg", wait=20)
+        if isinstance(r, dict):
+            snap["cfg"] = r
+    except Exception as e:
+        log(f"[快照] voice cfg 失败: {e}")
+    try:
+        r = dbg(adb, serial, "voice state", wait=15)
+        if isinstance(r, dict) and isinstance(r.get("session"), dict):
+            snap["state"] = r["session"]
+    except Exception as e:
+        log(f"[快照] voice state 失败: {e}")
+    try:
+        r = dbg(adb, serial, "voice capture state", wait=15)
+        if isinstance(r, dict):
+            snap["capture"] = r
+    except Exception as e:
+        log(f"[快照] capture state 失败: {e}")
+    log(f"[快照] 已记录 {len(snap)} 组配置")
+    return snap
+
+
+def _restore_config(adb, serial, snap):
+    """P0-4：按快照精确恢复全部测试期修改项，并逐项回读验证（不硬编码恢复值）。"""
+    if not snap:
+        log("[恢复] 无快照，仅做最小恢复（audiotest off / voice stop）")
+        for c in ("voice stop", "voice audiotest off"):
+            dbg(adb, serial, c, wait=15)
+        return
+    cfg = snap.get("cfg") or {}
+    st = snap.get("state") or {}
+    cap = snap.get("capture") or {}
+    cmds = ["voice stop", "voice audiotest off", "voice injectonly off"]
+    if cfg.get("audio_profile"):
+        cmds.append("audio profile " + str(cfg["audio_profile"]))
+    if cfg.get("desktop_mode") is not None:
+        cmds.append("voice desktop " + ("on" if cfg["desktop_mode"] else "off"))
+    if cfg.get("desktop_require_name") is not None:
+        cmds.append("voice desktop name " + ("on" if cfg["desktop_require_name"] else "off"))
+    if st.get("desktop_semantic_gate") is not None:
+        cmds.append("voice desktop gate " + ("on" if st["desktop_semantic_gate"] else "off"))
+    wake = (cfg.get("wake") or {}).get("enabled")
+    if wake is not None:
+        cmds.append("wake " + ("on" if wake else "off"))
+    if cap.get("enabled") is not None:
+        cmds.append("voice capture " + ("on" if cap["enabled"] else "off"))
+    if cfg.get("max_turns") is not None:
+        cmds.append(f"voice max turns {cfg['max_turns']}")
+    if cfg.get("max_session_sec") is not None:
+        cmds.append(f"voice max sec {cfg['max_session_sec']}")
+    for c in cmds:
+        rr = dbg(adb, serial, c, wait=20)
+        log(f"RESTORE {c} -> {str(rr)[:100]}")
+    # 回读验证
+    ok_all = True
+    try:
+        rc = dbg(adb, serial, "voice cfg", wait=20) or {}
+        checks = [
+            ("audio_profile", cfg.get("audio_profile"), rc.get("audio_profile")),
+            ("desktop_mode", cfg.get("desktop_mode"), rc.get("desktop_mode")),
+            ("desktop_require_name", cfg.get("desktop_require_name"), rc.get("desktop_require_name")),
+            ("max_turns", cfg.get("max_turns"), rc.get("max_turns")),
+            ("max_session_sec", cfg.get("max_session_sec"), rc.get("max_session_sec")),
+            ("wake.enabled", wake, (rc.get("wake") or {}).get("enabled")),
+        ]
+        rs = dbg(adb, serial, "voice state", wait=15) or {}
+        sess = rs.get("session") or {}
+        checks.append(("desktop_semantic_gate", st.get("desktop_semantic_gate"), sess.get("desktop_semantic_gate")))
+        checks.append(("audio_test", False, sess.get("audio_test")))
+        rcap = dbg(adb, serial, "voice capture state", wait=15) or {}
+        checks.append(("capture.enabled", cap.get("enabled"), rcap.get("enabled")))
+        for name, want, got in checks:
+            if want is None:
+                continue
+            ok = (got == want)
+            ok_all = ok_all and ok
+            log(f"VERIFY {name}: want={want} got={got} {'PASS' if ok else 'FAIL'}")
+    except Exception as e:
+        ok_all = False
+        log(f"VERIFY 异常: {e}")
+    log(f"[恢复] 回读验证 {'全部通过' if ok_all else '存在不一致，需人工检查'}")
 
 
 def say(adb, serial, http, text_or_mat, kind, vol=40):
@@ -145,7 +252,9 @@ def main():
     http.start()
     turns_all = []
     snap_vol = None
+    snap_cfg = {}
     try:
+        snap_cfg = _snapshot_config(adb, serial)
         r0 = xc.mina("list")
         for d in (r0.get("devices") or []):
             if str(d.get("presence")).lower() == "online" and d.get("did_tail") == "49b9":
@@ -215,13 +324,10 @@ def main():
     finally:
         http.stop()
         try:
-            dbg(adb, serial, "voice stop", wait=15)
-            dbg(adb, serial, "voice audiotest off", wait=10)
-            dbg(adb, serial, "voice max turns 0", wait=10)
-            dbg(adb, serial, "voice max sec 0", wait=10)
+            _restore_config(adb, serial, snap_cfg)
             if snap_vol is not None:
                 xc.mina("volume", did_tail="49b9", volume=int(snap_vol))
-            log("恢复完成：audiotest off、会话上限还原、S12A 音量回置")
+            log("恢复完成：配置按快照回置、S12A 音量回置")
         except Exception as e:
             log(f"恢复异常: {e}")
         log("预算：" + json.dumps(budget.summary(), ensure_ascii=False))

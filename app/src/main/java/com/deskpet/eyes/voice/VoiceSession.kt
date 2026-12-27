@@ -103,6 +103,9 @@ class VoiceSession(
     /** Phase 9.4：audio_test 隔离模式——真实云端模型评测会话：
      * CLS_MOCK 记账 + 禁长期记忆读写/召回 + 禁工具，不携带真实家庭记忆与私人历史对话。 */
     @Volatile var audioTestMode = false
+
+    /** Phase 9.5：数字注入测试隔离——为 true 时仅 inject 来源音频可上行（屏蔽真实麦克风环境输入）。 */
+    @Volatile var uplinkInjectOnly = false
     /** 闹钟响铃期间抑制本地 VAD/唤醒，避免扬声器回声导致持续误触发。 */
     @Volatile private var alarmRinging = false
     @Volatile private var audioStarted = false
@@ -446,6 +449,8 @@ class VoiceSession(
      */
     private fun sendUplink(pcm: ByteArray, len: Int, source: String, ring: Boolean = true): Boolean {
         if (len <= 0) return false
+        // Phase 9.5：数字注入测试隔离——屏蔽真实麦克风/预录/交接等环境来源，仅注入音频可上行
+        if (uplinkInjectOnly && source != "inject") return false
         synchronized(uplinkLock) {
             val p = provider
             if (p == null || uplinkBuffering) {
@@ -771,6 +776,12 @@ class VoiceSession(
      * 纯本地检索，不调用模型；节流 2.5s，不阻塞语音线程。
      */
     @Volatile private var lastCtxRefreshAt = 0L
+    /** Phase 9.5：response.completed 早于转录到达时的有界重试次数（防竞态空轮次）。 */
+    private var responseDoneRetries = 0
+    /** Phase 9.5：回复先于转录完成时挂起的用量，转录到达后由 captureBeginTurn 补完成。 */
+    private var pendingAnsweredUsage: String? = null
+    /** Phase 9.5：已完成收尾的 responseSeq，迟到的同序号 response.done 仅补记用量不再计数。 */
+    private var lastCompletedResponseSeq = -1
     private fun refreshContextForUserText(text: String, minIntervalMs: Long = 2500L) {
         val sid = sessionId
         if (sid < 0 || text.isBlank()) return
@@ -898,13 +909,15 @@ class VoiceSession(
 
     private fun captureBeginTurn(text: String, uuid: String) {
         val cap = com.deskpet.eyes.core.capture.CaptureStore
+        // Phase 9.5：不在此处清空回复缓冲——缓冲生命周期由 captureFinishTurn（落盘后清空）
+        // 与会话开始初始化管理；回复文本可能早于用户转录到达（smart_turn_v2 竞态），
+        // 此处清空会把先到文本抹掉导致空回复落盘。
         captureTurnIndex++
         captureTurnStartedAt = System.currentTimeMillis()
         captureTurnSaved = false
         captureTurnKey = cap.beginTurn(captureTurnIndex, captureTurnStartedAt)
         captureTurnUserText = text
         captureTurnUuid = uuid
-        captureTurnAssistant = StringBuilder()
         captureTurnRepeat = false
         captureTurnInterrupted = false
         captureTurnError = ""
@@ -913,9 +926,21 @@ class VoiceSession(
         captureTurnFirstAudioAt = 0L
         captureTurnAudioDoneAt = 0L
         captureMemResult = ""
+        responseDoneRetries = 0
         val norm = text.replace(Regex("\\s+"), "").trim()
         if (capturePrevUserText.isNotEmpty() && norm == capturePrevUserText) captureTurnRepeat = true
         capturePrevUserText = norm
+        // Phase 9.5：回复先于转录完成（smart_turn_v2 竞态）——转录到达即补完成本轮，
+        // 否则该轮永远无法落盘（服务器不再补发 response），会话被误空闲超时杀死
+        val pending = pendingAnsweredUsage
+        if (pending != null) {
+            pendingAnsweredUsage = null
+            responseDoneRetries = 0
+            Log.i(TAG, "TURN_COMPLETING_AFTER_LATE_TRANSCRIPT turn=$captureTurnIndex")
+            main.post {
+                if (!closing && captureTurnKey.isNotBlank()) completeAnsweredTurn(pending, generation)
+            }
+        }
     }
 
     private fun captureFinishTurn(status: String, usageJson: String? = null, extra: JSONObject? = null) {
@@ -972,8 +997,114 @@ class VoiceSession(
                     .put("written_bytes", audio.writtenBytes).put("stop_ms", audio.lastStopMs))
             if (extra != null) payload.put("extra", extra)
             cap.saveTurn(appCtx, captureTurnKey, captureTurnIndex, captureTurnStartedAt, status, payload)
+            // Phase 9.5：落盘后清空回复缓冲与轮次键——非空即「本轮回复文本早于用户转录到达」
+            // （smart_turn_v2 竞态），beginTurn 据此保留先到文本；键清空后迟到的重复
+            // response.done 不会再误伤下一轮，也不会在 stop 时落出空壳 turn
+            captureTurnAssistant = StringBuilder()
+            captureTurnKey = ""
         } catch (e: Exception) {
             Log.w(TAG, "CAPTURE_TURN_SAVE_FAIL ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Phase 9.5：回答完成统一收尾（正常路径与「回复先于转录」补完成路径共用）。
+     * gen 为发起时的会话代次，过期/关闭直接丢弃。
+     */
+    private fun completeAnsweredTurn(usage: String?, gen: Int) {
+        main.post {
+            if (gen != generation || closing) return@post
+            // Phase 9.5：服务器对每个 response 先发快速 done（数十毫秒、几乎无用量），
+            // 后发迟到的真实 done（数秒、含真实 usage）。补完成路径可能已用快速 done 收尾，
+            // 迟到的同序号 done 只补记真实用量，绝不重复计数/落盘/打开交流窗口。
+            if (responseSeq == lastCompletedResponseSeq) {
+                addUsage(usage)
+                responseActive = false
+                return@post
+            }
+            lastCompletedResponseSeq = responseSeq
+            responseActive = false
+            addUsage(usage)
+            lastActivity = SystemClock.elapsedRealtime()
+            // Phase 7.1：语义门控保持安静的回答：不计数、不进入连续交流
+            if (quietResponse) {
+                quietResponse = false
+                interruptedResponse = false
+                captureFinishTurn("keep_quiet", usage)
+                Log.i(TAG, "QUIET_RESPONSE_DONE state=${state.name}")
+                return@post
+            }
+            // Phase 7.0：统计本轮回答（真实生成时长/播放时长/整体耗时）
+            try {
+                val playbackMs = responseDownBytes / 48
+                com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                    "turn_assistant",
+                    meta = JSONObject().put("playback_ms", playbackMs).put("chars", assistantBuf.length),
+                )
+                if (tSpeechStopped > 0) {
+                    com.deskpet.eyes.core.metrics.RuntimeStats.event("lat_turn", ms = lastActivity - tSpeechStopped)
+                }
+            } catch (_: Exception) {
+            }
+            // 被用户打断的回答：不计数、不进入连续交流窗口、不触发结束，保持 LISTENING 等待用户继续
+            if (interruptedResponse) {
+                interruptedResponse = false
+                finishDeliveries(interrupted = true)
+                captureTurnInterrupted = true
+                captureFinishTurn("interrupted", usage)
+                Log.i(TAG, "RESPONSE_INTERRUPTED_DONE state=${state.name}")
+                if (state == State.SPEAKING) setState(State.LISTENING)
+                return@post
+            }
+            turns++
+            captureFinishTurn("answered", usage)
+            // 真实回答成功：清除环境噪声降级计数（说明用户确实在和朵朵说话）
+            if (semanticGateArmed) {
+                gateQuietStreak = 0
+                ambientNameGateUntil = 0L
+            }
+            // P5.2.1 修复4：只有当「投递注入之后新开始的回答」完成时，才等待其真实播放完成回执
+            if (synchronized(deliveringIds) { deliveringIds.isNotEmpty() } && deliveryInjectSeq >= 0) {
+                if (responseSeq > deliveryInjectSeq) {
+                    awaitDeliveryPlayback()
+                } else {
+                    main.removeCallbacks(deliveryPlaybackTimeout)
+                    deliveryPlaybackAwaiting = false
+                    main.postDelayed({
+                        val ids = synchronized(deliveringIds) { ArrayList(deliveringIds) }
+                        if (ids.isNotEmpty() && deliveryInjectSeq >= 0 && responseSeq <= deliveryInjectSeq) {
+                            finishDeliveries(interrupted = true)
+                            Log.w(TAG, "DELIVERY_NO_RESPONSE count=${ids.size}")
+                        }
+                    }, 10_000L)
+                }
+            }
+            if (tSpeechStopped > 0) {
+                latTurn.add(lastActivity - tSpeechStopped)
+                Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
+            }
+            // 进入连续交流窗口（期间无需再次唤醒）
+            setState(State.FOLLOW_UP)
+            followUpStart = SystemClock.elapsedRealtime()
+            main.removeCallbacks(followUpCheck)
+            main.postDelayed(followUpCheck, 1000)
+            // P5.2.1 修复3：回答真实播完、交流窗口已打开 → 重试此前被暂缓的家庭留言
+            main.postDelayed({
+                try {
+                    household.onConversationWindow()
+                } catch (_: Exception) {
+                }
+            }, 1200L)
+            val cap = settings.maxTurnsPerSession
+            if (cap > 0 && turns >= cap) {
+                Log.i(TAG, "SESSION_TURN_CAP turns=$turns cap=$cap")
+                main.removeCallbacks(turnCapStop)
+                main.postDelayed(turnCapStop, 2500)
+            }
+            if (endRequested) {
+                main.removeCallbacks(pendingStop)
+                main.postDelayed(pendingStop, 1200)
+            }
         }
     }
 
@@ -2341,7 +2472,11 @@ class VoiceSession(
         semanticGateArmed = settings.desktopMode && settings.desktopSemanticGate && !settings.desktopRequireName && !wakeNameConfirmed
         wakeNameConfirmed = false
         // Phase 9.4：audio_test 会话按 Mock 数据类记账与防护（禁真实记忆管线/真实任务）
-        if (audioTestMode) pendingDataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+        // Phase 9.5：同时置会话级测试标志，注入音频改为 audio_inject 分类后防护仍然生效
+        if (audioTestMode) {
+            pendingDataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+            com.deskpet.eyes.core.capture.CaptureStore.testSession = true
+        }
         // Phase 7.10：会话数据分类（真实家庭/自动测试/Mock/音频注入/调试/真实模型评测）
         val cls = when {
             pendingDataClass.isNotBlank() -> pendingDataClass
@@ -2357,6 +2492,7 @@ class VoiceSession(
         captureTurnError = ""
         captureTurnAssistant = StringBuilder()
         capturePrevUserText = ""
+        lastCompletedResponseSeq = -1
         capturePromptHashes = JSONObject()
         captureMemPendingRef = ""
         captureMemPendingText = ""
@@ -2627,6 +2763,7 @@ class VoiceSession(
         try {
             com.deskpet.eyes.core.capture.CaptureStore.dataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_REAL
             com.deskpet.eyes.core.capture.CaptureStore.injectMode = false
+            com.deskpet.eyes.core.capture.CaptureStore.testSession = false
         } catch (_: Exception) {
         }
         sessionId = -1L
@@ -2653,7 +2790,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -2700,7 +2837,30 @@ class VoiceSession(
                     return@Thread
                 }
             }
-            Log.i(TAG, "INJECT_DONE bytes=$off")
+            // Phase 9.5：数字静音尾（1.2s）——injectonly 隔离模式下真实麦被屏蔽，
+            // 没有尾音云端 VAD 永远无法结束本轮（实测 speech_start 后挂起 80s+）；
+            // 发送噪声底（≈-52dBFS，模拟真实麦克风的底噪而非全零），
+            // 全零数字静音曾诱发 smart_turn_v2 把回复切成两段（转录迟到/空轮次竞态）。
+            val silenceMs = 1200
+            var sentSilence = 0
+            var lcg = 0x2545F4914E6FCD1DL
+            while (sentSilence < silenceMs && !closing) {
+                val frame = ByteArray(640)
+                for (i in 0 until 320) {
+                    lcg = lcg * 6364136223846793005L + 1442695040888963407L
+                    val v = ((lcg ushr 33).toInt() and 0xFFFF) % 49 - 24
+                    frame[i * 2] = (v and 0xFF).toByte()
+                    frame[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+                }
+                sendUplink(frame, 640, "inject", ring = false)
+                sentSilence += 20
+                try {
+                    Thread.sleep(20)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+            Log.i(TAG, "INJECT_DONE bytes=$off silence_ms=$sentSilence")
             main.postDelayed({
                 if (!closing && (state == State.LISTENING || state == State.FOLLOW_UP)) audio.setUploading(true)
             }, 400)
@@ -2768,7 +2928,12 @@ class VoiceSession(
             Log.w(TAG, "CTX_BUILD_FAIL ${e.javaClass.simpleName}")
             ""
         }
-        val toolSuffix = (if (settings.toolsEnabled && !audioTestMode) TOOL_PROMPT_SUFFIX else "") + WAKE_INTERACTION_HINT
+        // Phase 9.5：回应方式提示（叫名字简短回应）允许调试关闭，用于对照实验定位“敷衍回复”根因
+        val wakeHintOn = try {
+            com.deskpet.eyes.core.dev.DevConfig.bool(appCtx, "voice_wake_hint_enabled", true)
+        } catch (_: Exception) { true }
+        val toolSuffix = (if (settings.toolsEnabled && !audioTestMode) TOOL_PROMPT_SUFFIX else "") +
+            if (wakeHintOn) WAKE_INTERACTION_HINT else ""
         val timeSuffix = com.deskpet.eyes.core.assistant.TimeProvider.promptContext()
         // P4.7 人格/情绪连续性 + P4.8 主动提议待确认上下文
         val personaSuffix = try {
@@ -2800,8 +2965,13 @@ class VoiceSession(
             model = activeModel.ifBlank { settings.model },
             voice = VoiceModels.normalizeVoice(activeModel.ifBlank { settings.model }, settings.voice),
         )
+        // Phase 9.5：精简聊天提示词对照（仅 Debug，定位系统提示词对回复质量的影响）
+        val minimalPromptOn = try {
+            com.deskpet.eyes.core.dev.DevConfig.bool(appCtx, "voice_prompt_minimal", false)
+        } catch (_: Exception) { false }
+        val baseSystemPrompt = if (minimalPromptOn) MINIMAL_CHAT_PROMPT else settings.systemPrompt
         val effective = sessionSettings.copy(
-            systemPrompt = settings.systemPrompt + timeSuffix + sessionPersonaSuffix + ctxSuffix + toolSuffix + sessionGateSuffix,
+            systemPrompt = baseSystemPrompt + timeSuffix + sessionPersonaSuffix + ctxSuffix + toolSuffix + sessionGateSuffix,
         )
         Log.i(
             TAG,
@@ -3187,9 +3357,9 @@ class VoiceSession(
                         }
                         // Phase 7.10：语义门控会话的首轮用户话语先延迟记忆写入：若判断为旁聊/电视则丢弃（不形成用户事实）；
                         // 只有真实回答开始后才执行记忆处理（避免之前测试音频写入真实记忆的问题）
-                        // Phase 9.3：Mock 会话（自动化测试）用户文本绝不进入真实记忆管线，防止测试内容污染长期记忆
-                        val skipMemForMock = com.deskpet.eyes.core.capture.CaptureStore.dataClass ==
-                            com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+                        // Phase 9.3/9.5：Mock/测试（含 audio_test 注入音频）会话用户文本绝不进入真实记忆管线，
+                        // 以会话级测试标志判定，防止测试内容污染长期记忆/画像/人格
+                        val skipMemForMock = com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()
                         if (skipMemForMock) {
                             try {
                                 com.deskpet.eyes.core.capture.CaptureStore.addEvent(
@@ -3297,7 +3467,17 @@ class VoiceSession(
                     if (!alive()) return@post
                     captureTurnAudioDoneAt = System.currentTimeMillis()
                     if (interruptedResponse || quietResponse) return@post
-                    if (state == State.SPEAKING) setState(State.FOLLOW_UP)
+                    // Phase 9.5：服务端按音频分段多次发送 audio.done（首段结束后 50ms 即到达，
+                    // 后续分段继续），立即转 FOLLOW_UP 会把连续交流窗口锚定在错误时间点。
+                    // 延迟 500ms 确认：响应仍活跃（还有分段）则保持 SPEAKING，由
+                    // response.done 统一进入 FOLLOW_UP；响应已结束兜底补转。
+                    val g = generation
+                    main.postDelayed({
+                        if (g != generation || closing) return@postDelayed
+                        if (!responseActive && !audio.isPlaying && state == State.SPEAKING) {
+                            setState(State.FOLLOW_UP)
+                        }
+                    }, 500)
                 }
             }
 
@@ -3330,91 +3510,23 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
-                    responseActive = false
-                    addUsage(usage)
-                    lastActivity = SystemClock.elapsedRealtime()
-                    // Phase 7.1：语义门控保持安静的回答：不计数、不进入连续交流
-                    if (quietResponse) {
-                        quietResponse = false
-                        interruptedResponse = false
-                        captureFinishTurn("keep_quiet", usage)
-                        Log.i(TAG, "QUIET_RESPONSE_DONE state=${state.name}")
+                    // Phase 9.5：智能轮次（smart_turn_v2）下 response.completed 可能早于
+                    // 用户最终转录/助手转录到达（数字注入实测：短回复整体完成仅 39ms，
+                    // 转录迟到 100ms~1s+，且服务器不再补发第二个 response）。
+                    // 轮次未建立/回复文本未落全时不得提前计数/落盘/打开连续交流窗口：
+                    // 记录挂起用量并短暂重试等转录；转录先到时由 captureBeginTurn 补完成。
+                    if ((captureTurnKey.isBlank() || captureTurnAssistant.isEmpty()) && responseDoneRetries < 3) {
+                        responseDoneRetries++
+                        pendingAnsweredUsage = usage
+                        val g = generation
+                        main.postDelayed({
+                            if (g == generation && !closing) onResponseDone(usage)
+                        }, 900)
                         return@post
                     }
-                    // Phase 7.0：统计本轮回答（真实生成时长/播放时长/整体耗时）
-                    try {
-                        val playbackMs = responseDownBytes / 48
-                        com.deskpet.eyes.core.metrics.RuntimeStats.event(
-                            "turn_assistant",
-                            meta = JSONObject().put("playback_ms", playbackMs).put("chars", assistantBuf.length),
-                        )
-                        if (tSpeechStopped > 0) {
-                            com.deskpet.eyes.core.metrics.RuntimeStats.event("lat_turn", ms = lastActivity - tSpeechStopped)
-                        }
-                    } catch (_: Exception) {
-                    }
-                    // 被用户打断的回答：不计数、不进入连续交流窗口、不触发结束，保持 LISTENING 等待用户继续
-                    if (interruptedResponse) {
-                        interruptedResponse = false
-                        finishDeliveries(interrupted = true)
-                        captureTurnInterrupted = true
-                        captureFinishTurn("interrupted", usage)
-                        Log.i(TAG, "RESPONSE_INTERRUPTED_DONE state=${state.name}")
-                        if (state == State.SPEAKING) setState(State.LISTENING)
-                        return@post
-                    }
-                    turns++
-                    captureFinishTurn("answered", usage)
-                    // 真实回答成功：清除环境噪声降级计数（说明用户确实在和朵朵说话）
-                    if (semanticGateArmed) {
-                        gateQuietStreak = 0
-                        ambientNameGateUntil = 0L
-                    }
-                    // P5.2.1 修复4：只有当「投递注入之后新开始的回答」完成时，才等待其真实播放完成回执；
-                    // 投递之前就已开始的回答（responseSeq 未前进）不能算作留言已播出。
-                    if (synchronized(deliveringIds) { deliveringIds.isNotEmpty() } && deliveryInjectSeq >= 0) {
-                        if (responseSeq > deliveryInjectSeq) {
-                            awaitDeliveryPlayback()
-                        } else {
-                            // 投递注入的回答还没开始：给一个上限，避免一直停在 DELIVERING
-                            main.removeCallbacks(deliveryPlaybackTimeout)
-                            deliveryPlaybackAwaiting = false
-                            main.postDelayed({
-                                val ids = synchronized(deliveringIds) { ArrayList(deliveringIds) }
-                                if (ids.isNotEmpty() && deliveryInjectSeq >= 0 && responseSeq <= deliveryInjectSeq) {
-                                    finishDeliveries(interrupted = true)
-                                    Log.w(TAG, "DELIVERY_NO_RESPONSE count=${ids.size}")
-                                }
-                            }, 10_000L)
-                        }
-                    }
-                    if (tSpeechStopped > 0) {
-                        latTurn.add(lastActivity - tSpeechStopped)
-                        Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
-                    }
-                    // 进入连续交流窗口（期间无需再次唤醒）
-                    setState(State.FOLLOW_UP)
-                    followUpStart = SystemClock.elapsedRealtime()
-                    main.removeCallbacks(followUpCheck)
-                    main.postDelayed(followUpCheck, 1000)
-                    // P5.2.1 修复3：回答真实播完、交流窗口已打开 → 重试此前被暂缓的家庭留言
-                    main.postDelayed({
-                        try {
-                            household.onConversationWindow()
-                        } catch (_: Exception) {
-                        }
-                    }, 1200L)
-                    val cap = settings.maxTurnsPerSession
-                    if (cap > 0 && turns >= cap) {
-                        // 达到单次会话轮数上限：等本轮语音播完自动结束，回到本地称呼词监听
-                        Log.i(TAG, "SESSION_TURN_CAP turns=$turns cap=$cap")
-                        main.removeCallbacks(turnCapStop)
-                        main.postDelayed(turnCapStop, 2500)
-                    }
-                    if (endRequested) {
-                        main.removeCallbacks(pendingStop)
-                        main.postDelayed(pendingStop, 1200)
-                    }
+                    responseDoneRetries = 0
+                    pendingAnsweredUsage = null
+                    completeAnsweredTurn(usage, generation)
                 }
             }
 
@@ -3790,6 +3902,10 @@ class VoiceSession(
         )
         /** Phase 7.11 自然唤醒交互：单叫名字时自然回应并聆听；名字后直接跟问题则直接回答，不重复应答。 */
         private const val WAKE_INTERACTION_HINT = "\n\n【被叫名字时的回应方式】\n如果用户只是叫了你的名字（例如只说“朵朵”）而没有别的内容，自然简短地回应一声（如“嗯？”“我在呀”“怎么啦”），然后安静等对方继续说，不要追问“什么事”；如果叫名字后面直接跟了问题、请求或连续说出的指令（如“朵朵，帮我查一下天气”“朵朵，现在几点了”），直接回答该问题或执行请求，不要先重复“我在”。"
+
+        /** Phase 9.5：精简正常聊天提示词（对照实验用，仅 Debug 可切换）。 */
+        private const val MINIMAL_CHAT_PROMPT =
+            "你是朵朵，用户桌面上的 AI 陪伴小伙伴。用自然、简短、口语化的中文和用户聊天，认真听懂并回答用户的每个问题，不要敷衍。"
 
         /** Phase 7.1 语义门控提示：由 Realtime 模型自己判断这句话是不是在跟朵朵说。 */
         private const val SEMANTIC_GATE_PROMPT_SUFFIX = "\n\n【家庭桌面场景 · 是否需要回答（必须严格遵守）】\n你放在家里桌面上，旁边可能有多位家人正彼此聊天，也可能开着电视或放着音乐。默认保持安静。\n只有满足下面任一情况才开口回答：① 话里叫了你的名字（朵朵/小朵）；② 明显是在向你提问或请你帮忙（如几点了、天气怎么样、提醒我、帮我查、帮我记一下、设置闹钟）；③ 正在和你连续对话（上一句是你说的话，对方在回应你或在等你回答）。\n除此以外，即使是很清楚的陈述句、工作安排、介绍自己在做什么、讲经历、说计划、发表看法、感叹、日常对话（例如“我今天早上先去买了早餐然后去上班”“这个项目我负责后端，小王做前端”“我最近在学做菜”），也一律保持安静：只调用 stay_quiet 工具，不要回答、不要评论、不要表示记下了、不要调用保存/查询/任务等任何其他工具，也不要说“我不打扰你们”。\n如果有人在叫你名字但内容没听清，可以轻声请对方再说一遍；不确定是不是在叫你时，优先保持安静。\n一旦确定在和你对话（上面①②③任一成立），就按正常质量要求认真回答，不要受“保持安静”规则影响而敷衍。\n用户说“安静/别说了/停一下”是让你停播，不是结束对话。"

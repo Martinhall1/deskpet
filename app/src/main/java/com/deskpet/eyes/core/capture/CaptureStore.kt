@@ -59,6 +59,16 @@ object CaptureStore {
     @Volatile var dataClass: String = CLS_REAL
     @Volatile var injectMode: Boolean = false
 
+    /**
+     * Phase 9.5：会话级测试标志。audio_test 会话开始时置位、结束时清除，
+     * 独立于 dataClass，不可被 injectAudioFile 等普通分类切换覆盖，
+     * 保证测试会话全程（含注入音频后）记忆/声纹/画像等真实数据管线保持隔离。
+     */
+    @Volatile var testSession: Boolean = false
+
+    /** 真实家庭数据保护判定：测试会话标志 或 非真实数据类一律视为测试数据。 */
+    fun isProtectedData(): Boolean = testSession || dataClass != CLS_REAL
+
     private class Helper(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, DB_NAME, null, DB_VERSION) {
         override fun onConfigure(db: SQLiteDatabase) {
             try { db.enableWriteAheadLogging() } catch (_: Exception) {}
@@ -606,6 +616,38 @@ object CaptureStore {
             db.rawQuery("SELECT content FROM snapshots WHERE hash=?", arrayOf(hash)).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    /** Phase 9.5 调试导出事件流（可按会话过滤，默认最近 limit 条，按时间倒序）。 */
+    fun exportEvents(sessionKey: String = "", limit: Int = 100): JSONArray {
+        val db = helper?.readableDatabase ?: return JSONArray()
+        return try {
+            val out = JSONArray()
+            val where: String
+            val args: Array<String>
+            if (sessionKey.isBlank()) {
+                where = ""
+                args = emptyArray()
+            } else {
+                where = "WHERE session_id=?"
+                args = arrayOf(sessionKey)
+            }
+            db.rawQuery(
+                "SELECT ts,session_id,turn_id,name,data FROM events $where ORDER BY id DESC LIMIT ?",
+                args + limit.toString(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    out.put(
+                        JSONObject().put("ts", c.getLong(0)).put("session_id", c.getString(1) ?: "")
+                            .put("turn_id", c.getString(2) ?: "").put("name", c.getString(3) ?: "")
+                            .put("data", c.getString(4) ?: ""),
+                    )
+                }
+            }
+            out
+        } catch (e: Exception) {
+            JSONArray()
         }
     }
 

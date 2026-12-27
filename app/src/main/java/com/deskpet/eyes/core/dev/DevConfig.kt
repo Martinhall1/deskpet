@@ -50,6 +50,8 @@ object DevConfig {
         Spec("idle_timeout_sec", "int", 10.0, 600.0, 60, Scope.VOICE, "无交互自动断开秒数"),
         Spec("input_soft_agc", "bool", 0.0, 1.0, 1, Scope.AUDIO, "上行软件增益总开关（0=旁路增益做对照实验，默认开行为不变）"),
         Spec("mock_ready_delay_ms", "float", 0.0, 10000.0, 0, Scope.AUDIO, "Mock 供应商建连延迟 ms（交接/补发自动化测试用）"),
+        Spec("voice_wake_hint_enabled", "bool", 0.0, 1.0, 1, Scope.AUDIO, "叫名字简短回应提示词开关（9.5 敷衍回复对照实验，默认开=正式行为）"),
+        Spec("voice_prompt_minimal", "bool", 0.0, 1.0, 0, Scope.AUDIO, "精简聊天系统提示词开关（9.5 提示词对照实验，默认关）"),
         // ---- 声纹 ----
         Spec("speaker_threshold", "float", 0.3, 0.95, 0.56, Scope.SPEAKER, "声纹相似度阈值（按现有15段实测分布校准：组内留一最低0.582/跨组最高0.536）"),
         Spec("speaker_margin", "float", 0.0, 0.3, 0.04, Scope.SPEAKER, "两个候选最小分差"),
@@ -250,6 +252,10 @@ object DevConfig {
                     EngineHolder.voice?.setOutputGainNow(g)
                 }
                 "input_soft_agc" -> prefs(ctx).edit().putBoolean(
+                    spec.key,
+                    value == true || (value is Number && value.toDouble() > 0.5),
+                ).apply()
+                "voice_wake_hint_enabled", "voice_prompt_minimal" -> prefs(ctx).edit().putBoolean(
                     spec.key,
                     value == true || (value is Number && value.toDouble() > 0.5),
                 ).apply()

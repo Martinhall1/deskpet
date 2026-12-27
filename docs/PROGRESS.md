@@ -1244,3 +1244,46 @@
 
 ### 预算
 累计 ¥0.24/3.0（全部 ASR 评测含 20% 预留缓冲；Realtime 0 消费——端到端未跑成，无浪费）。账本 tools/output/budget_94.json 持久化。
+
+## Phase 9.5（2026-12-27）恢复产品主线：真实对话能力专项优化
+
+### P0 修复（Review 实锤问题）
+- **P0-1 p943 解析 bug**：turn 业务字段（user_text/assistant_text/usage/cost_est_cny/timings）实际嵌套在 `payload` 内（CaptureStore.kt 581-588），脚本却读顶层 → `wait_new_turns` 永远等不到轮次、误判"端到端未完成"。已修 `_norm_turn/_extract_turns/_turn_key`（以真实导出 id 为唯一键）并贯通 judge/summarize/barge/费用统计；`tools/phase95/p950_regress_parse.py` 用历史 export 离线回归 PASS（14 条真实 turn 的用户问题/回复/状态/费用全部提取）。
+- **P0-2 预算账本修正**：重新核查证明 Phase 9.4 **确实建立过 5 个真实云端会话**（s738-s742，qwen-audio-3.1-realtime-flash，audio_test 隔离标记，14 条 turn 带真实 usage）——此前"Realtime 0 消费/NOT TESTED"是解析 bug 的误判。turn 级 cost_est_cny 为会话累计值，按会话末轮累计补记账 ¥0.049197；释放 p943 中断遗留的 ¥0.3 陈旧预留；s743/s744 无法核实保守保留 ¥0.05。修正后：ASR ¥0.240509 + Realtime ¥0.358403 + 预留 ¥0.05，累计 ¥1.398907/3.0。
+- **P0-3 测试隔离**：新增会话级 `CaptureStore.testSession` 标志（audio_test 会话开始置位/结束清除，独立于 dataClass），`isProtectedData()`=testSession||dataClass!=CLS_REAL；`injectAudioFile` 切换 CLS_AUDIO_INJECT 不再击穿防护；记忆管线（VoiceSession）与 SpeakerEngine autoLearn 统一改判。调试命令 `voice injectonly on|off`（仅 inject 来源可上行，屏蔽真实环境声）。
+- **P0-4 配置快照**：p943/p952/p953 统一 `_snapshot_config/_restore_config`：改配置前拍 voice cfg/state/capture state 快照，恢复后逐项回读验证（不硬编码恢复值），injectonly 纳入恢复。
+
+### 客户端竞态修复（真实云端会话实测定位，5 项）
+qwen-audio-3.1-realtime-flash smart_turn_v2 行为：response 可早于用户转录完成（39ms~3.7s 不等）、audio.done 按音频分段多次先发（首段后 50ms）、每个 response 有快速 done（无用量）+迟到真实 done（含用量）两份。
+1. `onResponseDone`：轮次未建/回复文本未落全时挂起用量+≤3 次×900ms 有界重试，不再提前计数/落盘/锚定连续交流窗口。
+2. `captureBeginTurn`：不再清空回复缓冲（缓冲生命周期改为 captureFinishTurn 落盘后清空+会话初始化），"回复先于转录"的先到文本不再被抹掉（空回复根因）。
+3. `captureFinishTurn`：落盘后清空回复缓冲并置空轮次键——迟到重复 done 不误伤下轮、stop 不再落空壳 turn。
+4. `completeAnsweredTurn` 统一收尾（正常/补完成两路径共用）；按 `responseSeq` 去重——迟到的同序号真实 done 仅补记 usage 不重复计数。
+5. `onAudioDone`：分段 done 后延迟 500ms 确认再转 FOLLOW_UP（response 仍活跃则保持 SPEAKING），连续交流窗口锚定不再提前 30s 耗尽误杀会话。
+另：数字注入补 1.2s 噪声底尾（全零静音曾致云端 VAD 永不结束/切分回复）；TTS 素材加 350ms 句尾渐弱（模拟真人收尾）。
+
+### 真实对话验收（数字注入，voice start→inject，全程 audio_test 隔离）
+- 转录准确率：40+ 轮逐字核对，近 100%（"3+5""72"等数字与标点均正确）。
+- 场景A 三连算式：8→16→10 全对（同一会话上下文链）；场景C：杭州/女朋友/高铁三问三对；场景E：小明→纠正→小张全对；场景B：牛肉面回忆+晚餐建议正常；场景D：72 记住且能回忆（72+8 算术模型答错 152，属模型算术弱点非链路问题）。
+- 已知服务端怪癖：特定陈述句（如"我准备明天去杭州玩"）偶发空转录回复（音频照播，提示词 A/B/C 对照证明与系统提示词/叫名提示/门控均无关）；首句高发，用会话开场白吸收。客户端已保证此类轮次仍正确落盘不再连锁杀会话。
+
+### 提示词对照（第五节）
+- B（关语义门控）：数字注入路径本就门控关闭，服务端空回复依旧 → 与门控无关。
+- C（精简提示词 MINIMAL_CHAT_PROMPT，Debug 开关 `voice promptminimal`）与 A（正式）对比：空回复依旧 → 与系统提示词无关。
+- A（正式提示词）下连续上下文、回答质量均良好；敷衍短回复主要集中在叫名字场景（"嗯，我在呀"），符合 WAKE_INTERACTION_HINT 设计，非缺陷。`voice wakehint on|off` 对照确认该提示不影响正常提问。
+- updateInstructions：本轮测试会话未触发记忆刷新，连续上下文由同一云端会话天然保证（A/E 场景实证）。
+
+### 物理链路（S12A→真实 MIC，p953）
+- 完整物理回合打通：S12A 播放 TTS→手机 MIC 采集（uplink realtime 持续增长）→云端理解→回复播报，半双工 stable 生效。
+- 多轮稳定性受声学/时序影响（2/5 轮：开场应答 2 次成功，算术轮 1 次因 S12A 拉流/拾音未形成 turn）；属于已知音箱声源链路限制，真人真声验证留给用户日常验收。
+
+### 部署（第九节）
+日常配置已切 **natural_mic + interrupt mode stable（半双工，halfDuplex=true/localBargeIn=false）**：`audio profile natural_mic` + `interrupt mode stable`，desktop on、wake on、audiotest/injectonly off、capture on。原始配置回退：`audio profile natural` + `interrupt mode natural`。不再要求 0/10 误打断/90% 双讲。
+
+### 工具与产物
+- tools/phase95/{p950_regress_parse（P0-1离线回归）,p951_budget_reconcile（P0-2账本修正）,p952_realtime_inject（数字注入连续对话A-E+对照开关）,p953_physical（S12A物理链路）,_install_click（vivo安装弹窗自动点击）}.py；结果 tools/output/p95/{p952_results,p953_results}.json、run_*.log、material/（edge-tts 已知文本 WAV）。
+- 新增 Debug 命令：`voice injectonly on|off`、`voice wakehint on|off`、`voice promptminimal on|off`、`capture events [session] [limit]`（DevConfig 白名单 voice_wake_hint_enabled/voice_prompt_minimal，仅 Debug）。
+- 教训：miniaudio C 层 fopen 不支持非 ASCII 路径（TTS 中间文件须放系统临时目录）；项目含中文路径。
+
+### 预算
+累计 ¥1.398907/3.0（ASR ¥0.240509 + Realtime ¥0.358403 + 保守预留 ¥0.05），剩余 ¥1.60。账本 tools/output/budget_94.json。

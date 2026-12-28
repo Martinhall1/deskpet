@@ -72,3 +72,12 @@
 ## 7. 验证
 
 WSA 自动化（`tools/phase3_regression.py`）覆盖：抽取、检索、去重、遗忘、不复活、敏感拒绝、显式记忆、纠错、导出无密钥、跨会话上下文日志；`selftest` 覆盖画像与墓碑隔离测试用户。管理界面已截图验证（`artifacts/phase3/memory_ui.png`）。
+
+## 8. Phase 9.8 变更：游标分页、积压补处理与有效交流判定（2026-12-28）
+
+- **整理游标**：`MemoryConsolidator` 弃用 `recent(400)` 窗口 + 纯 ts 游标，改为全表 `(ts,rowid)` 复合游标（`consolidated_until_rowid`）；同时间戳不遗漏不重复；启动时一致性自检修复；仅全部写入完成后推进。
+- **滞留回队**：`pendingForConsolidation` = 游标之后新消息（排除 CONTROL/AMBIENT 终态）∨ 任意位置 WAIT_CLOUD；`backfill()` 处理"无 turn_state 或 WAIT_CLOUD"的历史消息（`mem consolidate backfill [批数]`，不动共享游标、整循环持锁）。
+- **触发**：>=4 条未整理、最老积压闲置 30 分钟、或会话结束；并发锁防重入；模型调用退避重试 2 次。
+- **有效交流判定**：门控会话全轮延迟记忆处理（stay_quiet→删正文+AMBIENT）；安静指令→CONTROL；调试/测试消息（isNoise/data_class≠real）永不入整理。
+- **端点**：全部云端文本调用走 OpenAI 兼容端点（`LlmGateway.compatibleChat`），legacy text-generation 端点已弃用。
+- **跨会话**：PendingRecall 含 WAIT_CLOUD 消息（`ContextBuilder` §五块结构不变）。

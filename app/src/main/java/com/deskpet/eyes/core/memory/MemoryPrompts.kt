@@ -73,6 +73,7 @@ object MemoryPrompts {
    - 例如旧记忆“喜欢自然景观”“希望高铁五小时以内”+ 新消息“后来我决定去香港”：只更新该次旅行计划（如目的地=香港），保留自然景观偏好与高铁五小时条件，不得 UPDATE/SUPERSEDE/FORGET 这些偏好。
    - 目的地、时间、预算等变更用 UPDATE/SUPERSEDE 且 target_memory_id 只指向同一事项/计划的旧记忆；不要指向无关的偏好、交通习惯、家庭事实。
 10. 完成/取消/纠正：只结束用户明确完成或取消的那件事（events status=DONE/CANCELLED，或关闭对应计划记忆），保留其历史与有效时间；其他有效条件继续保留，已完成/取消事项不再作为待跟进事项。
+11. 只记录用户生活/偏好/计划/事实相关内容：不记录对话过程或交互本身的描述（如“用户正在与朵朵对话”“尝试确认时间”“听不到声音”这类对交互过程的元描述一律 SKIP），除非用户明确要求记住该交互问题。
 
 【输出前最后检查（必须逐项确认，缺一项都要补上）】
 A. 所有关系陈述都用了 LINK（不是 ADD/PROFILE/CORE）？关系变化/分手是否用了新 LINK 或 LINK+relation_status=ENDED？示例：{"action":"LINK","category":"RELATION","subject_ref":"SELF","predicate":"GIRLFRIEND","object_ref":"小雨","label":"女朋友","relation_status":"ACTIVE","evidence_type":"USER_STATED","source_message_ids":["消息id"]}；{"action":"LINK","category":"RELATION","subject_ref":"SELF","predicate":"PET","object_ref":"团子","label":"宠物","relation_status":"ACTIVE","evidence_type":"USER_STATED","source_message_ids":["消息id"]}；“我们今天领证了”→ LINK SPOUSE（label 妻子/丈夫，仅当原文出现结婚/领证/登记时）；“她答应了求婚”不产生 SPOUSE。

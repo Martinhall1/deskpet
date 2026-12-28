@@ -816,7 +816,7 @@ class VoiceSession(
     private var pendingAnsweredSeq = -1
     /** Phase 9.5：已完成收尾的 responseSeq，迟到的同序号 response.done 仅补记用量不再计数。 */
     private var lastCompletedResponseSeq = -1
-    private fun refreshContextForUserText(text: String, minIntervalMs: Long = 2500L) {
+    private fun refreshContextForUserText(text: String, minIntervalMs: Long = 2500L, tag: String = "final") {
         val sid = sessionId
         if (sid < 0 || text.isBlank()) return
         if (audioTestMode) return // Phase 9.4：audio_test 会话不做记忆召回
@@ -854,7 +854,12 @@ class VoiceSession(
                                 .put("count", recallIds.size)
                                 .put("query_chars", text.length)
                                 .put("ctx_chars", refreshed.length)
-                                .put("identity_known", owner.isNotBlank()),
+                                .put("identity_known", owner.isNotBlank())
+                                // Phase 9.8 §九 时序证据：召回提交点相对本轮开始/回答开始的位置，
+                                // 用于判定「本轮是否实际用上了召回结果」（response_active=true 说明回答已生成，注入偏晚）
+                                .put("tag", tag)
+                                .put("response_active", responseActive)
+                                .put("since_turn_start_ms", System.currentTimeMillis() - captureTurnStartedAt),
                             captureKey, captureTurnKey,
                         )
                     } catch (_: Exception) {
@@ -925,6 +930,14 @@ class VoiceSession(
         captureMemPendingOwner = ""
         captureMemPendingUuid = ""
         if (hasPending) {
+            try {
+                // 标记 AMBIENT 终态：即使删除失败也不进整理队列，且可统计旁聊丢弃量
+                if (uuid.isNotBlank()) {
+                    com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx)
+                        .markTurnStateUpsert(uuid, -1L, "AMBIENT", reason)
+                }
+            } catch (_: Exception) {
+            }
             try {
                 if (uuid.isNotBlank()) store.deleteMessage(uuid)
             } catch (_: Exception) {
@@ -1522,11 +1535,11 @@ class VoiceSession(
         } catch (_: Exception) {
         }
         Log.i(TAG, "STAY_QUIET_HANDLED reason=$reason turns=$turns was_speaking=$wasSpeaking")
-        // Phase 7.10：背景旁聊只作为调试样本采集，不形成用户事实/记忆（删除正式聊天转录并丢弃延迟记忆处理）
-        if (!hadTurns) {
-            captureTurnInterrupted = false
-            discardDeferredMemory(reason)
-        }
+        // Phase 7.10/9.8：背景旁聊只作为调试样本采集，不形成用户事实/记忆。
+        // 9.8：门控会话所有轮次都延迟处理（见转录处），因此任何轮次被 stay_quiet 都要丢弃待处理记忆并删除转录，
+        // 不再限于首轮——旁聊不会经消息表/记忆管线/上下文任何路径重新进入长期记忆。
+        captureTurnInterrupted = false
+        discardDeferredMemory(reason)
         try {
             com.deskpet.eyes.core.capture.CaptureStore.addEvent(
                 appCtx, "stay_quiet",
@@ -3066,6 +3079,11 @@ class VoiceSession(
             val cost = costEstimateCny(model)
             val seen = tokenSeen
             Thread({
+                // Phase 9.8 §四：门控会话中「用户说完即离开、回答未开始」的轮次，结束时补做记忆处理，不丢有效交流
+                try {
+                    flushDeferredMemory()
+                } catch (_: Exception) {
+                }
                 try {
                     memoryManager.onSessionEnd(endedConversation, endedSession)
                 } catch (_: Exception) {
@@ -3537,7 +3555,7 @@ class VoiceSession(
                         // Phase 7.12：识别预览阶段就提前检索相关记忆，缩短「回答开始前记忆尚未注入」的窗口
                         // Phase 9.6：Mock/测试会话同样不刷新真实记忆上下文
                         if (!com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) {
-                            refreshContextForUserText(text, 700L)
+                            refreshContextForUserText(text, 700L, tag = "partial")
                         }
                     }
                     if (final) {
@@ -3557,7 +3575,14 @@ class VoiceSession(
                         // Phase 9.6：三类意图分类——「持续安静」(C 类)优先于停播/结束判定；
                         // 识别后只落一条指令记录，不进入记忆/人格/主动关怀，不产生任何确认语音
                         if (classifyUserCommand(text) == UserCmd.QUIET) {
-                            store.addMessage(sessionId, "user", text)
+                            val quietUuid = store.addMessage(sessionId, "user", text)
+                            // Phase 9.8 §四：安静控制指令是控制消息不是交流内容——标记 CONTROL 终态，
+                            // 云端整理与补处理都跳过（不进入长期记忆/画像/时间线），仅保留聊天转录与运行统计。
+                            try {
+                                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx)
+                                    .markTurnStateUpsert(quietUuid, sessionId, "CONTROL", "quiet_command")
+                            } catch (_: Exception) {
+                            }
                             try {
                                 com.deskpet.eyes.core.metrics.RuntimeStats.event(
                                     "quiet_command",
@@ -3754,7 +3779,12 @@ class VoiceSession(
                             } catch (_: Exception) {
                             }
                             Log.i(TAG, "MEMORY_SKIPPED_MOCK cls=mock")
-                        } else if (semanticGateArmed && turns == 0) {
+                        } else if (semanticGateArmed) {
+                            // Phase 9.8 §四：语义门控会话内所有轮次一律延迟记忆处理——
+                            // 只有真实回答开始（flushDeferredMemory）才处理；被 stay_quiet 判为旁聊则整条删除，
+                            // 杜绝「门控会话第 2 轮起旁聊仍进长期记忆」的漏洞。
+                            // 槽位被占用（前轮尚未判定时用户又说话）→ 前轮必然未被 stay_quiet 拒绝，先补处理，绝不丢消息。
+                            if (captureMemPendingRef.isNotBlank()) flushDeferredMemory()
                             captureMemPendingRef = ref
                             captureMemPendingText = memText
                             captureMemPendingOwner = ownerForMem
@@ -3771,7 +3801,7 @@ class VoiceSession(
                             processTurnMemory(ref, memText, turnIdForMem, ownerForMem, captureKey, captureTurnKey)
                         }
                         // Phase 7.4：用当前这句话刷新记忆检索上下文（下一轮/后续回答生效）
-                        if (!protectedTurn) refreshContextForUserText(text, 900L)
+                        if (!protectedTurn) refreshContextForUserText(text, 900L, tag = "final")
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))
                         if (!stopHandled && isEndPhrase(text)) {
                             endRequested = true

@@ -46,19 +46,49 @@ class MemoryConsolidator(private val ctx: Context) {
 
     fun consolidatedUntil(): Long = prefs.getLong("consolidated_until_ts", 0L)
 
-    /** 未整理的用户消息（跨会话、跨重启累计，过滤调试/测试消息与记忆关闭期间消息）。 */
+    /**
+     * Phase 9.8 整理游标（messages 自增 id）。
+     * 旧版只有 ts 游标：同时间戳多条消息会遗漏，且 recent(400) 窗口外的旧消息永远进不了整理队列。
+     * 首次运行从旧 ts 游标迁移（取 ts<=until 的最后一条消息 id），保持既有进度不重复收费。
+     */
+    private fun cursorRowId(): Long {
+        val cached = prefs.getLong("consolidated_until_rowid", -1L)
+        // 一致性校验/修复：游标对应 ts 游标处的消息 rowid；若缓存值异常回退（小于该值，
+        // 例如旧版 backfill 误推进），修复为 ts 推导值，防止已处理消息重新进入队列重复收费。
+        val consistent = try { repos.messages.rowIdAtOrBefore(consolidatedUntil()) } catch (_: Exception) { 0L }
+        if (cached >= consistent) return cached
+        prefs.edit().putLong("consolidated_until_rowid", consistent).apply()
+        Log.i(TAG, "MEM_CURSOR_REPAIRED rowid=$consistent prev=$cached until_ts=${consolidatedUntil()}")
+        return consistent
+    }
+
+    /**
+     * 未整理的用户消息（跨会话、跨重启累计）：
+     * - 全表按 (ts,id) 升序扫描（不再受 recent(400) 窗口限制）；
+     * - 仅 real 数据类（mock/debug/注入测试不进整理）；
+     * - 包含游标之后的新消息 + 游标之前仍为 WAIT_CLOUD 的滞留消息（until 误推进的积压可重新进入队列）；
+     * - 排除噪声文本、已遗忘来源、记忆关闭期间消息。
+     */
     fun pendingUserMessages(): List<com.deskpet.eyes.core.domain.Message> {
-        val until = consolidatedUntil()
         val enabledSince = try { memory.memoryEnabledSince() } catch (_: Exception) { 0L }
         return try {
-            repos.messages.recent(400, null).filter {
-                it.role == "user" && it.createdAt > until && !isNoise(it.text) &&
-                    (enabledSince <= 0L || it.createdAt >= enabledSince) &&
-                    !PendingRecall.hasDeletedSource(appCtx, it.id)
+            repos.messages.pendingForConsolidation(cursorRowId(), enabledSince).filter {
+                !isNoise(it.text) && !PendingRecall.hasDeletedSource(appCtx, it.id)
             }
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    /**
+     * 历史补处理清单（Phase 9.8 §七，仅显式授权触发）：
+     * 从未被云端整理过的真实用户消息（无 turn_state 或 WAIT_CLOUD）——即旧 ts 游标时代
+     * 被跳过/滞留的全部消息；已 SKIPPED/WRITTEN/INFERRED 的不重复处理（不重复收费）。
+     */
+    fun backfillCandidates(): List<com.deskpet.eyes.core.domain.Message> = try {
+        repos.messages.backfillCandidates().filter { !isNoise(it.text) && !PendingRecall.hasDeletedSource(appCtx, it.id) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     /** R1：messages 用 uuid 查询说话人，不用自增 id。 */
@@ -72,6 +102,16 @@ class MemoryConsolidator(private val ctx: Context) {
         ""
     }
 
+    /** Phase 9.8：该消息是否已在之前的整理批次中成功写入过记忆（防批次窗口重叠重复提取）。 */
+    private fun hasWrittenState(messageId: String): Boolean = try {
+        DeskPetDb.get(appCtx).readableDatabase.rawQuery(
+            "SELECT 1 FROM memory_turn_state WHERE message_id=? AND state IN ('WRITTEN','INFERRED') LIMIT 1",
+            arrayOf(messageId),
+        ).use { it.moveToFirst() }
+    } catch (_: Exception) {
+        false
+    }
+
     private fun isNoise(text: String): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return true
@@ -80,25 +120,88 @@ class MemoryConsolidator(private val ctx: Context) {
         return false
     }
 
+    @Volatile private var running = false
+
+    @Volatile private var lastModelError = ""
+
     /**
      * 执行一次整理。
      * @param force true 时忽略「至少 4 条」限制（记忆页手动触发/调试/验收）；仍按未整理消息为准。
+     * 少量消息闲置超过 [STALE_PENDING_MS] 也会触发（避免少量真实对话长期滞留）。
      */
     fun consolidate(conversationId: String = "", sessionId: Long = -1L, force: Boolean = false): JSONObject {
         val result = JSONObject()
         if (!memory.isMemoryAllowed()) return result.put("ok", false).put("reason", "memory_disabled")
         if (!enabled() && !force) return result.put("ok", false).put("reason", "disabled")
+        if (running) return result.put("ok", false).put("reason", "running")
         val pending = pendingUserMessages()
-        if (!force && pending.size < MIN_USER_MSGS) {
+        val staleOldest = pending.isNotEmpty() &&
+            System.currentTimeMillis() - pending.first().createdAt > STALE_PENDING_MS
+        if (!force && pending.size < MIN_USER_MSGS && !staleOldest) {
             return result.put("ok", false).put("reason", "insufficient").put("pending", pending.size).put("need", MIN_USER_MSGS)
         }
         if (pending.isEmpty()) return result.put("ok", false).put("reason", "no_pending").put("pending", 0)
         val batch = pending.take(MAX_BATCH_USERS)
+        return runBatch(batch, pending.size, conversationId, sessionId)
+    }
+
+    /**
+     * Phase 9.8 §七 历史补处理：对从未被云端整理过的真实用户消息小批量补整理。
+     * 每批一次模型调用；一批失败即停止并保留剩余队列（不伪装完成）；只处理无终态
+     * turn_state 的消息，已处理过的不重复收费。返回逐批结果与剩余数量。
+     */
+    fun backfill(maxBatches: Int = 6): JSONObject {
+        val out = JSONObject().put("ok", true).put("batches", JSONArray())
+        if (!memory.isMemoryAllowed()) return out.put("ok", false).put("reason", "memory_disabled")
+        // 整个多批循环持有 running 锁（runBatch 不再单独管理），防止队列中的并发 backfill
+        // 在批次间隙插入导致同一消息被两个任务同时处理（重复提取）。
+        if (running) return out.put("ok", false).put("reason", "running")
+        running = true
+        try {
+            val all = backfillCandidates()
+            out.put("candidates", all.size)
+            if (all.isEmpty()) return out.put("processed", 0).put("remaining", 0)
+            var processed = 0
+            var i = 0
+            val batches = JSONArray()
+            while (i < all.size && i / MAX_BATCH_USERS < maxBatches.coerceAtLeast(1)) {
+                val batch = all.subList(i, minOf(i + MAX_BATCH_USERS, all.size))
+                val r = runBatch(batch, all.size - i, "backfill", -1L, advanceCursor = false, manageFlag = false)
+                batches.put(r)
+                if (!r.optBoolean("ok", false)) {
+                    out.put("stopped_reason", r.optString("reason", "batch_failed"))
+                    break
+                }
+                processed += batch.size
+                i += batch.size
+            }
+            out.put("batches", batches).put("processed", processed).put("remaining", all.size - processed)
+            Log.i(TAG, "MEM_BACKFILL processed=$processed remaining=${all.size - processed} batches=${batches.length()}")
+            return out
+        } finally {
+            running = false
+        }
+    }
+
+    /**
+     * 单批整理：构建转录 → 模型决策 → 校验写入 → 逐消息状态 → （可选）推进游标。
+     * 仅全部写入完成后才推进；历史补处理 [advanceCursor]=false（消息靠终态 turn_state 退出队列，
+     * 绝不动共享整理游标，避免把游标拉回旧消息导致已处理消息重新排队）。
+     */
+    private fun runBatch(
+        batch: List<com.deskpet.eyes.core.domain.Message>, pendingCount: Int,
+        conversationId: String, sessionId: Long, advanceCursor: Boolean = true,
+        manageFlag: Boolean = true,
+    ): JSONObject {
+        val result = JSONObject()
+        if (manageFlag) running = true
+        try {
         val fromTs = batch.first().createdAt
         val toTs = batch.last().createdAt
+        // 转录窗口按时间范围全量取（旧版 recent(400) 窗口装不下历史补处理的长跨度批次）
         val window = try {
-            repos.messages.recent(400, null).filter {
-                it.createdAt in fromTs..toTs && (it.role == "user" || it.role == "assistant") && !isNoise(it.text)
+            repos.messages.between(fromTs, toTs, 500).filter {
+                (it.role == "user" || it.role == "assistant") && !isNoise(it.text)
             }
         } catch (_: Exception) {
             batch
@@ -122,12 +225,13 @@ class MemoryConsolidator(private val ctx: Context) {
         val parsed = callModel(input)
         val ms = System.currentTimeMillis() - t0
         if (parsed == null) {
-            Log.i(TAG, "MEM_CONSOLIDATE_FAIL ms=$ms pending=${pending.size}")
+            Log.i(TAG, "MEM_CONSOLIDATE_FAIL ms=$ms pending=$pendingCount")
             try {
                 com.deskpet.eyes.core.metrics.RuntimeStats.event("mem_fail", ms = ms, meta = org.json.JSONObject().put("where", "consolidate").put("reason", "model_failed"))
             } catch (_: Exception) {
             }
-            return result.put("ok", false).put("reason", "model_failed").put("ms", ms).put("pending", pending.size)
+            return result.put("ok", false).put("reason", "model_failed").put("ms", ms).put("pending", pendingCount)
+                .put("error", lastModelError)
         }
         // 统一决策 v2：decisions；兼容旧 facts 字段
         val decisionsArr = JSONArray()
@@ -317,7 +421,7 @@ class MemoryConsolidator(private val ctx: Context) {
                     perMsgError.containsKey(m.id) -> "SKIPPED"
                     else -> "SKIPPED"
                 }
-                engine?.markTurnState(m.id, state, perMsgError[m.id] ?: "")
+                engine?.markTurnStateUpsert(m.id, m.sessionId, state, perMsgError[m.id] ?: "")
                 engine?.markCandidates(listOf(m.id), if (written) "VALIDATED" else "REJECTED")
             }
             // 之前批次遗留的 PENDING 候选：只有在本批被明确引用并校验成功时才按候选 id 精确结案；
@@ -336,9 +440,22 @@ class MemoryConsolidator(private val ctx: Context) {
             }
         } catch (_: Exception) {
         }
-        // R3：全部实际写入完成后才推进整理进度（本批最后一条用户消息）
-        val prevUntil = consolidatedUntil()
-        if (toTs > prevUntil) prefs.edit().putLong("consolidated_until_ts", toTs).apply()
+        // R3：全部实际写入完成后才推进整理进度。
+        // Phase 9.8：改用 (ts, rowid) 复合游标——只推进到本批实际处理的最旧消息边界，
+        // 同时间戳的其他消息下一轮继续处理（不遗漏）；WAIT_CLOUD 滞留消息已由本批终态标记自然退出队列。
+        if (advanceCursor) {
+            val prevUntil = consolidatedUntil()
+            val lastRowId = repos.messages.rowIdOf(batch.last().id)
+            val prevRowId = cursorRowId()
+            if (lastRowId >= 0L) {
+                // rowid 推进到本批最末消息（单调不减）：同 ts 分组内其余消息靠 id>cursor 继续覆盖，
+                // 不会因 toTs==prevUntil 而整批滞留重复收费；rowid 查询失败时保持原游标。
+                prefs.edit()
+                    .putLong("consolidated_until_ts", maxOf(prevUntil, toTs))
+                    .putLong("consolidated_until_rowid", maxOf(prevRowId, lastRowId))
+                    .apply()
+            }
+        }
         prefs.edit().putLong("consolidate_last_at", System.currentTimeMillis()).apply()
         try {
             com.deskpet.eyes.core.metrics.LatencyRegistry.record("mem_consolidate", ms)
@@ -365,8 +482,13 @@ class MemoryConsolidator(private val ctx: Context) {
             .put("kept", kept).put("rejected", rejected).put("events", eventsSaved)
             .put("traits", traitsSaved).put("ms", ms).put("model", model())
             .put("apply", applyRes).put("decisions_detail", decisionDetail)
+            // Phase 9.8 调试：模型原始结构化输出（截断），用于定位决策被拒绝原因
+            .put("model_raw", parsed.toString().take(1500))
             .put("saved", saved).put("pending_left", pendingUserMessages().size)
             .put("until_ts", consolidatedUntil())
+        } finally {
+            if (manageFlag) running = false
+        }
     }
 
     // ---------------- 提示词输入 ----------------
@@ -502,7 +624,9 @@ class MemoryConsolidator(private val ctx: Context) {
                 "owner_female" -> "女主人"
                 else -> "未知说话人"
             }
-            val savedTag = if (PendingRecall.hasActiveSource(appCtx, m.id)) " [已通过工具即时保存过相关信息，请避免重复提取已有事实，只提取尚未保存的新信息]" else ""
+            val savedTag = if (PendingRecall.hasActiveSource(appCtx, m.id) || hasWrittenState(m.id)) {
+                " [此前已保存过相关记忆，请避免重复提取已有事实，只提取尚未保存的新信息]"
+            } else ""
             return "用户[消息id=${m.id}][说话人=$who][时间=${ts(m.createdAt)}]：" + m.text.replace('\n', ' ').take(cap) + savedTag + "\n"
         }
         var assistantBudget = (budget - users.sumOf { 48 + minOf(160, it.text.length) }).coerceAtLeast(0)
@@ -731,22 +855,30 @@ class MemoryConsolidator(private val ctx: Context) {
 
     private fun callModel(modelInput: String): JSONObject? {
         val settings = com.deskpet.eyes.voice.VoiceStore(appCtx).load()
-        val r = LlmGateway.get(appCtx).chat(
-            task = LlmGateway.Tasks.CONSOLIDATE,
-            messages = listOf(
-                ChatMsg("system", MemoryPrompts.cloudSystem(appCtx)),
-                ChatMsg("user", modelInput),
-            ),
-            jsonMode = true,
-            maxTokens = 1800,
-            temperature = 0.0,
-            timeoutSec = settings.idleTimeoutSec.coerceIn(12, 30),
-            budgeted = false,
-            estimatedTokens = modelInput.length / 2 + 1400,
-        )
-        Log.i(TAG, "MEM_CONSOLIDATE_CALL ok=${r.ok} model=${r.model} tokens=${r.tokensIn}/${r.tokensOut} ms=${r.ms}")
-        if (!r.ok) return null
-        return parseFacts(r.text)
+        // Phase 9.8：旧版 DashScope 原生 text-generation 端点已不稳定（真机实测全链路失败），
+        // 切换到已验证可用的 OpenAI 兼容端点（与小爱/工具/评估同一通路）。
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", MemoryPrompts.cloudSystem(appCtx)))
+            .put(JSONObject().put("role", "user").put("content", modelInput))
+        var lastErr = ""
+        // 瞬时网络抖动（DNS/连接复用失败）在真机上偶发 65ms 级快速失败：重试 2 次、退避 1.5s，避免整批积压
+        for (attempt in 0..2) {
+            val r = LlmGateway.get(appCtx).compatibleChat(
+                task = LlmGateway.Tasks.CONSOLIDATE,
+                model = model(),
+                messages = messages,
+                maxTokens = 1800,
+                temperature = 0.0,
+                timeoutSec = settings.idleTimeoutSec.coerceIn(12, 30),
+                budgeted = false,
+            )
+            Log.i(TAG, "MEM_CONSOLIDATE_CALL ok=${r.ok} model=${r.model} tokens=${r.tokensIn}/${r.tokensOut} ms=${r.ms} err=${r.error} attempt=$attempt")
+            if (r.ok) return parseFacts(r.content)
+            lastErr = r.error
+            if (attempt < 2) try { Thread.sleep(1500L) } catch (_: Exception) {}
+        }
+        lastModelError = lastErr
+        return null
     }
 
     /** 从模型输出里抠出 JSON（容忍 ```json 包裹或前后多余文字）。 */
@@ -775,16 +907,20 @@ class MemoryConsolidator(private val ctx: Context) {
 
     fun statsJson(): String {
         val last = prefs.getLong("consolidate_last_at", 0L)
-        val pending = pendingUserMessages().size
+        val pending = pendingUserMessages()
         return JSONObject()
             .put("enabled", enabled())
             .put("model", model())
-            .put("pending_users", pending)
+            .put("pending_users", pending.size)
+            .put("backfill_candidates", backfillCandidates().size)
             .put("need", MIN_USER_MSGS)
             .put("consolidated_until_ts", consolidatedUntil())
+            .put("cursor_rowid", cursorRowId())
+            .put("oldest_pending_age_min",
+                if (pending.isNotEmpty()) (System.currentTimeMillis() - pending.first().createdAt) / 60_000L else -1)
             .put("last_age_min", if (last > 0) (System.currentTimeMillis() - last) / 60_000L else -1)
             .put("latency", com.deskpet.eyes.core.metrics.LatencyRegistry.stats("mem_consolidate"))
-            .put("note", "会话结束后异步整理；累计>=4条未整理用户消息触发；模型理解与推论，程序校验与落库；进度仅在写入完成后推进")
+            .put("note", "会话结束后异步整理；>=4条或最老积压闲置30分钟触发；全表(ts,id)游标分页；WAIT_CLOUD滞留自动回队；进度仅在写入完成后推进")
             .toString()
     }
 
@@ -794,6 +930,8 @@ class MemoryConsolidator(private val ctx: Context) {
         private const val MIN_USER_MSGS = 4
         private const val MAX_BATCH_USERS = 12
         private const val MAX_FACTS = 8
+        /** 最老未整理消息闲置超过该时长即触发整理（少量消息不滞留）。 */
+        private const val STALE_PENDING_MS = 30 * 60_000L
         private val ST_OK_FOR_VALIDATE = setOf("created", "updated", "linked", "merged", "duplicate", "resolved", "ended", "forgotten")
         private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
     }

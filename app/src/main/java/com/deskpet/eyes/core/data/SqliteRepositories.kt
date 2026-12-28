@@ -608,6 +608,68 @@ class SqliteMessageRepository(private val ctx: Context) : MessageRepository {
     } catch (_: Exception) {
         0
     }
+
+    private val colsM = "COALESCE(m.uuid,''),COALESCE(m.conversation_id,''),m.session_id,m.role,m.text,m.ts,COALESCE(m.version,1)"
+
+    override fun pendingForConsolidation(afterRowId: Long, enabledSince: Long): List<Message> {
+        val out = ArrayList<Message>()
+        try {
+            val sql = StringBuilder(
+                "SELECT $colsM FROM messages m WHERE m.deleted_at IS NULL AND m.role='user' AND m.data_class='real' AND (" +
+                    "(m.id>? AND NOT EXISTS(SELECT 1 FROM memory_turn_state x WHERE x.message_id=m.uuid AND x.state IN ('CONTROL','AMBIENT'))) " +
+                    "OR EXISTS(SELECT 1 FROM memory_turn_state s WHERE s.message_id=m.uuid AND s.state='WAIT_CLOUD'))"
+            )
+            val args = ArrayList<String>(arrayListOf(afterRowId.toString()))
+            if (enabledSince > 0L) {
+                sql.append(" AND m.ts>=?")
+                args.add(enabledSince.toString())
+            }
+            sql.append(" ORDER BY m.ts ASC, m.id ASC")
+            db.rawQuery(sql.toString(), args.toTypedArray()).use { c -> while (c.moveToNext()) out.add(map(c)) }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    override fun between(fromTs: Long, toTs: Long, limit: Int): List<Message> {
+        val out = ArrayList<Message>()
+        try {
+            db.rawQuery(
+                "SELECT $colsM FROM messages m WHERE m.deleted_at IS NULL AND m.ts>=? AND m.ts<=? ORDER BY m.ts ASC, m.id ASC LIMIT ?",
+                arrayOf(fromTs.toString(), toTs.toString(), limit.toString()),
+            ).use { c -> while (c.moveToNext()) out.add(map(c)) }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    override fun rowIdOf(uuid: String): Long = try {
+        db.rawQuery("SELECT id FROM messages WHERE uuid=?", arrayOf(uuid)).use { c -> if (c.moveToFirst()) c.getLong(0) else -1L }
+    } catch (_: Exception) {
+        -1L
+    }
+
+    override fun rowIdAtOrBefore(ts: Long): Long = try {
+        db.rawQuery("SELECT id FROM messages WHERE deleted_at IS NULL AND ts<=? ORDER BY ts DESC, id DESC LIMIT 1", arrayOf(ts.toString()))
+            .use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+    } catch (_: Exception) {
+        0L
+    }
+
+    override fun backfillCandidates(): List<Message> {
+        val out = ArrayList<Message>()
+        try {
+            db.rawQuery(
+                "SELECT $colsM FROM messages m WHERE m.deleted_at IS NULL AND m.role='user' AND m.data_class='real' AND (" +
+                    "NOT EXISTS(SELECT 1 FROM memory_turn_state s WHERE s.message_id=m.uuid) OR " +
+                    "EXISTS(SELECT 1 FROM memory_turn_state s2 WHERE s2.message_id=m.uuid AND s2.state='WAIT_CLOUD')) " +
+                    "ORDER BY m.ts ASC, m.id ASC",
+                null,
+            ).use { c -> while (c.moveToNext()) out.add(map(c)) }
+        } catch (_: Exception) {
+        }
+        return out
+    }
 }
 
 class SqliteDeviceRepository(private val ctx: Context) : DeviceRepository {

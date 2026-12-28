@@ -1,6 +1,38 @@
 # 项目进度
 
-更新时间：2026-12-28（Phase 9.7 双人声纹识别、身份连续性与渐进学习优化）
+更新时间：2026-12-28（Phase 9.8 家庭共享记忆、长期记忆与跨会话连续性优化）
+
+## 2026-12-28 Phase 9.8（基线 0e34727；真机验证；补处理约55批真实模型调用）
+
+**一、P0 真机基线诊断（只读，数据在 deskpet_chat.db；主 deskpet.db 已空）**
+- 消息 2648 条（用户 1507）；记忆 121 条（ACTIVE 67）；turn_state 707 条。
+- **积压根因实锤**：430 条 WAIT_CLOUD 被旧纯 ts 游标 `consolidated_until_ts` 永久跳过；旧 `recent(400)` 扫描窗口使更早的 1114 条消息永远进不了整理队列；同时间戳消息会随 `>` 比较遗漏。
+- **云端整理链路实锤全断**：5 处 legacy `text-generation/generation` 端点调用（整理/决策补推理/语义重排/每日反思/智能体思考）真机实测全链路失败，全部迁移到已验证的 OpenAI 兼容端点（compatibleChat）。
+- 测试污染：640 条历史 audio_test 消息（旧版本 data_class 默认 real）经 isNoise 正确排除，未入整理。
+
+**二、P0 修复（代码）**
+- **整理游标重写**（MemoryConsolidator）：全表 `(ts,rowid)` 复合游标分页（不再 recent(400) 窗口）；WAIT_CLOUD 滞留消息自动回队；启动时游标一致性自检修复（实机 334→3306 修复）；仅写入完成后推进、同 ts 不遗漏、并发锁防重入、最老积压闲置 30 分钟触发、模型调用 2 次退避重试；`backfill()` 历史补处理（不动共享游标、整循环持锁防并发重复提取）。
+- **有效交流判定**（VoiceSession）：语义门控会话**所有轮次**延迟记忆处理（原仅首轮，第 2 轮起旁聊仍进记忆）；被 stay_quiet 判旁聊→删除正文+AMBIENT 终态；安静控制指令→CONTROL 终态不进整理/画像/时间线；会话结束补冲刷待处理记忆。
+- **跨会话连续**（ContextBuilder）：PendingRecall 纳入 WAIT_CLOUD 滞留消息（"刚说过的话断连后不丢"）。
+- **当前轮召回时序**：partial 700ms 预取已存在；memory_recall 埋点新增 tag/response_active/since_turn_start_ms 实证本轮是否用上召回。
+- **端点迁移**：上述 5 处 + DebugReceiver 慢命令队列补 `mem consolidate backfill`（原主线程 NetworkOnMainThreadException）。
+- **防重复提取**：批次窗口内已 WRITTEN/INFERRED 的消息在转录中打"已保存"标记。
+
+**三、历史积压补处理（§七，授权执行）**
+- 备份：tools/output/p98/backup_20261228_171407/（deskpet_chat.db + deskpet_memory.xml）。
+- 执行 53 批×12 条=636 条消息（596 有效候选含批次重叠），全部终态可追踪；WAIT_CLOUD 有效滞留清零。
+- 结果：长期记忆 ACTIVE 67→103（+36）；向量索引自动全覆盖（81）；**修正清理 14 条双处理产生的改写重复**（牛肉面/清淡簇 15→3，forgetCascade/软删+向量清理）。
+- 费用：今日 LLM 141 次 ¥0.279（补处理约 55 次 ≈¥0.11），日限额 ¥0.5 内。
+- 终验 tools/phase98/p98_verify.py 7/7 PASS（游标一致、待归属 74 条全有来源、无 SUPERSEDED 冲突、向量无 DELETED 残留、测试文本零入记忆）。
+
+**四、声纹与记忆解耦确认（无需改码）**
+- 写入侧 MemoryDecisionWriter.bindOwner：UNKNOWN→owner=""+owner_pending=1 正常保存（不丢、不强套）；共享记忆全员可召回；身份维度与归属维度已分离（MemoryScopeContext）。
+- 召回侧 SqliteRepositories：search/listActive 全走 ACTIVE 过滤；listHistory 仅历史查询；SUPERSEDED 不从普通召回返回；向量检索池不含 DELETED/SUPERSEDED（历史模式除外）；遗忘级联含画像/关系/向量/墓碑。
+
+**五、遗留/NOT TESTED**
+- 真机真人 Realtime 跨会话问答（需用户实测）；纠正/遗忘端到端场景建议真人各验一轮。
+- 新记忆含少量低置信内容（直播噪声来源），未做无依据删除。
+- 遗留草稿/调参脚本在 tools/output/p98/（不入库）。
 
 ## 2026-12-28 Phase 9.7（基线 cde9cef；真机验证；声纹全部本地零付费）
 

@@ -122,21 +122,23 @@ class ReflectionEngine(private val ctx: Context) {
             append("进行中的计划：").append(goals.joinToString("；") { it.title + ":" + it.progress }).append('\n')
             append("今天做过的动作：").append(actions.joinToString("；") { it.optString("kind") })
         }
-        val r = LlmGateway.get(appCtx).chat(
+        // Phase 9.8：切换已验证可用的 OpenAI 兼容端点（旧原生端点已不稳定）
+        val r = LlmGateway.get(appCtx).compatibleChat(
             task = LlmGateway.Tasks.REFLECT,
-            messages = listOf(ChatMsg("system", sys), ChatMsg("user", user)),
-            jsonMode = true,
+            model = "qwen-flash",
+            messages = org.json.JSONArray()
+                .put(org.json.JSONObject().put("role", "system").put("content", sys))
+                .put(org.json.JSONObject().put("role", "user").put("content", user)),
             maxTokens = 700,
             temperature = 0.3,
             timeoutSec = 30,
             budgeted = true,
-            estimatedTokens = 2400,
         )
         if (!r.ok) {
-            Log.i(TAG, "REFLECT_FAIL error=${r.error} budget=${r.budgetBlocked}")
+            Log.i(TAG, "REFLECT_FAIL error=${r.error}")
             return JSONObject().put("ok", false).put("reason", r.error)
         }
-        val o = LlmGateway.extractJsonObject(r.text) ?: return JSONObject().put("ok", false).put("reason", "parse_fail")
+        val o = LlmGateway.extractJsonObject(r.content) ?: return JSONObject().put("ok", false).put("reason", "parse_fail")
 
         // 写日记（家庭共享一篇 + 每位成员一段）
         val day = DevClock.dayKey(now)

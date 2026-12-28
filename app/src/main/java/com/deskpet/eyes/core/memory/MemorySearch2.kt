@@ -256,21 +256,20 @@ class MemorySearch2(private val ctx: Context) {
         val system = "你是记忆检索助手。根据用户问题，从候选记忆里选出真正相关的，按相关性从高到低排序。\n" +
             "规则：只选语义相关或能直接回答问题的；不要选只是字面相似的；没有相关的返回空数组；最多 6 条。\n" +
             "只输出 JSON：{\"ids\":[\"id1\",\"id2\"]}"
-        val r = LlmGateway.get(appCtx).chat(
+        // Phase 9.8：切换已验证可用的 OpenAI 兼容端点（旧原生端点已不稳定）
+        val r = LlmGateway.get(appCtx).compatibleChat(
             task = LlmGateway.Tasks.RERANK,
-            messages = listOf(
-                ChatMsg("system", system),
-                ChatMsg("user", "问题：$query\n候选：\n$items"),
-            ),
-            jsonMode = true,
+            model = "qwen-flash",
+            messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", "问题：$query\n候选：\n$items")),
             maxTokens = 160,
             temperature = 0.0,
             timeoutSec = 12,
             budgeted = false,
-            estimatedTokens = 1100,
         )
         if (!r.ok) return null
-        val o = LlmGateway.extractJsonObject(r.text) ?: return null
+        val o = LlmGateway.extractJsonObject(r.content) ?: return null
         val arr = o.optJSONArray("ids") ?: return null
         val byId = list.associateBy { it.memory.id }
         val out = ArrayList<Hit>()

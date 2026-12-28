@@ -491,8 +491,12 @@ object PendingRecall {
             " AND (m.session_id IS NULL OR m.session_id != ?)"
         } else ""
         args.add((limit * 3).toString())
+        // Phase 9.8 §八：ts>until 之外，仍处 WAIT_CLOUD（云端整理滞留）的消息也参与临时回忆——
+        // 旧 ts 游标误推进不会造成「刚说过的话断连后就丢」；整理完成（终态）后自然退出本队列。
         val sql = "SELECT m.uuid,m.text,m.speaker,m.ts FROM messages m " +
-            "WHERE m.role='user' AND m.deleted_at IS NULL AND m.ts > ? AND $scopeCond$convCond$sessionCond " +
+            "WHERE m.role='user' AND m.deleted_at IS NULL AND (m.ts > ? OR " +
+            "EXISTS(SELECT 1 FROM memory_turn_state w WHERE w.message_id=m.uuid AND w.state='WAIT_CLOUD')) " +
+            "AND $scopeCond$convCond$sessionCond " +
             "AND m.text NOT LIKE '%测试第%' AND m.text NOT LIKE 'DEBUG%' AND m.text NOT LIKE '%测试主动关怀语音%' " +
             "AND NOT EXISTS (SELECT 1 FROM memory_sources s JOIN memories del ON s.memory_id=del.id " +
             "WHERE s.source_ref=m.uuid AND del.status='DELETED') " +

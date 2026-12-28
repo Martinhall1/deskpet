@@ -26,6 +26,8 @@ class DebugReceiver : BroadcastReceiver() {
         // 可能联网/耗时的调试命令放到后台线程执行，避免主线程 NetworkOnMainThreadException
         val slow = cmd.startsWith("tool ") || cmd == "loc get" || cmd == "loc refresh" ||
             cmd.startsWith("info search") || cmd == "perf" || cmd == "mem consolidate" ||
+            // Phase 9.8：历史补处理联网调用云端模型，必须后台线程（主线程会 NetworkOnMainThreadException）
+            cmd.startsWith("mem consolidate backfill") ||
             // Phase 6.4：沙盒指令/模型指令可能访问本地模型或云端 API，必须在后台线程执行
             cmd.startsWith("mem sandbox") || cmd.startsWith("mem model ") || cmd.startsWith("mem decide ") ||
             cmd.startsWith("mem extract ") || cmd.startsWith("llm ") ||
@@ -1281,6 +1283,20 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":${repos.memories.softDelete(id)},"id":"$id"}"""
             }
 
+            // Phase 9.8：按精确 id 遗忘（完整级联+墓碑，仅用于清理明确的重复/错误数据）；
+            // 个人归属记忆需在其 owner 作用域内操作，逐个成员作用域尝试
+            cmd.startsWith("mem forgetid ") -> {
+                val id = cmd.removePrefix("mem forgetid ").trim()
+                var n = mm.forgetById(id)
+                if (n == 0) {
+                    for (o in listOf("owner_male", "owner_female")) {
+                        n = com.deskpet.eyes.core.household.MemoryScopeContext.withScopedOwner(o) { mm.forgetById(id) }
+                        if (n > 0) break
+                    }
+                }
+                """{"ok":true,"forgotten":$n,"id":"$id"}"""
+            }
+
             cmd.startsWith("mem forget ") -> {
                 val q = cmd.removePrefix("mem forget ").trim()
                 val n = mm.forget(q)
@@ -1378,9 +1394,29 @@ class DebugReceiver : BroadcastReceiver() {
                 org.json.JSONObject().put("ok", true)
                     .put("pending", com.deskpet.eyes.core.memory.MemoryConsolidator(context).pendingUserMessages().size).toString()
 
+            // Phase 9.8 §七 历史补处理：从未被云端整理过的真实消息小批量补整理（每批一次模型调用）
+            cmd == "mem consolidate backfill" || cmd.startsWith("mem consolidate backfill ") -> {
+                if (cmd.trim() == "mem consolidate backfill list") {
+                    // 只读清单：补处理候选（uuid/时间/说话人/前60字），供 PC 侧离线审查测试数据
+                    val arr = org.json.JSONArray()
+                    for (m in com.deskpet.eyes.core.memory.MemoryConsolidator(context).backfillCandidates().take(500)) {
+                        arr.put(
+                            org.json.JSONObject().put("uuid", m.id).put("ts", m.createdAt)
+                                .put("text", m.text.take(60)),
+                        )
+                    }
+                    org.json.JSONObject().put("ok", true).put("count", arr.length()).put("items", arr).toString()
+                } else {
+                    val n = cmd.removePrefix("mem consolidate backfill").trim()
+                        .toIntOrNull() ?: 6
+                    com.deskpet.eyes.core.memory.MemoryConsolidator(context)
+                        .backfill(maxBatches = n.coerceIn(1, 40)).toString()
+                }
+            }
+
             cmd == "mem consolidate reset" -> {
                 context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE).edit()
-                    .remove("consolidated_until_ts").apply()
+                    .remove("consolidated_until_ts").remove("consolidated_until_rowid").apply()
                 """{"ok":true,"reset":true}"""
             }
 

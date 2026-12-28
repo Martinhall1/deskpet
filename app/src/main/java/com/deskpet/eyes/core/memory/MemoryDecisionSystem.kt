@@ -678,21 +678,24 @@ class CloudModelInference(private val ctx: Context) : MemoryInference {
         }
         user.append("对话：\n").append(input.transcript.take(4000)).append('\n')
         user.append("请输出 JSON 决策：")
-        val r = LlmGateway.get(appCtx).chat(
+        // Phase 9.8：切换已验证可用的 OpenAI 兼容端点（旧原生端点已不稳定）
+        val messages = org.json.JSONArray()
+            .put(org.json.JSONObject().put("role", "system").put("content", system))
+            .put(org.json.JSONObject().put("role", "user").put("content", user.toString()))
+        val r = LlmGateway.get(appCtx).compatibleChat(
             task = LlmGateway.Tasks.MEMORY_DECIDE,
-            messages = listOf(ChatMsg("system", system), ChatMsg("user", user.toString())),
-            jsonMode = true,
+            model = id,
+            messages = messages,
             maxTokens = 800,
             temperature = 0.1,
             timeoutSec = 25,
             budgeted = false,
-            estimatedTokens = 1600,
         )
         val ms = System.currentTimeMillis() - t0
         if (!r.ok) {
             return MemoryInferenceResult(false, emptyList(), ms, r.tokensIn, r.tokensOut, r.model.ifBlank { id }, r.error)
         }
-        val obj = LlmGateway.extractJsonObject(r.text)
+        val obj = LlmGateway.extractJsonObject(r.content)
             ?: return MemoryInferenceResult(false, emptyList(), ms, r.tokensIn, r.tokensOut, r.model, "invalid_json", schemaOk = false)
         val decisions = parseDecisions(obj, input.messageId)
         return MemoryInferenceResult(true, decisions, ms, r.tokensIn, r.tokensOut, r.model.ifBlank { id })
@@ -1002,6 +1005,15 @@ class MemoryDecisionEngine private constructor(ctx: Context) {
 
     fun markTurnState(messageId: String, state: String, error: String = "") {
         markState(messageId, state, lastError = error)
+    }
+
+    /** Phase 9.8：无 turn_state 行（历史补处理的老消息）时先补建，保证每条消息可追踪最终结果。 */
+    fun markTurnStateUpsert(messageId: String, sessionId: Long, state: String, error: String = "") {
+        if (getState(messageId) == null) {
+            upsertState(messageId, sessionId, -1, "", state, 0, 0, error, 0)
+        } else {
+            markState(messageId, state, lastError = error)
+        }
     }
 
     fun markState(messageId: String, state: String, lastError: String = "") {

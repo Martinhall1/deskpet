@@ -66,6 +66,25 @@ interface MessageRepository {
     fun recent(limit: Int = 12, conversationId: String? = null): List<Message>
     fun ofConversation(conversationId: String, limit: Int = 100): List<Message>
     fun count(): Int
+
+    /**
+     * Phase 9.8 全表待整理扫描（替代 recent(400) 窗口，旧消息不会被漏掉）：
+     * real 用户消息，按 (ts,id) 升序；包含游标之后的新消息，以及游标之前仍处于 WAIT_CLOUD
+     * （云端整理滞留）的消息。游标为 messages 自增 id，时间戳相同也不会遗漏或重复。
+     */
+    fun pendingForConsolidation(afterRowId: Long, enabledSince: Long): List<Message>
+
+    /** 转录窗口：取 [fromTs,toTs] 内的消息（不受 recent 条数限制），按时间升序。 */
+    fun between(fromTs: Long, toTs: Long, limit: Int = 500): List<Message>
+
+    /** messages 自增 id（游标推进用）。 */
+    fun rowIdOf(uuid: String): Long
+
+    /** ts 对应（或之前最近）消息的自增 id（游标迁移用）。 */
+    fun rowIdAtOrBefore(ts: Long): Long
+
+    /** 历史补处理清单：无 turn_state 或 WAIT_CLOUD 的真实用户消息（从未被云端整理过）。 */
+    fun backfillCandidates(): List<Message>
 }
 
 interface DeviceRepository {

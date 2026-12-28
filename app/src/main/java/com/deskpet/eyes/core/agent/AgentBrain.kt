@@ -68,22 +68,24 @@ priority：1=普通关怀 2=重要提醒 3=用户明确委托的跟进。
         val actionsArr = org.json.JSONArray()
         for (a in recentActions) actionsArr.put(a)
         val user = "当前状态：\n" + world.toString() + "\n\n最近动作：\n" + actionsArr
-        val r = gateway.chat(
+        // Phase 9.8：切换已验证可用的 OpenAI 兼容端点（旧原生端点已不稳定）
+        val r = gateway.compatibleChat(
             task = LlmGateway.Tasks.AGENT,
-            messages = listOf(ChatMsg("system", system), ChatMsg("user", user)),
-            jsonMode = true,
+            model = "qwen-flash",
+            messages = org.json.JSONArray()
+                .put(org.json.JSONObject().put("role", "system").put("content", system))
+                .put(org.json.JSONObject().put("role", "user").put("content", user)),
             maxTokens = 400,
             temperature = 0.3,
             timeoutSec = 25,
             budgeted = true,
-            estimatedTokens = 2600,
         )
         if (!r.ok) {
-            Log.i(TAG, "AGENT_THINK_FAIL error=${r.error} budget=${r.budgetBlocked}")
+            Log.i(TAG, "AGENT_THINK_FAIL error=${r.error}")
             return null
         }
-        val o = LlmGateway.extractJsonObject(r.text) ?: run {
-            Log.i(TAG, "AGENT_THINK_PARSE_FAIL chars=${r.text.length}")
+        val o = LlmGateway.extractJsonObject(r.content) ?: run {
+            Log.i(TAG, "AGENT_THINK_PARSE_FAIL chars=${r.content.length}")
             return null
         }
         val action = o.optString("action").trim().uppercase()

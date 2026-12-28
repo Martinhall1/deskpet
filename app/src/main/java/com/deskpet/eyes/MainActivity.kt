@@ -308,11 +308,20 @@ class MainActivity : Activity() {
     /** 底部一行状态提示：让用户知道「它现在到底在干什么」。 */
     private fun stateHint(st: VoiceSession.State): String {
         val desktop = voice?.desktopModeActive() == true
+        val quiet = voice?.quietNow() == true
         return when (st) {
             VoiceSession.State.IDLE ->
-                if (desktop) "直接说话就行，我在听" else "点一下屏幕，或叫我「朵朵」"
+                when {
+                    quiet -> "安静模式：叫我「朵朵」或点一下屏幕就能恢复"
+                    desktop -> "直接说话就行，我在听"
+                    else -> "点一下屏幕，或叫我「朵朵」"
+                }
             VoiceSession.State.LOCAL_LISTENING ->
-                if (desktop) "直接说话就行，我在听" else "叫我「朵朵」就行，比如「你好朵朵」「哈喽朵朵」"
+                when {
+                    quiet -> "安静模式（次日自动恢复）：叫我「朵朵」就能聊"
+                    desktop -> "直接说话就行，我在听"
+                    else -> "叫我「朵朵」就行，比如「你好朵朵」「哈喽朵朵」"
+                }
             VoiceSession.State.WAKE_DETECTED -> "我在呢"
             VoiceSession.State.CONNECTING -> "正在连接…"
             VoiceSession.State.LISTENING -> "我在听，你说话就行"

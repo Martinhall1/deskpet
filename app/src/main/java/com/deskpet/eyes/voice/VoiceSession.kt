@@ -87,6 +87,35 @@ class VoiceSession(
     @Volatile private var lastUserTextForGate = ""
     /** 主动播报期间暂停本地监听，避免自己的声音触发会话 */
     @Volatile private var proactivePaused = false
+
+    // ---------------- Phase 9.6 持久化安静模式（QUIET_UNTIL_MORNING） ----------------
+    /** 安静模式下是否已启动称呼词 KWS 监听。 */
+    @Volatile private var quietListening = false
+    private var quietKwsRetry = 0
+    /** 按「会话+response序号」幂等统计 usage：同一 response 的迟到重复 done 绝不重复累计 Token。 */
+    private val usageCountedKeys = HashSet<String>()
+
+    /** 安静到期检查：到期静默恢复自然待机（不说早安、不补播），未到期安排到恢复时刻前再查。 */
+    private val quietExpiryCheck = object : Runnable {
+        override fun run() {
+            if (!appForeground || isActive) return
+            if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+                val left = com.deskpet.eyes.core.quiet.QuietModeStore.json(appCtx)
+                    .optLong("resume_at", 0L) - com.deskpet.eyes.core.dev.DevClock.now()
+                main.postDelayed(this, left.coerceIn(10_000L, 300_000L))
+            } else {
+                Log.i(TAG, "QUIET_MODE_EXPIRED_RESTORE_STANDBY")
+                try {
+                    com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                        "quiet_mode_resume",
+                        meta = JSONObject().put("by", com.deskpet.eyes.core.quiet.QuietModeStore.BY_AUTO),
+                    )
+                } catch (_: Exception) {
+                }
+                refreshWakeState()
+            }
+        }
+    }
     /** 记忆抽取专用后台线程：本地规则抽取，不调用模型、不产生费用。 */
     private val memExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "deskpet-memory").apply { isDaemon = true }
@@ -274,6 +303,7 @@ class VoiceSession(
     // ---- P5.1 家庭留言投递委托 ----
     private val deliveryDelegate = object : com.deskpet.eyes.core.household.HouseholdManager.DeliveryDelegate {
         override fun deliverInSession(text: String, messageIds: List<String>): Boolean {
+            if (quietNow()) return false
             val p = provider
             val ok = isActive && p is QwenOmniProvider && !userSpeaking && p.injectNotice(text)
             if (ok) {
@@ -285,6 +315,8 @@ class VoiceSession(
         }
 
         override fun deliverIdle(text: String, messageIds: List<String>): Boolean {
+            // Phase 9.6：安静模式不投递无明确时效要求的留言播报（canSpeakNow 亦有安静门控，双保险）
+            if (quietNow()) return false
             val pr = EngineHolder.proactive ?: return false
             if (!pr.canSpeakNow()) return false
             val ids = ArrayList(messageIds)
@@ -1020,13 +1052,13 @@ class VoiceSession(
         main.post {
             if (gen != generation || closing) return@post
             if (seq == lastCompletedResponseSeq && lastCompletedResponseSeq >= 0) {
-                addUsage(usage)
+                addUsage(usage, seq)
                 Log.i(TAG, "COMPLETE_TURN_DUP_SEQ seq=$seq")
                 return@post
             }
             lastCompletedResponseSeq = seq
             responseActive = false
-            addUsage(usage)
+            addUsage(usage, seq)
             lastActivity = SystemClock.elapsedRealtime()
             // Phase 7.1：语义门控保持安静的回答：不计数、不进入连续交流
             if (quietResponse) {
@@ -1231,6 +1263,181 @@ class VoiceSession(
         Log.i(TAG, "TURN_BARGE source=$source stop_ms=$stopMs peak=$peak echo=$echo count=$bargeWhilePlaying")
     }
 
+    // ---------------- Phase 9.6 安静模式 ----------------
+
+    /** 当前是否处于持续安静模式（含到期自动退出判断；隐私模式优先级更高，不在此判定）。 */
+    fun quietNow(): Boolean = com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)
+
+    fun quietJson(): JSONObject = com.deskpet.eyes.core.quiet.QuietModeStore.json(appCtx)
+
+    /**
+     * 进入持续安静（QUIET_UNTIL_MORNING）：
+     * 不回复确认、不播提示音，仅轻微表情反馈；关闭当前云端会话、丢弃未播放的普通回复、
+     * 阻止迟到的云端响应重新开始播报；随后只保留本地称呼词 KWS 监听。
+     */
+    private fun enterQuietMode(reason: String) {
+        com.deskpet.eyes.core.quiet.QuietModeStore.enter(appCtx, reason)
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "quiet_mode_enter",
+                meta = JSONObject().put("reason", reason)
+                    .put("resume_at", com.deskpet.eyes.core.quiet.QuietModeStore.json(appCtx).optLong("resume_at")),
+            )
+            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                appCtx, "quiet_mode_enter", JSONObject().put("reason", reason),
+                if (isActive) captureKey else "", if (isActive) captureTurnKey else "",
+            )
+        } catch (_: Exception) {
+        }
+        // 仅表情轻反馈（安静/闭眼式的收敛表情），不生成任何确认语音与提示音
+        try {
+            engine.setEmotion(Emotion.RELAXED, 0.45f, 1800L)
+            engine.lookAt(0f, 0.06f)
+        } catch (_: Exception) {
+        }
+        main.removeCallbacks(quietExpiryCheck)
+        main.postDelayed(quietExpiryCheck, 20_000L)
+        if (isActive) {
+            // 丢弃尚未播放的普通回复；正在播放的自然收尾（用户未要求立即强停）
+            interruptedResponse = true
+            responseActive = false
+            quietResponse = true
+            try {
+                provider?.cancelResponse()
+            } catch (_: Exception) {
+            }
+            finishDeliveries(interrupted = true)
+            Log.i(TAG, "QUIET_MODE_ENTER reason=$reason stop_session")
+            stop("quiet_mode")
+        } else {
+            Log.i(TAG, "QUIET_MODE_ENTER reason=$reason idle")
+            refreshWakeState()
+        }
+    }
+
+    /**
+     * 退出安静模式（称呼词唤醒/触摸/调试/自动到期）：
+     * 恢复原有自然待机策略；不主动说早安、不播放任何声音、不补播积压的主动聊天。
+     */
+    fun exitQuietMode(by: String, refresh: Boolean = true) {
+        if (!quietNow()) return
+        com.deskpet.eyes.core.quiet.QuietModeStore.exit(appCtx, by)
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "quiet_mode_exit", meta = JSONObject().put("by", by),
+            )
+            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                appCtx, "quiet_mode_exit", JSONObject().put("by", by), "", "",
+            )
+        } catch (_: Exception) {
+        }
+        Log.i(TAG, "QUIET_MODE_EXIT by=$by")
+        // 轻微表情反馈即可；自动恢复时连表情都不给（不主动打扰）
+        if (by != com.deskpet.eyes.core.quiet.QuietModeStore.BY_AUTO) {
+            try {
+                engine.setEmotion(Emotion.HAPPY, 0.4f, 1200L)
+            } catch (_: Exception) {
+            }
+        }
+        main.removeCallbacks(quietExpiryCheck)
+        onStateChanged?.invoke(state)
+        if (refresh) refreshWakeState()
+    }
+
+    /** 安静模式待机：仅本地称呼词 KWS（朵朵/小朵/你好朵朵…），不跑 VAD、不建云端会话、不录音。 */
+    private fun startQuietListening() {
+        if (!hasMicPermission()) {
+            setState(State.IDLE)
+            onNotice?.invoke("安静模式：麦克风不可用，点一下屏幕可恢复")
+            return
+        }
+        wake.keywordsPinyin = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+        wake.threshold = settings.wakeThreshold
+        wake.score = settings.wakeScore
+        val ok = wake.start(object : WakeWordEngine.Callback {
+            override fun onWake(keyword: String) = handleQuietWake(keyword)
+
+            override fun onError(message: String) {
+                Log.w(TAG, "QUIET_KWS_ERROR $message")
+                main.post {
+                    wakeListening = false
+                    quietListening = false
+                    if (state == State.LOCAL_LISTENING) setState(State.IDLE)
+                    // 可见恢复入口：绝不偷偷回退为环境声音全量上传
+                    onNotice?.invoke("安静模式：唤醒不可用，点一下屏幕也能恢复")
+                    scheduleQuietRetry(message)
+                }
+            }
+        })
+        if (ok) {
+            quietKwsRetry = 0
+            quietListening = true
+            wakeListening = true
+            setState(State.LOCAL_LISTENING)
+            Log.i(TAG, "QUIET_LISTENING threshold=${settings.wakeThreshold} score=${settings.wakeScore}")
+        } else {
+            onNotice?.invoke("安静模式：唤醒初始化失败，点一下屏幕恢复")
+            scheduleQuietRetry("start_failed")
+        }
+    }
+
+    /** 称呼词唤醒恢复：退出安静模式并直接进入云端会话（唤醒时保留预录缓冲，完整问题不丢字）。 */
+    private fun handleQuietWake(keyword: String, useMock: Boolean = false) {
+        if (alarmRinging) return
+        exitQuietMode(com.deskpet.eyes.core.quiet.QuietModeStore.BY_NAME, refresh = false)
+        handleWake(keyword, useMock = useMock, fromQuietWake = true)
+    }
+
+    /** 安静模式 KWS 初始化失败有限退避重试；不成功后保持可见的触摸恢复入口。 */
+    private fun scheduleQuietRetry(reason: String) {
+        if (quietKwsRetry >= 4) {
+            Log.w(TAG, "QUIET_RETRY_EXHAUSTED reason=$reason")
+            return
+        }
+        if (!appForeground || isActive || alarmRinging) return
+        if (!com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) return
+        quietKwsRetry++
+        val delay = minOf(1500L shl (quietKwsRetry - 1), 8000L)
+        Log.i(TAG, "QUIET_RETRY_SCHEDULE attempt=$quietKwsRetry delay_ms=$delay reason=$reason")
+        main.postDelayed({
+            if (appForeground && !isActive && !alarmRinging &&
+                com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx) &&
+                !quietListening && hasMicPermission()
+            ) {
+                startQuietListening()
+            }
+        }, delay)
+    }
+
+    /** 三类用户意图分类：持续安静（C）/ 普通暂停（A）/ 正常结束（B）。明确短指令本地可靠处理。 */
+    private enum class UserCmd { PAUSE, END, QUIET, NONE }
+
+    private fun classifyUserCommand(text: String): UserCmd {
+        // 否定/转述/引用/讨论/翻译语境整体降级为普通话语：不暂停、不结束、不进安静
+        val t = normalizeEndText(text)
+        if (t.isNotEmpty() && QUIET_GUARD_PATTERNS.any { t.contains(it) }) return UserCmd.NONE
+        if (isQuietCommand(text)) return UserCmd.QUIET
+        if (isStopCommand(text)) return UserCmd.PAUSE
+        if (isEndPhrase(text)) return UserCmd.END
+        return UserCmd.NONE
+    }
+
+    /**
+     * Phase 9.6 持续安静指令（C 类）：「闭嘴/别说了/安静一下/别打扰我/我们先聊天你别插嘴」等。
+     * 排除否定、转述、引用、讨论、翻译语境（“他说让我闭嘴”“你不要闭嘴”“地方很安静”“怎么翻译”）。
+     */
+    private fun isQuietCommand(text: String): Boolean {
+        val t = normalizeEndText(text)
+        if (t.isEmpty()) return false
+        // 否定/转述/引用/讨论/翻译语境：绝不进入安静模式
+        if (QUIET_GUARD_PATTERNS.any { t.contains(it) }) return false
+        val core = END_NAME_PREFIX.replace(END_NAME_SUFFIX.replace(t, ""), "")
+            .trim().trimEnd(*END_TRAILING_PARTICLES)
+        if (core.isEmpty()) return false
+        if (core in QUIET_EXACT) return true
+        return QUIET_CONTAINS.any { core.contains(it) }
+    }
+
     /**
      * Phase 7.1 语义门控：模型调用 stay_quiet，判定当前话语不是在和朵朵说话。
      * 立即停播/丢弃本轮音频与文字，避免误响应；不把本轮计入有效对话。
@@ -1332,6 +1539,38 @@ class VoiceSession(
             .put("gate_armed", semanticGateArmed).put("turns", turns)
     }
 
+    // ---- Phase 9.6 安静模式调试（仅 Debug 构建） ----
+
+    fun debugEnterQuiet(): JSONObject {
+        enterQuietMode("debug")
+        return quietJson().put("ok", true)
+    }
+
+    fun debugExitQuiet(): JSONObject {
+        exitQuietMode(com.deskpet.eyes.core.quiet.QuietModeStore.BY_DEBUG)
+        return quietJson().put("ok", true)
+    }
+
+    /** 调试：验证三类意图分类（不建会话、零费用）。 */
+    fun debugClassifyCmd(text: String): JSONObject =
+        JSONObject().put("ok", true).put("text", text)
+            .put("cmd", classifyUserCommand(text).name.lowercase())
+
+    /** 调试：指定恢复时刻（配合 DevClock 注入验证次日自动恢复，不改手机系统时间）。 */
+    fun debugSetQuietUntil(ms: Long): JSONObject {
+        com.deskpet.eyes.core.quiet.QuietModeStore.enter(
+            appCtx, "debug_test", untilMs = ms, by = com.deskpet.eyes.core.quiet.QuietModeStore.BY_DEBUG,
+        )
+        main.removeCallbacks(quietExpiryCheck)
+        main.postDelayed(quietExpiryCheck, 10_000L)
+        return quietJson().put("ok", true)
+    }
+
+    fun debugSetQuietHour(h: Int, m: Int = 0): JSONObject {
+        com.deskpet.eyes.core.quiet.QuietModeStore.setResumeTime(appCtx, h, m)
+        return quietJson().put("ok", true)
+    }
+
     /** P4.11 「停一下/等一下/别说了」：立即停播并取消当前回答，且取消紧随其后的一次回答。 */
     fun triggerStopCommand(text: String): JSONObject {
         val speakingNow = state == State.SPEAKING || audio.isPlaying || responseActive
@@ -1405,6 +1644,17 @@ class VoiceSession(
     private fun deliverAsyncResult(job: AsyncJob): Boolean {
         // Phase 8：终端来源的异步结果由对应终端回答/播报，绝不能在手机语音播报
         if (job.origin.isNotBlank() && job.origin != "voice") return true
+        // Phase 9.6：安静模式屏蔽非必要主动播报（结果保留，用户主动询问时再提供）
+        if (quietNow()) {
+            Log.i(TAG, "ASYNC_DELIVER_DROPPED_QUIET job=${job.id}")
+            try {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                    "async_result_dropped", meta = JSONObject().put("why", "quiet_mode"),
+                )
+            } catch (_: Exception) {
+            }
+            return false
+        }
         val text = asyncText(job.query, job.summary, job.error, job.sources)
         val p = provider
         if (isActive && p is QwenOmniProvider && p.injectNotice(text)) {
@@ -1431,6 +1681,11 @@ class VoiceSession(
 
     /** 投递应用重启/离开前台期间完成的异步结果；返回成功投递条数。 */
     fun drainAsyncResults(): Int {
+        // Phase 9.6：安静期间不补播积压的异步结果通知
+        if (quietNow()) {
+            Log.i(TAG, "ASYNC_DRAIN_SKIPPED_QUIET pending=${AsyncTaskCenter.pendingJobs().size}")
+            return 0
+        }
         var n = 0
         for (j in AsyncTaskCenter.pendingJobs()) {
             val text = asyncText(j.optString("query"), j.optString("summary"), "", j.optInt("sources", 0))
@@ -1480,6 +1735,11 @@ class VoiceSession(
         appForeground = true
         settings = VoiceStore(appCtx).load()
         refreshWakeState()
+        // Phase 9.6：安静模式跨前后台/进程重建仍有效；回到前台时挂到期检查与恢复调度
+        main.removeCallbacks(quietExpiryCheck)
+        if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            main.postDelayed(quietExpiryCheck, 20_000L)
+        }
         // 完成于后台的异步查询结果：回到前台后投递
         main.postDelayed({
             try {
@@ -1594,10 +1854,19 @@ class VoiceSession(
         if (settings.privacyMode) {
             stopDesktopOnly()
             stopWakeOnly()
+            quietListening = false
             setState(State.PRIVACY)
             Log.i(TAG, "PRIVACY_MODE on")
             return
         }
+        // Phase 9.6：安静模式优先级高于普通待机——只保留本地称呼词 KWS；
+        // 普通环境声/电视/旁人聊天不建云端会话、不录音、不写聊天与记忆
+        if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            stopDesktopOnly()
+            if (!quietListening) startQuietListening()
+            return
+        }
+        quietListening = false
         // P4.0 DESKTOP 模式优先：本地采集常开；默认用本地称呼词门控，避免电视/视频声音触发云端会话
         if (settings.desktopMode) {
             stopWakeOnly()
@@ -1674,6 +1943,7 @@ class VoiceSession(
 
     private fun stopWakeOnly() {
         wakeListening = false
+        quietListening = false
         try {
             wake.stop()
         } catch (_: Exception) {
@@ -1867,6 +2137,11 @@ class VoiceSession(
         if (alarmRinging) return
         settings = VoiceStore(appCtx).load()
         if (settings.privacyMode) return
+        // Phase 9.6：安静期间称呼词命中 → 恢复交互并进入会话（环境声路径在此模式下本不开启）
+        if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            handleQuietWake(keyword, useMock = useMock)
+            return
+        }
         lastActivity = SystemClock.elapsedRealtime()
         wakeNameConfirmed = true
         pendingPreroll = ByteArray(0)
@@ -1907,6 +2182,11 @@ class VoiceSession(
         if (alarmRinging) return
         settings = VoiceStore(appCtx).load()
         if (settings.privacyMode) return
+        // Phase 9.6：安静模式屏蔽普通环境声触发（绝不因聊天/电视/视频重新开口或上云）
+        if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            Log.i(TAG, "DESKTOP_SPEECH_IGNORED_QUIET peak=$peak")
+            return
+        }
         lastActivity = SystemClock.elapsedRealtime()
         pendingPreroll = preroll
         try {
@@ -2346,18 +2626,35 @@ class VoiceSession(
         return """{"ok":true,"threshold":${s.wakeThreshold},"score":${s.wakeScore},"note":"需要重启唤醒引擎生效"}"""
     }
 
-    private fun handleWake(keyword: String, useMock: Boolean) {
+    private fun handleWake(keyword: String, useMock: Boolean, fromQuietWake: Boolean = false) {
         main.post {
             if (state != State.LOCAL_LISTENING && state != State.IDLE) return@post
             if (alarmRinging) return@post
             settings = VoiceStore(appCtx).load()
             if (settings.privacyMode) return@post
+            // Phase 9.6：安静模式下普通环境声触发不上云；称呼词恢复的唤醒经 handleQuietWake 先退出安静
+            if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+                Log.w(TAG, "WAKE_IGNORED_IN_QUIET keyword=$keyword")
+                return@post
+            }
             lastActivity = SystemClock.elapsedRealtime()
-            Log.i(TAG, "WAKE_HANDOFF keyword=$keyword mock=$useMock")
+            Log.i(TAG, "WAKE_HANDOFF keyword=$keyword mock=$useMock quiet=$fromQuietWake")
             wakeNameConfirmed = true
             EventBus.emit(EventBus.Types.VOICE_WAKE_DETECTED, JSONObject().put("keyword", keyword))
             setState(State.WAKE_DETECTED)
             engine.setEmotion(Emotion.CURIOUS, 0.8f, 900)
+            // Phase 9.6：安静模式称呼词恢复——若 KWS 采集流已不在运行（调试注入等场景），
+            // fromWake 会话将没有麦克风来源且可能阻塞音频交接；此时改走独立采集路径（与触摸唤醒一致）。
+            val wakeStreaming = wake.running
+            if (fromQuietWake && !wakeStreaming) {
+                stopWakeOnly()
+                if (useMock) {
+                    startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
+                } else {
+                    startWith({ QwenOmniProvider() }, settings.model, fromWake = false)
+                }
+                return@post
+            }
             wake.beginHandoff()
             if (useMock) {
                 startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = true)
@@ -2392,6 +2689,10 @@ class VoiceSession(
         if (settings.privacyMode) {
             onNotice?.invoke("隐私模式已开启，麦克风不可用")
             return false
+        }
+        // Phase 9.6：触摸恢复安静模式（隐私模式优先，不可经触摸恢复解除隐私模式）
+        if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            exitQuietMode(com.deskpet.eyes.core.quiet.QuietModeStore.BY_TOUCH, refresh = false)
         }
         if (!settings.isConfigured()) {
             onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
@@ -2495,6 +2796,7 @@ class VoiceSession(
         captureTurnAssistant = StringBuilder()
         capturePrevUserText = ""
         lastCompletedResponseSeq = -1
+        usageCountedKeys.clear()
         // Phase 9.5.1 P0-2：跨会话彻底清理挂起/重试状态，旧会话的迟到回调与挂起用量
         // 不得污染新会话（completeAnsweredTurn 另有 generation+seq 双重绑定兜底）
         pendingAnsweredUsage = null
@@ -2704,7 +3006,10 @@ class VoiceSession(
                 meta = JSONObject().put("reason", reason).put("turns", endedTurns).put("from_wake", fromWake),
             )
             // VAD 触发但整场没有任何用户转录、也没有回答：记为疑似误触发（可能是电视/噪声，非人工确认）
-            if (fromWake && !anyUserTranscript && endedTurns == 0 && reason != "stay_quiet" && reason != "user" && reason != "destroy") {
+            // quiet_mode 不算误触发（用户明确说了闭嘴）
+            if (fromWake && !anyUserTranscript && endedTurns == 0 && reason != "stay_quiet" && reason != "user" &&
+                reason != "destroy" && reason != "quiet_mode"
+            ) {
                 com.deskpet.eyes.core.metrics.RuntimeStats.event("suspected_false_trigger", meta = JSONObject().put("reason", reason))
             }
         } catch (_: Exception) {
@@ -2801,7 +3106,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"quiet_mode":${quietNow()},"quiet_listening":$quietListening,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly,"quiet":${quietJson()}}"""
 
     fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
         val tmp = WakeWordEngine(appCtx)
@@ -3193,7 +3498,10 @@ class VoiceSession(
                     lastActivity = SystemClock.elapsedRealtime()
                     if (!final) {
                         // Phase 7.12：识别预览阶段就提前检索相关记忆，缩短「回答开始前记忆尚未注入」的窗口
-                        refreshContextForUserText(text, 700L)
+                        // Phase 9.6：Mock/测试会话同样不刷新真实记忆上下文
+                        if (!com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) {
+                            refreshContextForUserText(text, 700L)
+                        }
                     }
                     if (final) {
                         anyUserTranscript = true
@@ -3208,6 +3516,27 @@ class VoiceSession(
                                 )
                             }
                         } catch (_: Exception) {
+                        }
+                        // Phase 9.6：三类意图分类——「持续安静」(C 类)优先于停播/结束判定；
+                        // 识别后只落一条指令记录，不进入记忆/人格/主动关怀，不产生任何确认语音
+                        if (classifyUserCommand(text) == UserCmd.QUIET) {
+                            store.addMessage(sessionId, "user", text)
+                            try {
+                                com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                                    "quiet_command",
+                                    meta = JSONObject().put("text_len", text.length)
+                                        .put("speaking", state == State.SPEAKING || audio.isPlaying || responseActive),
+                                )
+                                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                                    appCtx, "quiet_command",
+                                    JSONObject().put("text_len", text.length),
+                                    captureKey, captureTurnKey,
+                                )
+                            } catch (_: Exception) {
+                            }
+                            Log.i(TAG, "QUIET_COMMAND_DETECTED len=${text.length}")
+                            enterQuietMode("user_voice")
+                            return@post
                         }
                         val msgUuid = store.addMessage(sessionId, "user", text)
                         // Phase 9.1：最终转录事件（时序还原：speech_started → transcript → response_created）
@@ -3311,17 +3640,22 @@ class VoiceSession(
                             setState(State.LISTENING)
                             Log.i(TAG, "USER_END_DURING_SPEAK len=${text.length}")
                         }
+                        // Phase 9.6：Mock/测试会话的用户文本也不污染人格、主动关怀与上下文
+                        // （与记忆管线同一判定：会话级 testSession 或非 real 数据类）
+                        val protectedTurn = com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()
                         // P4.7 人格情绪随交互事件变化（本地规则，不调用模型）
-                        val ev = persona.classify(text)
-                        persona.onEvent(ev, text)
-                        // P4.11 对话事件即时驱动表情（复用现有动态表情引擎，低强度短保持，避免机械夸张）
-                        try {
-                            reactToUserEvent(ev, text)
-                        } catch (_: Exception) {
+                        if (!protectedTurn) {
+                            val ev = persona.classify(text)
+                            persona.onEvent(ev, text)
+                            // P4.11 对话事件即时驱动表情（复用现有动态表情引擎，低强度短保持，避免机械夸张）
+                            try {
+                                reactToUserEvent(ev, text)
+                            } catch (_: Exception) {
+                            }
                         }
                         // P4.8 条件提醒命中 / 主动提议的简短确认（好啊 / 不用了）
                         val proactive = EngineHolder.proactive
-                        if (proactive != null) {
+                        if (proactive != null && !protectedTurn) {
                             val userText = text
                             memExec.execute {
                                 try {
@@ -3370,7 +3704,7 @@ class VoiceSession(
                         // 只有真实回答开始后才执行记忆处理（避免之前测试音频写入真实记忆的问题）
                         // Phase 9.3/9.5：Mock/测试（含 audio_test 注入音频）会话用户文本绝不进入真实记忆管线，
                         // 以会话级测试标志判定，防止测试内容污染长期记忆/画像/人格
-                        val skipMemForMock = com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()
+                        val skipMemForMock = protectedTurn
                         if (skipMemForMock) {
                             try {
                                 com.deskpet.eyes.core.capture.CaptureStore.addEvent(
@@ -3397,7 +3731,7 @@ class VoiceSession(
                             processTurnMemory(ref, memText, turnIdForMem, ownerForMem, captureKey, captureTurnKey)
                         }
                         // Phase 7.4：用当前这句话刷新记忆检索上下文（下一轮/后续回答生效）
-                        refreshContextForUserText(text, 900L)
+                        if (!protectedTurn) refreshContextForUserText(text, 900L)
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))
                         if (!stopHandled && isEndPhrase(text)) {
                             endRequested = true
@@ -3411,6 +3745,16 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    // Phase 9.6：已识别「闭嘴」后迟到的回答不再开始播报（防 smart_turn_v2 竞态漏音）
+                    if (quietNow()) {
+                        try {
+                            p.cancelResponse()
+                        } catch (_: Exception) {
+                        }
+                        responseActive = false
+                        quietResponse = true
+                        return@post
+                    }
                     responseSeq++
                     lastActivity = SystemClock.elapsedRealtime()
                     // 被「停一下」指令打断后，紧随其后的这一次回答直接取消，不再出声
@@ -3449,7 +3793,7 @@ class VoiceSession(
 
             override fun onAudio(pcm: ByteArray) {
                 if (!alive()) return
-                if (quietResponse) return
+                if (quietResponse || quietNow()) return
                 downlinkBytes += pcm.size
                 responseDownBytes += pcm.size
                 val ck = captureKey
@@ -3504,7 +3848,7 @@ class VoiceSession(
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
-                    if (quietResponse) return@post
+                    if (quietResponse || quietNow()) return@post
                     if (final) {
                         captureTurnAssistant.append(text)
                         store.addMessage(sessionId, "assistant", text)
@@ -3529,8 +3873,8 @@ class VoiceSession(
                     // 旧回复的迟到回调不得作用于下一轮。
                     if (responseSeq == lastCompletedResponseSeq && lastCompletedResponseSeq >= 0) {
                         // 迟到重复 done（同一 response 的快速 done 已走补完成路径）：
-                        // 仅补记真实用量，绝不重复完成
-                        addUsage(usage)
+                        // 仅补记真实用量（按 seq 幂等，绝不重复累计），绝不重复完成
+                        addUsage(usage, responseSeq)
                         responseActive = false
                         Log.i(TAG, "RESPONSE_DONE_DUP_SEQ seq=$responseSeq")
                         return@post
@@ -3763,12 +4107,19 @@ class VoiceSession(
 
     // ---------------- 用量统计 ----------------
 
-    private fun addUsage(usage: String?) {
+    private fun addUsage(usage: String?, seq: Int = -1) {
         if (usage.isNullOrBlank()) return
         // Mock 会话不计入真实用量与费用统计
         val model = activeModel.ifBlank { settings.model }
         if (model.startsWith("mock") || provider is MockRealtimeProvider) return
         usageJson = usage
+        // Phase 9.6：按「会话+response序号」幂等——同一 response 的快速 done/迟到真实 done/重试补完成
+        // 可能多次到达，但绝不重复累计 Token；首次未携带 usage 时后续补齐不受影响（key 不同）
+        val key = if (seq >= 0) "s$sessionId:r$seq" else "h${usage.hashCode()}"
+        if (!usageCountedKeys.add(key)) {
+            Log.i(TAG, "USAGE_DEDUP seq=$seq key=$key")
+            return
+        }
         try {
             val o = JSONObject(usage)
             tokenSeen = true
@@ -3894,10 +4245,10 @@ class VoiceSession(
         /** 短词/易误触发词：只在整个说法（去掉称呼和语气词后）完全匹配时才算结束。 */
         private val END_PHRASES_EXACT = setOf(
             "安静", "停", "停下", "停止", "停一下", "你停一下", "你先停一下", "先停一下",
-            "够了", "可以了", "可以了谢谢", "行了", "好了", "好了好了", "好啦好啦",
+            "够了", "可以了", "可以了谢谢", "行了", "好了", "好了好了", "好啦好啦", "好了，谢谢", "好了谢谢",
             "挂了", "睡", "睡吧", "休息", "白白", "退下",
             // 告别短句（避免“明天见客户”等正常句子误触发）
-            "明天见", "那明天见", "回头见", "下次聊", "改天聊", "再会", "回见", "好梦",
+            "明天见", "那明天见", "回头见", "下次聊", "下次再聊", "改天聊", "再会", "回见", "好梦",
             "先挂了", "我先挂了", "我撤了", "一边去", "你一边去",
             "安静点", "安静一点", "你安静点", "你安静一点", "安静吧",
             // 英文短词
@@ -3921,7 +4272,7 @@ class VoiceSession(
         private val END_PHRASES_CONTAINS = setOf(
             // 原有
             "拜拜", "再见", "晚安", "不聊了", "结束聊天", "退下吧", "先这样", "没事了",
-            "结束对话", "闭嘴", "别说了", "不用了", "走开", "别吵", "不想聊了", "我走了",
+            "结束对话", "别说了", "不用了", "走开", "别吵", "不想聊了", "我走了",
             // 告别/收尾
             "不聊啦", "不聊喽", "结束吧", "结束啦", "就这样吧", "那就这样",
             "我要走了", "先走了", "我得走了", "先撤了", "早点休息",
@@ -3930,10 +4281,45 @@ class VoiceSession(
             "先忙吧", "先忙去吧", "去忙吧", "你忙吧", "你忙你的", "你可以走了",
             "不打扰你", "不打扰了",
             "别说话", "别讲话", "不要说话", "不要说了", "别念了", "住口",
-            "安静一下", "安静一会", "安静会儿", "别烦我",
+            "别烦我",
             // 英文短语
             "bye bye", "bye-bye", "byebye", "goodbye", "good-bye", "good night", "goodnight",
-            "see you", "shut up",
+            "see you",
+        )
+
+        /**
+         * Phase 9.6 持续安静指令（C 类）：整句（去称呼/语气词后）精确匹配才进入安静模式。
+         * 与 A 类（停一下/等一下/让我想想/我还没说完/你先听我说）严格区分。
+         */
+        private val QUIET_EXACT = setOf(
+            "闭嘴", "你闭嘴", "闭上嘴", "闭嘴吧",
+            "别说了", "先别说了", "你先别说话", "你别说了", "不要再说了",
+            "别说话", "先别说话", "你别说话", "不要说话", "不要再说话",
+            "安静", "安静点", "安静一点", "你安静点", "你安静一点", "安静吧",
+            "安静一下", "安静一会", "安静一会儿", "你先安静一会儿",
+            "别打扰我", "不要打扰我", "别烦我", "别插嘴", "你先别插嘴",
+            "住口", "别出声", "别做声", "shut up",
+        )
+
+        /** 持续安静：包含匹配（适合带场景说明的自然表达）。 */
+        private val QUIET_CONTAINS = setOf(
+            "我在看电视", "我在看剧", "别打扰我们", "我们在聊天", "我们在说话",
+            "我现在不想跟你聊", "我现在不想聊天", "不想跟你聊天", "不想跟你说话",
+            "不要再说了", "别再说了", "不要插嘴", "别打岔",
+        )
+
+        /**
+         * 持续安静指令的排除语境：否定（你不要闭嘴/不用安静）、转述引用（他说让我闭嘴）、
+         * 讨论（电视剧里那个人为什么让他闭嘴）、翻译造句（这句话怎么翻译）、客观描述（地方很安静）。
+         */
+        private val QUIET_GUARD_PATTERNS = listOf(
+            "他说", "她说", "他们说", "人家说", "谁说",
+            "电视剧", "电影", "剧里", "电影里", "书里", "书中", "台词", " quote",
+            "翻译", "什么意思", "什么意思", "怎么翻译", "如何翻译", "造句", "例句", "这句话", "怎么说",
+            "不要闭嘴", "别闭嘴", "不用闭嘴", "不用安静", "不要安静", "别安静", "不许安静",
+            "没有让", "没有要", "我没让", "我没有", "我不是让", "不是让",
+            "地方很安静", "很安静", "真安静", "好安静", "这么安静", "特别安静",
+            "为什么让", "凭什么让", "怎么让",
         )
         /** Phase 7.11 自然唤醒交互：单叫名字时自然回应并聆听；名字后直接跟问题则直接回答，不重复应答。 */
         private const val WAKE_INTERACTION_HINT = "\n\n【被叫名字时的回应方式】\n如果用户只是叫了你的名字（例如只说“朵朵”）而没有别的内容，自然简短地回应一声（如“嗯？”“我在呀”“怎么啦”），然后安静等对方继续说，不要追问“什么事”；如果叫名字后面直接跟了问题、请求或连续说出的指令（如“朵朵，帮我查一下天气”“朵朵，现在几点了”），直接回答该问题或执行请求，不要先重复“我在”。"

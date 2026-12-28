@@ -1316,3 +1316,43 @@ qwen-audio-3.1-realtime-flash smart_turn_v2 行为：response 可早于用户转
 
 ### 工具
 tools/phase95/{p951b_budget_audit,p954_race_sim,p955_mem_audit,p955b_mem_stats,p956_sandbox_cross}.py；结果 tools/output/p95/mem_audit/、sandbox_cross.json。budget.py 升级 v2（phase94）。
+
+## Phase 9.6（2026-12-28）自然唤醒、会话结束与持久化安静模式
+
+### 安静模式设计（QUIET_UNTIL_MORNING，独立于 VoiceSession 状态机）
+- 新增 core/quiet/QuietModeStore：SharedPreferences 持久化 active/entered_at/resume_at/reason/resume_by/resume_hour(默认07:00,可调)；严格下一个本地自然日 07:00 恢复（非固定24h）；应用重启/进程重建/手机重启/前后台切换均有效；Realtime 会话结束不解除；到期静默退出（不说早安、不补播积压），由 quietExpiryCheck 调度恢复自然待机。
+- 优先级：闹钟响铃 > 隐私模式 > 安静模式 > 桌面模式 > 普通唤醒（隐私不可被安静恢复解除）。
+- 待机行为：安静期间仅本地 sherpa-onnx KWS（41 个称呼词），不跑 VAD、不建云端会话、不录音、不写聊天/记忆/画像/日记；KWS 命中→退出安静+直接进会话（唤醒流可用时沿用预录交接）；KWS 初始化失败有限退避重试并保留可见触摸恢复入口，绝不回退环境声全量上传。
+- 恢复路径：称呼词唤醒(name_wake)/触摸 start()(touch)/自动到期(auto_expire)/调试(debug)；进入/退出仅表情轻反馈，无确认语音无提示音。
+
+### 三类意图分类（本地零费用）
+- classifyUserCommand：QUIET/PAUSE/END/NONE；持续安静词表（闭嘴/别说了/安静一下/别打扰我/别插嘴/住口/shut up 等精确+包含匹配）；否定/转述/引用/讨论/翻译守卫（他说/电视剧/翻译/不要闭嘴/没有让/很安静等）命中一律降级为普通话语。
+- A 类（停一下/等一下/先等等→pause，不持续安静）与 B 类（拜拜/晚安/没事了/好了谢谢→end）保持原语义；原 stop/end 词表中重叠的 闭嘴/别说了/安静一下 归 C 类。
+
+### 进入安静的严格行为
+- 关云端会话(reason=quiet_mode)、cancelResponse、丢弃未播放回复、quietResponse 阻断迟到 onAudio/onAssistantTranscript/onResponseStarted（防 smart_turn_v2 竞态漏音）；正在播放的自然收尾（用户未要求立即强停）；只落一条指令消息，不进记忆/人格/主动关怀。
+- 安静门控：主动关怀 ProactiveManager.speak/canSpeakNow、自主智能体 AgentRuntime.check(quiet_mode)、异步结果 deliverAsyncResult/drainAsyncResults、家庭留言 deliverInSession/deliverIdle。
+
+### 附带修复
+1. addUsage 幂等：按 sessionId+responseSeq 去重（usageCountedKeys），快速done/迟到真实done/重试补完成绝不重复累计 Token，首次无usage后续补齐不受影响。
+2. 测试数据防污染：messages 表新增 data_class 列（DB v12，历史默认 real）；ChatStore 按采集类写入；WorldState/ReflectionEngine 查询过滤 COALESCE(data_class,'real')='real'；Mock/audio_test 会话不再刷新人格/主动关怀/记忆上下文（protectedTurn 统一判定）。
+3. WakeWordEngine 原生竞态（本轮实锤修复）：releaseShared 因 `|| spotter != null` 恒真，在安静模式独立 KWS 解码期间释放 spotter → deskpet-walk 线程 SIGSEGV（3 次崩溃实锤，fault addr 0x0）；prepareShared 配置变更前未停采集线程；stop() join(500) 超时后并发 reset。修复：releaseShared 仅当 spotter===shared 才清引用；prepareShared 先 stop()；stop() 先停录音再 join(2000)，线程存活跳过 reset；新增 decodeLock 串行化 采集/feedShared/detectFile 全部 sherpa 调用。
+4. 调试命令：voice quiet state|on|off|hour H[:M]|testuntil ms|test <text>（分类零费用）；server alarm ring/stop/snooze/status；task cancel（清理隔离测试闹钟）。wake kws <file> 加入慢命令后台执行。
+
+### 自动化验证（vivo 真机，tools/phase96/）
+- A 分类 p960：49/49 PASS（持续安静20例/暂停6/结束8/否定转述引用翻译9/普通聊天4+1/边界1）。
+- B 状态恢复 p961：19/19 PASS——进入/会话结束不解除(end_reason=quiet_mode)/进程重建/前后台/称呼词恢复/触摸恢复(逻辑+真实tap)/testuntil自动到期/DevClock+1天次日恢复/隐私优先级(双向)/闹钟响铃停止后仍安静/最终正常待机恢复。
+- D 背景声 p962：7/7 PASS——新闻联播4段离线KWS零误唤醒；安静窗口75s真实环境对照：新增云端会话0/采集0/记忆0/声纹统计不变/聊天0。
+- E 闹钟 p963：7/7 PASS——安静下正常响铃/贪睡/停止后仍安静；隔离测试任务已取消无遗留。
+- F 竞态 p964：9/9 PASS——会话中 quiet 停播无残留/CONNECTING进入无复活/主动关怀拦截/异步drain跳过/闹钟结束不解安静/零用量零记录。
+- C 物理播放 p965：NOT TESTED（S12A 音箱不在线，网络不可达；脚本已就绪，用户回家后 python tools/phase96/p965_physical.py 即可，约2轮真实问答）。
+
+### 真机调试基础设施教训
+- PowerShell 直接 adb 发中文/含空格广播会丢引号（cmd 只收到首词）——调试命令必须走 python subprocess 列表参数。
+- vivo OriginOS：后台进程数秒内被杀（dumpsys topResumedActivity 精确判前台再补 am start）；logcat 主缓冲极小（~256KiB）且 adb logcat -G 16M 会损坏 logd 主缓冲（failed to get readable sizes，重启才恢复）——禁止扩缓冲，取证改 DB/行为断言。
+
+### 预算
+本轮真实云端消耗：B6触摸恢复/唤醒恢复等数次短会话（秒级挂断，无有效轮次），增量约 ¥0.1 内；Mock/离线为主。累计以 tools/output/budget_94.json 账本为准（上轮结余 ¥2.24）。
+
+### Git
+待提交（本段追加后提交双仓库）。

@@ -130,6 +130,11 @@ class AgentRuntime private constructor(private val ctx: Context) {
             lastSkippedReason = "voice_active"
             return
         }
+        // Phase 9.6：安静模式不做主动思考/主动聊天/反思播报（到期自动恢复，闹钟等本地任务不受影响）
+        if (!force && com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            lastSkippedReason = "quiet_mode"
+            return
+        }
         // 免打扰/睡前不做后台思考（省电，也不产生费用）
         if (!force && DevClock.hour() in 1..6) {
             lastSkippedReason = "night"

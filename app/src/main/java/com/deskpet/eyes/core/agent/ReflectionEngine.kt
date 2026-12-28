@@ -243,13 +243,13 @@ class ReflectionEngine(private val ctx: Context) {
             .put("tokens", r.tokensIn + r.tokensOut)
     }
 
-    /** 近窗口内的用户消息（带说话人），用于复盘。 */
+    /** 近窗口内的用户消息（带说话人），用于复盘。Phase 9.6：只统计真实数据类，测试消息不入反思/日记。 */
     private fun userMessagesSince(since: Long, limit: Int): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
         try {
             DeskPetDb.get(appCtx).readableDatabase.rawQuery(
                 "SELECT speaker,text FROM messages WHERE role='user' AND deleted_at IS NULL AND ts>=? " +
-                    "ORDER BY id DESC LIMIT ?",
+                    "AND COALESCE(data_class,'real')='real' ORDER BY id DESC LIMIT ?",
                 arrayOf(since.toString(), limit.toString()),
             ).use { c ->
                 while (c.moveToNext()) {

@@ -527,6 +527,11 @@ class ProactiveManager(
     /** 主动播报；返回 false 表示本机 TTS 不可用（调用方退化为表情互动）。需在主线程调用。 */
     fun speak(text: String, recordAsAssistant: Boolean): Boolean {
         if (text.isBlank()) return false
+        // Phase 9.6：安静模式禁止主动关怀/心情互动/反思播报等一切非必要主动出声
+        if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
+            Log.i(TAG, "PROACTIVE_SPEAK_SKIP quiet_mode")
+            return false
+        }
         // Phase 7.2：多音源互斥——语音会话进行中/闹钟响铃时不允许 TTS 同时播报
         if (EngineHolder.voice?.isActive == true || EngineHolder.alarm?.hasActive() == true) {
             Log.i(TAG, "PROACTIVE_SPEAK_SKIP busy")
@@ -630,11 +635,12 @@ class ProactiveManager(
         }
     }
 
-    /** 现在能否安全地开口（前台运行、无会话、无闹钟、不在播报中）。 */
+    /** 现在能否安全地开口（前台运行、无会话、无闹钟、不在播报中、非安静模式）。 */
     fun canSpeakNow(): Boolean =
         running && !ttsSpeaking &&
             EngineHolder.alarm?.hasActive() != true &&
-            EngineHolder.voice?.isActive != true
+            EngineHolder.voice?.isActive != true &&
+            !com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)
 
     private fun ensureTts() {
         if (tts != null) return

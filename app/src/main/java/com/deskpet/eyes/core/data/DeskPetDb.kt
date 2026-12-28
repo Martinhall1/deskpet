@@ -35,6 +35,7 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
         migrateV8toV9(db)
         migrateV9toV10(db)
         migrateV10toV11(db)
+        migrateV11toV12(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -49,6 +50,16 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
         if (oldVersion < 9) migrateV8toV9(db)
         if (oldVersion < 10) migrateV9toV10(db)
         if (oldVersion < 11) migrateV10toV11(db)
+        if (oldVersion < 12) migrateV11toV12(db)
+    }
+
+    /**
+     * v12（Phase 9.6）：messages 增加 data_class（real/mock/debug/audio_inject/...）。
+     * 自主智能体/日记/反思按数据类别过滤测试消息（9.5.1 查明：audio_test 消息仍入聊天库并污染反思），
+     * 不能只检查当前会话的 testSession 标志；历史行默认 real，不做大范围清理。
+     */
+    private fun migrateV11toV12(db: SQLiteDatabase) {
+        addColumn(db, "messages", "data_class TEXT NOT NULL DEFAULT 'real'")
     }
 
     /**
@@ -821,7 +832,7 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
     companion object {
         const val TAG = "DeskPetVoice"
         const val DB_NAME = "deskpet_chat.db"
-        const val DB_VERSION = 11
+        const val DB_VERSION = 12
 
         const val SANDBOX_NAME = "deskpet_mem6_sandbox.db"
         const val PREFS_SANDBOX = "deskpet_mem6"

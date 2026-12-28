@@ -48,7 +48,9 @@ class DebugReceiver : BroadcastReceiver() {
             // Phase 9.4 修复：文件喂入命令会停/启桌面监听并做整段离线检测，必须后台执行，
             // 主线程执行会卡死广播通道（实测 voice state 亦超时）
             cmd.startsWith("voice desktop feed ") || cmd.startsWith("voice kws feed ") ||
-            cmd.startsWith("voice desktop sim ")
+            cmd.startsWith("voice desktop sim ") ||
+            // Phase 9.6：整段离线 KWS 检测（10~30s 素材）耗时较长，放后台线程避免主线程 ANR
+            cmd.startsWith("wake kws ")
         if (slow) {
             Thread({
                 // Phase 9.4：慢命令串行化——并发执行会共享/竞争唤醒引擎与桌面监听状态导致死锁；
@@ -742,6 +744,20 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice endphrase ") ->
                 voice.debugEndPhrase(cmd.removePrefix("voice endphrase ").trim())
 
+            // Phase 9.6 安静模式（不建会话、零费用）：state/on/off/hour/testuntil/分类测试
+            cmd == "voice quiet state" ->
+                com.deskpet.eyes.core.quiet.QuietModeStore.json(context).put("ok", true).toString()
+            cmd == "voice quiet on" -> voice.debugEnterQuiet().toString()
+            cmd == "voice quiet off" -> voice.debugExitQuiet().toString()
+            cmd.startsWith("voice quiet hour ") -> {
+                val p = cmd.removePrefix("voice quiet hour ").trim().split(":")
+                voice.debugSetQuietHour(p.getOrNull(0)?.toIntOrNull() ?: 7, p.getOrNull(1)?.toIntOrNull() ?: 0).toString()
+            }
+            cmd.startsWith("voice quiet testuntil ") ->
+                voice.debugSetQuietUntil(cmd.removePrefix("voice quiet testuntil ").trim().toLongOrNull() ?: 0L).toString()
+            cmd.startsWith("voice quiet test ") ->
+                voice.debugClassifyCmd(cmd.removePrefix("voice quiet test ").trim()).toString()
+
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
             // Phase 9.1 统一上行统计（来源分布/拒绝/缓存丢弃）
@@ -1072,6 +1088,16 @@ class DebugReceiver : BroadcastReceiver() {
                     return """{"ok":false,"error":"bad_json"}"""
                 }
                 tm.create(args).toString()
+            }
+
+            // Phase 9.6：取消本地任务（清理隔离测试闹钟/贪睡计划）
+            rest.startsWith("cancel ") -> {
+                val args = try {
+                    org.json.JSONObject(rest.removePrefix("cancel ").trim())
+                } catch (_: Exception) {
+                    return """{"ok":false,"error":"bad_json"}"""
+                }
+                tm.cancel(args).toString()
             }
             else -> """{"ok":false,"error":"unknown_task_cmd"}"""
         }

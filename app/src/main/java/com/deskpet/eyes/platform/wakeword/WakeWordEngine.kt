@@ -54,6 +54,9 @@ class WakeWordEngine(private val ctx: Context) {
     @Volatile private var callback: Callback? = null
     private val pending = ArrayDeque<ByteArray>()
     private val pendingLock = Object()
+
+    /** Phase 9.6：串行化所有 sherpa-onnx 解码调用（sherpa 非线程安全）：实时采集线程 / feedShared / detectFile 共用。 */
+    private val decodeLock = Any()
     private var lastWakeAt = 0L
     private var gain = 1f
     /** 停止后的统计快照：重启监听清空统计后仍能取到上一轮测试结果。 */
@@ -360,24 +363,34 @@ class WakeWordEngine(private val ctx: Context) {
         }
         running = false
         handoff = false
-        val t = thread
-        thread = null
-        try {
-            t?.join(500)
-        } catch (_: InterruptedException) {
-        }
+        // Phase 9.6：先停录音打断阻塞中的 read，再等待采集线程退出；
+        // 线程未退出时绝不 reset spotter/stream —— 原生解码线程与 reset 并发会导致 SIGSEGV（deskpet-wake 段错误）
         try {
             record?.stop()
         } catch (_: Exception) {
+        }
+        val t = thread
+        thread = null
+        try {
+            t?.join(2000)
+        } catch (_: InterruptedException) {
+        }
+        val stillAlive = t?.isAlive == true
+        if (stillAlive) {
+            Log.w(TAG, "WAKE_STOP_THREAD_STUCK alive=true skip_spotter_reset")
         }
         try {
             record?.release()
         } catch (_: Exception) {
         }
         record = null
-        stream?.let {
+        if (!stillAlive) {
             try {
-                spotter?.reset(it)
+                synchronized(decodeLock) {
+                    stream?.let {
+                        spotter?.reset(it)
+                    }
+                }
             } catch (_: Exception) {
             }
         }
@@ -390,7 +403,9 @@ class WakeWordEngine(private val ctx: Context) {
         stop()
         releaseShared()
         try {
-            spotter?.release()
+            synchronized(decodeLock) {
+                spotter?.release()
+            }
         } catch (_: Exception) {
         }
         spotter = null
@@ -540,48 +555,51 @@ class WakeWordEngine(private val ctx: Context) {
                 continue
             }
             try {
-                val inferStartNs = System.nanoTime()
-                st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
-                var hitKeyword = ""
-                var hitKwDurMs = 0L
-                while (kws.isReady(st)) {
-                    kws.decode(st)
-                    val res = kws.getResult(st)
-                    val keyword = res.keyword
-                    if (keyword.isNotBlank()) {
-                        val ts = res.timestamps
-                        if (ts != null && ts.size >= 2) {
-                            hitKwDurMs = ((ts.last() - ts.first()) * 1000f).toLong().coerceAtLeast(0L)
+                // Phase 9.6：解码调用与 feedShared/detectFile 串行化（sherpa-onnx 非线程安全）
+                synchronized(decodeLock) {
+                    val inferStartNs = System.nanoTime()
+                    st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
+                    var hitKeyword = ""
+                    var hitKwDurMs = 0L
+                    while (kws.isReady(st)) {
+                        kws.decode(st)
+                        val res = kws.getResult(st)
+                        val keyword = res.keyword
+                        if (keyword.isNotBlank()) {
+                            val ts = res.timestamps
+                            if (ts != null && ts.size >= 2) {
+                                hitKwDurMs = ((ts.last() - ts.first()) * 1000f).toLong().coerceAtLeast(0L)
+                            }
+                            kws.reset(st)
+                            hitKeyword = keyword
+                            break
                         }
-                        kws.reset(st)
-                        hitKeyword = keyword
-                        break
                     }
-                }
-                val inferCostMs = (System.nanoTime() - inferStartNs) / 1_000_000L
-                synchronized(statsLock) {
-                    inferCount++
-                    inferSumMs += inferCostMs
-                    if (inferCostMs > inferMaxMs) inferMaxMs = inferCostMs
-                    inferMs.addLast(inferCostMs)
-                    while (inferMs.size > MAX_INFER_SAMPLES) inferMs.removeFirst()
-                }
-                if (hitKeyword.isNotBlank()) {
-                    val now = SystemClock.elapsedRealtime()
-                    val cooldown = if (testMode) TEST_COOLDOWN_MS else COOLDOWN_MS
-                    if (now - lastWakeAt < cooldown) {
-                        // 冷却期内忽略重复命中
-                    } else {
-                        lastWakeAt = now
-                        recordHit(hitKeyword, now, peak, g, hitKwDurMs)
-                        if (!testMode) handoff = true
-                        Log.i(
-                            TAG,
-                            "WAKE_DETECTED keyword=$hitKeyword test=$testMode " +
-                                "latency_ms=${now - (if (speechOnsetAt > 0) speechOnsetAt else now)} " +
-                                "raw_peak=$peak gain=${"%.2f".format(g)}",
-                        )
-                        callback?.onWake(hitKeyword)
+                    val inferCostMs = (System.nanoTime() - inferStartNs) / 1_000_000L
+                    synchronized(statsLock) {
+                        inferCount++
+                        inferSumMs += inferCostMs
+                        if (inferCostMs > inferMaxMs) inferMaxMs = inferCostMs
+                        inferMs.addLast(inferCostMs)
+                        while (inferMs.size > MAX_INFER_SAMPLES) inferMs.removeFirst()
+                    }
+                    if (hitKeyword.isNotBlank()) {
+                        val now = SystemClock.elapsedRealtime()
+                        val cooldown = if (testMode) TEST_COOLDOWN_MS else COOLDOWN_MS
+                        if (now - lastWakeAt < cooldown) {
+                            // 冷却期内忽略重复命中
+                        } else {
+                            lastWakeAt = now
+                            recordHit(hitKeyword, now, peak, g, hitKwDurMs)
+                            if (!testMode) handoff = true
+                            Log.i(
+                                TAG,
+                                "WAKE_DETECTED keyword=$hitKeyword test=$testMode " +
+                                    "latency_ms=${now - (if (speechOnsetAt > 0) speechOnsetAt else now)} " +
+                                    "raw_peak=$peak gain=${"%.2f".format(g)}",
+                            )
+                            callback?.onWake(hitKeyword)
+                        }
                     }
                 }
             } catch (e: Throwable) {
@@ -643,12 +661,26 @@ class WakeWordEngine(private val ctx: Context) {
             this.threshold = threshold
             this.score = score
             if (!sameConfig) {
-                try { sharedStream?.let { sharedSpotter?.reset(it) } } catch (_: Exception) {}
-                sharedStream = null
-                try { sharedSpotter?.release() } catch (_: Exception) {}
-                sharedSpotter = null
-                try { spotter?.release() } catch (_: Exception) {}
-                spotter = null
+                // Phase 9.6：先安全停止独立采集线程（join 后再动 spotter），
+                // 否则安静模式独立 KWS 正在解码时释放模型会导致 deskpet-wake 线程 SIGSEGV
+                stop()
+                synchronized(decodeLock) {
+                    try {
+                        sharedStream?.let { sharedSpotter?.reset(it) }
+                    } catch (_: Exception) {
+                    }
+                    sharedStream = null
+                    try {
+                        sharedSpotter?.release()
+                    } catch (_: Exception) {
+                    }
+                    sharedSpotter = null
+                    try {
+                        spotter?.release()
+                    } catch (_: Exception) {
+                    }
+                    spotter = null
+                }
             }
             val kws = sharedSpotter ?: ensureSpotter()?.also { sharedSpotter = it }
             if (kws == null) return false
@@ -681,25 +713,28 @@ class WakeWordEngine(private val ctx: Context) {
             (((hi shl 8) or lo).toShort().toInt() / 32768f).coerceIn(-1f, 1f)
         }
         return try {
-            st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
-            var hit = ""
-            while (kws.isReady(st)) {
-                kws.decode(st)
-                val res = kws.getResult(st)
-                val kw = res.keyword
-                if (kw.isNotBlank()) {
-                    kws.reset(st)
-                    hit = kw
-                    break
+            // Phase 9.6：与实时采集线程串行化（同一 spotter 对象非线程安全）
+            synchronized(decodeLock) {
+                st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
+                var hit = ""
+                while (kws.isReady(st)) {
+                    kws.decode(st)
+                    val res = kws.getResult(st)
+                    val kw = res.keyword
+                    if (kw.isNotBlank()) {
+                        kws.reset(st)
+                        hit = kw
+                        break
+                    }
                 }
-            }
-            if (hit.isNotBlank()) {
-                val now = SystemClock.elapsedRealtime()
-                if (now - sharedLastHitAt >= 700L) {
-                    sharedLastHitAt = now
-                    hit
+                if (hit.isNotBlank()) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - sharedLastHitAt >= 700L) {
+                        sharedLastHitAt = now
+                        hit
+                    } else null
                 } else null
-            } else null
+            }
         } catch (e: Throwable) {
             Log.e(TAG, "WAKE_SHARED_FEED_FAIL ${e.javaClass.simpleName}")
             null
@@ -708,21 +743,31 @@ class WakeWordEngine(private val ctx: Context) {
 
     @Synchronized
     fun releaseShared() {
+        val shared = sharedSpotter
         sharedReady = false
-        try { sharedStream?.let { sharedSpotter?.reset(it) } } catch (_: Exception) {}
-        sharedStream = null
-        try { sharedSpotter?.release() } catch (_: Exception) {}
-        sharedSpotter = null
-        if (spotter === sharedSpotter || spotter != null) {
-            // 共享模式下 spotter 由本方法统一管理；停止时一并释放
-            try { spotter?.release() } catch (_: Exception) {}
-            spotter = null
+        synchronized(decodeLock) {
+            try {
+                sharedStream?.let { shared?.reset(it) }
+            } catch (_: Exception) {
+            }
+            sharedStream = null
+            try {
+                shared?.release()
+            } catch (_: Exception) {
+            }
+            sharedSpotter = null
+            // 共享与独立唤醒共用同一个 spotter 对象：仅当确实是同一对象时才清掉独立引用；
+            // Phase 9.6：安静模式独立 KWS 正在解码时，绝不能在此释放 spotter（否则 deskpet-wake 线程 SIGSEGV）
+            if (spotter != null && spotter === shared) {
+                spotter = null
+            }
         }
     }
 
     /**
      * Debug / 自动化：把本地 WAV/PCM 文件喂给同一个 KWS 模型，返回检测到的关键词。
      * 仅用于验证模型加载与关键词识别，不经过麦克风。
+     * Phase 9.6：与实时采集线程共用 decodeLock，避免多线程并发调用同一 spotter（sherpa-onnx 非线程安全）。
      */
     fun detectFile(path: String): String {
         val kws = ensureSpotter() ?: run { Log.w(TAG, "KWS_FILE no_model"); return "" }
@@ -737,23 +782,25 @@ class WakeWordEngine(private val ctx: Context) {
         var hit = ""
         var off = 0
         try {
-            while (off + 2 <= pcm.size) {
-                val n = minOf(FRAME_SAMPLES, (pcm.size - off) / 2)
-                val floats = FloatArray(n) { i ->
-                    val lo = pcm[off + i * 2].toInt() and 0xFF
-                    val hi = pcm[off + i * 2 + 1].toInt()
-                    (((hi shl 8) or lo).toShort().toInt() / 32768f)
-                }
-                st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
-                while (kws.isReady(st)) {
-                    kws.decode(st)
-                    val kw = kws.getResult(st).keyword
-                    if (kw.isNotBlank()) {
-                        if (hit.isEmpty()) hit = kw
-                        kws.reset(st)
+            synchronized(decodeLock) {
+                while (off + 2 <= pcm.size) {
+                    val n = minOf(FRAME_SAMPLES, (pcm.size - off) / 2)
+                    val floats = FloatArray(n) { i ->
+                        val lo = pcm[off + i * 2].toInt() and 0xFF
+                        val hi = pcm[off + i * 2 + 1].toInt()
+                        (((hi shl 8) or lo).toShort().toInt() / 32768f)
                     }
+                    st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
+                    while (kws.isReady(st)) {
+                        kws.decode(st)
+                        val kw = kws.getResult(st).keyword
+                        if (kw.isNotBlank()) {
+                            if (hit.isEmpty()) hit = kw
+                            kws.reset(st)
+                        }
+                    }
+                    off += n * 2
                 }
-                off += n * 2
             }
         } catch (e: Throwable) {
             Log.e(TAG, "KWS_FILE_FAIL ${e.javaClass.simpleName}")

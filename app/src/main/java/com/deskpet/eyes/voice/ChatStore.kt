@@ -59,6 +59,9 @@ class ChatStore(ctx: Context) {
                 put("updated_at", now)
                 put("version", 1)
                 put("schema_version", 2)
+                // Phase 9.6：按当前采集数据类标记消息来源（real/mock/debug/audio_inject），
+                // 自主智能体/日记/反思据此过滤测试消息，防止测试内容污染人格与主动关怀
+                put("data_class", captureClass())
                 if (speaker.isNotBlank()) put("speaker", speaker)
             })
             Log.i(TAG, "DB_MSG role=$role len=${text.length} spk=${speaker.ifBlank { "?" }}")
@@ -67,6 +70,12 @@ class ChatStore(ctx: Context) {
             Log.e(TAG, "DB_MSG_FAIL ${e.javaClass.simpleName}")
             ""
         }
+    }
+
+    /** Phase 9.6：当前消息的数据类（与 CaptureStore 会话分类一致）。 */
+    private fun captureClass(): String {
+        val c = com.deskpet.eyes.core.capture.CaptureStore
+        return if (c.injectMode) c.CLS_AUDIO_INJECT else c.dataClass
     }
 
     /** Phase 7.10：背景旁聊被语义门控静默时，从正式聊天记录中移除该条测试/旁聊转录（避免污染记忆与上下文）。 */
@@ -113,6 +122,7 @@ class ChatStore(ctx: Context) {
                 put("updated_at", now)
                 put("version", 1)
                 put("schema_version", 2)
+                put("data_class", "real")
             })
             Log.i(TAG, "DB_MSG_PROACTIVE len=${text.length}")
             uuid

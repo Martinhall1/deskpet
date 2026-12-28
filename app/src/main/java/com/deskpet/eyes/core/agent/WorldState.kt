@@ -176,11 +176,14 @@ class WorldState(private val ctx: Context) {
         }
         // Phase 7.6：上次思考之后用户自然聊天里出现的新消息（让智能体从聊天发现值得关注的信息，
         // 以及感知用户改主意/取消计划）。只给短文本，不落日志。
+        // Phase 9.6：只读真实数据类（real）的用户消息——audio_test/mock/debug 消息不入智能体视野，
+        // 修复 9.5.1 查明的「测试聊天进入每日反思/主动关怀」污染（按持久化数据类别过滤，不靠会话标志）
         val lastThinkAt = store.kvLong("last_think_at", 0L)
         val recentChat = ArrayList<Pair<String, String>>()
         var newChatMaxId = 0L
         try {
             val sql = "SELECT m.id,m.speaker,m.text FROM messages m WHERE m.role='user' AND m.deleted_at IS NULL " +
+                "AND COALESCE(m.data_class,'real')='real' " +
                 "AND m.ts > ? AND m.text NOT LIKE '%测试第%' AND m.text NOT LIKE 'DEBUG%' ORDER BY m.id DESC LIMIT 6"
             repos.let { r ->
                 val db = com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase

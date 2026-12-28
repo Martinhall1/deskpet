@@ -171,6 +171,9 @@ class WakeWordEngine(private val ctx: Context) {
         }
     }
 
+    /** 当前 handoff 缓冲时长（毫秒），供安静唤醒恢复路径诊断。 */
+    fun pendingSizeMs(): Long = synchronized(pendingLock) { pending.sumOf { it.size } / 32L }
+
     /** 集中式批次测试：调用方标记一次「预计呼叫」，命中落在后续窗口内算命中，否则算漏唤醒。 */
     fun markExpected(label: String = "") {
         synchronized(statsLock) {

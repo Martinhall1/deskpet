@@ -36,6 +36,11 @@
 - 证据：tools/output/p97/（seginfo_before/after、backup_result、emb_dump_before/quarantined、analyze_quarantined.txt、probe_results.json、scenario_probe.json）、tools/output/p96/p965_physical.json。
 - 未测项（NOT TESTED）：anchor 学习端到端（需真人自然「我是XX」+ 后续对话触发）；capture 新时序戳待下一轮真实会话数据验证；女主人日常识别（无独立样本）。
 
+**七、附带实锤修复：安静模式称呼词恢复不建会话（C4 根因）**
+- 真机 logcat 证据：安静 KWS 命中后 `WAKE_LOOP_FAIL CalledFromWrongThreadException`（`exitQuietMode` 触达 UI 视图，但回调跑在 KWS 采集线程）→ 异常被引擎循环吞掉 → 安静已退出却永不建会话，应用停留在 IDLE 变聋。
+- 修复：`handleQuietWake` 整体切主线程执行；恢复路径确定性化——先 `wake.drainPending()` 取回称呼词后问句音频，再 `stopWakeOnly()`（join 线程释放麦）+ `stopDesktopOnly()`，最后走 fromWake 会话由 onReady 统一「补发缓冲+新麦接管」；移除依赖 `wake.running` 的交接分支。新增 `WakeWordEngine.pendingSizeMs()` 诊断。
+- 验证：p965 物理验收 9/9 PASS（C4 称呼词恢复 0.2s 退出安静、5.1s 回答「八」、首次尝试即命中）；trace 留存 tools/output/p96/p965_c4_trace.txt。
+
 更新时间：2026-12-25（声纹离线诊断与双人识别校准：15段余弦矩阵/留一法、链路审查、阈值0.56、自然采集与低置信暂存）
 
 ## 2026-12-25 声纹离线诊断与双人识别策略校准（依据现有 15 段实测，离线为主）

@@ -1387,11 +1387,43 @@ class VoiceSession(
         }
     }
 
-    /** 称呼词唤醒恢复：退出安静模式并直接进入云端会话（唤醒时保留预录缓冲，完整问题不丢字）。 */
+    /**
+     * 称呼词唤醒恢复：退出安静模式并直接进入云端会话（唤醒时保留预录缓冲，完整问题不丢字）。
+     * Phase 9.7 修复：此前依赖 wake.running 选择交接路径存在时序竞争——命中后引擎 handoff 缓冲
+     * 虽持续录音，但 wake.running 与采集线程退出先后不定，落到独立采集路径时新建 AudioRecord
+     * 与旧流释放竞争可能初始化失败，导致安静恢复后无声响会话。现统一确定性路径：
+     * 先取回 handoff 缓冲（称呼词之后的问句音频），再彻底停止 KWS/desktop 采集（join 线程、
+     * 释放麦克风），最后走 fromWake 会话由 onReady 统一「补发缓冲 + 新麦接管」。
+     */
     private fun handleQuietWake(keyword: String, useMock: Boolean = false) {
-        if (alarmRinging) return
-        exitQuietMode(com.deskpet.eyes.core.quiet.QuietModeStore.BY_NAME, refresh = false)
-        handleWake(keyword, useMock = useMock, fromQuietWake = true)
+        // Phase 9.7 修复：本回调在 KWS 采集线程执行，而 exitQuietMode 内部会触达 UI（表情/状态视图），
+        // 直接在采集线程调用会抛 CalledFromWrongThreadException 并被引擎循环吞掉（WAKE_LOOP_FAIL），
+        // 导致安静恢复流程中断、永不建会话。必须整体切到主线程执行。
+        main.post {
+            if (alarmRinging) return@post
+            exitQuietMode(com.deskpet.eyes.core.quiet.QuietModeStore.BY_NAME, refresh = false)
+            if (isActive) {
+                Log.i(TAG, "QUIET_WAKE_IGNORED_ACTIVE state=${state.name}")
+                return@post
+            }
+            Log.i(TAG, "QUIET_WAKE_SESSION keyword=$keyword mock=$useMock pending_ms=${wake.pendingSizeMs()}")
+            pendingPreroll = wake.drainPending()
+            stopWakeOnly()
+            stopDesktopOnly()
+            wakeNameConfirmed = true
+            settings = VoiceStore(appCtx).load()
+            if (!settings.isConfigured() && !useMock) {
+                setState(State.IDLE)
+                onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
+                refreshWakeState()
+                return@post
+            }
+            if (useMock) {
+                startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = true)
+            } else {
+                startWith({ QwenOmniProvider() }, settings.model, fromWake = true)
+            }
+        }
     }
 
     /** 安静模式 KWS 初始化失败有限退避重试；不成功后保持可见的触摸恢复入口。 */
@@ -2643,35 +2675,23 @@ class VoiceSession(
         return """{"ok":true,"threshold":${s.wakeThreshold},"score":${s.wakeScore},"note":"需要重启唤醒引擎生效"}"""
     }
 
-    private fun handleWake(keyword: String, useMock: Boolean, fromQuietWake: Boolean = false) {
+    private fun handleWake(keyword: String, useMock: Boolean) {
         main.post {
             if (state != State.LOCAL_LISTENING && state != State.IDLE) return@post
             if (alarmRinging) return@post
             settings = VoiceStore(appCtx).load()
             if (settings.privacyMode) return@post
-            // Phase 9.6：安静模式下普通环境声触发不上云；称呼词恢复的唤醒经 handleQuietWake 先退出安静
+            // Phase 9.6：安静模式下普通环境声触发不上云；称呼词恢复经 handleQuietWake（确定性路径）
             if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
                 Log.w(TAG, "WAKE_IGNORED_IN_QUIET keyword=$keyword")
                 return@post
             }
             lastActivity = SystemClock.elapsedRealtime()
-            Log.i(TAG, "WAKE_HANDOFF keyword=$keyword mock=$useMock quiet=$fromQuietWake")
+            Log.i(TAG, "WAKE_HANDOFF keyword=$keyword mock=$useMock")
             wakeNameConfirmed = true
             EventBus.emit(EventBus.Types.VOICE_WAKE_DETECTED, JSONObject().put("keyword", keyword))
             setState(State.WAKE_DETECTED)
             engine.setEmotion(Emotion.CURIOUS, 0.8f, 900)
-            // Phase 9.6：安静模式称呼词恢复——若 KWS 采集流已不在运行（调试注入等场景），
-            // fromWake 会话将没有麦克风来源且可能阻塞音频交接；此时改走独立采集路径（与触摸唤醒一致）。
-            val wakeStreaming = wake.running
-            if (fromQuietWake && !wakeStreaming) {
-                stopWakeOnly()
-                if (useMock) {
-                    startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
-                } else {
-                    startWith({ QwenOmniProvider() }, settings.model, fromWake = false)
-                }
-                return@post
-            }
             wake.beginHandoff()
             if (useMock) {
                 startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = true)

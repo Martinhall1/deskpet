@@ -70,8 +70,43 @@ object CaptureStore {
      * Phase 9.8.1 P0-8：memory_test 模式——数字音频注入的隔离记忆验收。
      * 与 audio_test 相反：真实记忆管线（转录→句级处理→云端整理→检索→上下文注入）全链路真实运行，
      * 由 PC 侧按会话 id 精确回滚。除记忆入口放行外，其余保护（画像/人格/工具）仍按测试数据处理。
+     *
+     * Review 收尾：仅当独立沙盒数据库处于启用状态时才可生效；读取时再次校验沙盒状态，
+     * 防止异常退出/异步任务在沙盒关闭后仍把测试消息按 real 写入真实家庭库。
      */
-    @Volatile var memoryTestMode: Boolean = false
+    @Volatile private var memoryTestModeFlag: Boolean = false
+    val memoryTestMode: Boolean
+        get() {
+            if (!memoryTestModeFlag) return false
+            val ctx = appCtx ?: return false
+            return try {
+                com.deskpet.eyes.core.data.DeskPetDb.isSandbox(ctx)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    /** 开关 memory_test；启用时强制要求沙盒已开启，否则拒绝并保持关闭。 */
+    fun setMemoryTestMode(ctx: Context, enabled: Boolean): Boolean {
+        val app = ctx.applicationContext
+        appCtx = app
+        if (enabled) {
+            val sandbox = try {
+                com.deskpet.eyes.core.data.DeskPetDb.isSandbox(app)
+            } catch (_: Exception) {
+                false
+            }
+            memoryTestModeFlag = sandbox
+        } else {
+            memoryTestModeFlag = false
+        }
+        return memoryTestMode
+    }
+
+    /** 沙盒退出时强制关闭（供 DebugReceiver 调用）。 */
+    fun clearMemoryTestMode() {
+        memoryTestModeFlag = false
+    }
 
     /** 真实家庭数据保护判定：测试会话标志 或 非真实数据类一律视为测试数据。 */
     fun isProtectedData(): Boolean = testSession || dataClass != CLS_REAL

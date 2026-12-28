@@ -665,9 +665,21 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"inject_only":${voice.uplinkInjectOnly}}"""
             }
             // Phase 9.8.1 P0-8：memory_test 隔离记忆验收模式（真实记忆管线+PC侧会话级回滚）
+            // Review 收尾：启用前强制校验独立沙盒已开启；状态查询同时返回 effective。
+            cmd == "voice memorytest" || cmd == "voice memorytest status" -> {
+                val sb = com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)
+                val mt = com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode
+                """{"ok":true,"memory_test":$mt,"sandbox":$sb,"effective":${mt && sb}}"""
+            }
             cmd == "voice memorytest on" || cmd == "voice memorytest off" -> {
-                com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode = cmd.endsWith(" on")
-                """{"ok":true,"memory_test":${com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode}}"""
+                val want = cmd.endsWith(" on")
+                val ok = com.deskpet.eyes.core.capture.CaptureStore.setMemoryTestMode(context, want)
+                val sb = com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)
+                if (want && !ok) {
+                    """{"ok":false,"error":"requires_sandbox","memory_test":false,"sandbox":$sb,"effective":false}"""
+                } else {
+                    """{"ok":true,"memory_test":$ok,"sandbox":$sb,"effective":${ok && sb}}"""
+                }
             }
             cmd == "voice wakehint on" || cmd == "voice wakehint off" ->
                 com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_wake_hint_enabled", cmd.endsWith(" on").toString())
@@ -1730,6 +1742,8 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             cmd == "mem sandbox off" -> {
+                // Review 收尾：退出沙盒自动关闭 memory_test，禁止测试消息在真实库按 real 处理。
+                com.deskpet.eyes.core.capture.CaptureStore.clearMemoryTestMode()
                 val ok = com.deskpet.eyes.core.data.DeskPetDb.setSandbox(context, false)
                 try {
                     val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)

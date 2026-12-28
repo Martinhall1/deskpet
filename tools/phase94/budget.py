@@ -29,6 +29,8 @@ ALLOC = {"asr": 0.5, "realtime": 2.0, "other": 0.5}
 PRICE = {
     "qwen3-asr-flash": {"unit": "sec", "cny": 0.00022},
     "qwen-flash": {"unit": "tok", "in": 0.00015, "out": 0.0015},
+    "qwen-plus": {"unit": "tok", "in": 0.0008, "out": 0.002, "note": "官方价保守估算（元/千token×10^-3 口径同 qwen-flash）"},
+    "qwen-max": {"unit": "tok", "in": 0.0024, "out": 0.0096, "note": "官方价保守估算"},
     "qwen-audio-3.1-realtime-flash": {"unit": "sec", "cny": 0.002, "note": "保守上限估值"},
 }
 
@@ -117,13 +119,18 @@ def reserve(kind, est_cny, note=""):
 
 def commit(kind, model, note="", audio_sec=0.0, usage=None, actual_cny=None,
            ms=None, free_quota="unknown", reserved_cny=None,
-           cost_source=None):
+           cost_source=None, ref=None):
     """调用完成后记账。reserved_cny 必须等于调用前 reserve() 的额度（默认取 actual），
     先把预留全额释放，再按实际/官方价记录花费，避免预留缓冲永久占用预算。
     cost_source：local_est（设备端估算）/ official_price（官方价计算）/
-    cloud_actual（云端账单）；缺省按来源推断。"""
+    cloud_actual（云端账单）；缺省按来源推断。
+    ref：幂等键（如 capture:s90001 / usage:<uuid>）；同一 ref 重复 commit 直接返回已有记录，避免多账本重复记账。"""
     with _lock:
         d = _load()
+        if ref:
+            for c in d.get("calls", []):
+                if c.get("ref") == ref:
+                    return c
         release = reserved_cny if reserved_cny is not None else (actual_cny or 0.0)
         d["reserved_cny"] = max(0.0, round(d.get("reserved_cny", 0.0) - release, 6))
         _move(d, "release", release, f"commit {kind}/{note}")
@@ -149,9 +156,54 @@ def commit(kind, model, note="", audio_sec=0.0, usage=None, actual_cny=None,
             "free_quota": free_quota,
             "ms": ms,
             "remaining_cny": round(d["budget_total_cny"] - spent_cny(d), 6),
+            **({"ref": ref} if ref else {}),
         })
         _save(d)
         return d["calls"][-1]
+
+
+def import_calls(records):
+    """批量幂等导入真实模型调用（单账本同步用）。
+
+    records: [{"ref":..., "ts":..., "kind":..., "model":..., "note":..., "usage":{},
+               "est_cny":..., "cost_source":..., "ms":..., "audio_sec":...}]
+    已存在 ref 自动跳过；一次性持锁保存，避免逐条 I/O 与重复记账。
+    """
+    with _lock:
+        d = _load()
+        refs = {c.get("ref") for c in d.get("calls", []) if c.get("ref")}
+        added = []
+        for r in records:
+            ref = r.get("ref")
+            if ref and ref in refs:
+                continue
+            call = {
+                "ts": int(r.get("ts") or time.time()),
+                "kind": r.get("kind", "other"),
+                "model": r.get("model", "unknown"),
+                "note": (r.get("note") or "")[:120],
+                "audio_sec": round(float(r.get("audio_sec") or 0.0), 2),
+                "usage": r.get("usage") or {},
+                "est_cny": round(float(r.get("est_cny") or 0.0), 6),
+                "cost_source": r.get("cost_source", "local_est"),
+                "free_quota": r.get("free_quota", "unknown"),
+                "ms": r.get("ms"),
+                "remaining_cny": 0.0,
+            }
+            if ref:
+                call["ref"] = ref
+                refs.add(ref)
+            d["calls"].append(call)
+            added.append(call)
+        if added:
+            # 统一重算 remaining_cny 轨迹（按 calls 顺序累计，与 legacy 字段口径一致）
+            run = 0.0
+            total = d.get("budget_total_cny", TOTAL_CNY)
+            for c in d["calls"]:
+                run = round(run + float(c.get("est_cny", 0.0)), 6)
+                c["remaining_cny"] = round(total - run, 6)
+            _save(d)
+        return added
 
 
 def abort_reserve(est_cny, note=""):

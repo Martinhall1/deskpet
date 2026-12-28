@@ -79,7 +79,9 @@ class ChatStore(ctx: Context) {
      * 整理资格（data_class='real'）将其整体排除，导致跨会话验收永远 no_pending。 */
     private fun captureClass(): String {
         val c = com.deskpet.eyes.core.capture.CaptureStore
-        if (c.memoryTestMode) return c.CLS_REAL
+        // Phase 9.8.1 Review：写入端再次校验——只有独立沙盒数据库启用时才允许 memory_test 按 real 处理；
+        // 防止异常退出/异步任务在沙盒关闭后跨库写入真实家庭库。
+        if (c.memoryTestMode && DeskPetDb.isSandbox(appCtx)) return c.CLS_REAL
         return if (c.injectMode) c.CLS_AUDIO_INJECT else c.dataClass
     }
 

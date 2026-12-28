@@ -1,6 +1,28 @@
 # 项目进度
 
-更新时间：2026-12-28（Phase 9.8.1 记忆真实性、测试污染清理与真实跨会话验收）
+更新时间：2026-12-28（Phase 9.8.1 Review 收尾：54 条待归属只读排查、memoryTest 隔离加固、统一预算账本）
+
+## 2026-12-28 Phase 9.8.1 Review 收尾（只读排查 + 零付费回归；基线 9b4e691）
+
+**一、54 条待归属真实库只读排查（未猜测身份、未批量改历史归属）**
+- 54 条 pending 全部有来源（57 条来源链：55 条来源消息 speaker 空、2 条为 owner_male）。
+- 时间分布：12-24 9 条、12-25 12 条、12-28 33 条；全部 ACTIVE 记忆 66 条中 owner_male 4（6.1%）、owner_female 0、owner_pending 54（81.8%）、12-22 遗留无来源 8（12.1%）。
+- 按声纹首次命中（12-24 21:05 首条 messages.speaker）切分：之前 13 条活跃记忆 0 条有 owner；之后 53 条中仅 4 条 owner_male（7.5%）、49 条待归属。12-25 22:03 核心声纹最后更新后新增的 33 条（12-28）全部待归属（0% 归属）。
+- 最近 24h（至 12-28 23:07）：真实用户消息 59 条，仅 1 条带 speaker（owner_female，来自 08:48 SELF_INTRO，1.7%），58 条为空（98.3%）；全量 899 条仅 42 条带 speaker（4.7%：owner_male 32、owner_female 10）。
+- 最近 24h 采集库真实用户轮次 55 轮：UNKNOWN_LOW 19（34.5%）、无 speaker 结果落盘 35（63.6%）、SELF_INTRO owner_female 1（1.8%）、**MATCH 0**；平均相似度 0.36。全时段 capture 命中 22 轮（最后一次 MATCH 12-25 22:11），其中 19 轮在聊天库对应消息 speaker 正确写入，3 轮会话提前结束无对应消息；聊天库 42 条带 speaker 消息中 10 条在 capture 启用前（s219 等）。
+- 链路核查：messages.speaker → MemoryDecisionWriter.bindOwner → memories.owner 对 4 条已归属记忆一致（source speaker=owner_male）；未知/多源保守转 pending 不猜测。迟到回填：12-24 会话 219 历史 2 条（`38c72d0b`、`88f3c972`）message.speaker 与 turn_state.owner 已为 owner_male，但 memories 仍 owner_pending=1、memory_sources.speaker 仍空 → 历史回填不完整；近 24h 无迟到 MATCH 样本（0 命中）无法验证当前回填路径。
+- 根因区分：**历史遗留**为 12-24/25 共 21 条 pending 与 2 条迟到回填不完整；**当前仍在发生**为声纹识别上游无 MATCH（近 24h 0 MATCH、35 轮无结果落盘，12-28 新增 33 条全部待归属），不是 owner 链路串人；按规则保留原状待核实。
+
+**二、memoryTest 彻底隔离（代码 + 零费用回归 11/11 PASS）**
+- CaptureStore：`memoryTestMode` 改为只读属性（实时校验 `DeskPetDb.isSandbox`），新增 `setMemoryTestMode(ctx,on)` 开启前强制沙盒校验、`clearMemoryTestMode()`。
+- DebugReceiver：`voice memorytest on` 非沙盒直接 `requires_sandbox` 拒绝；`voice memorytest status` 返回 memory_test/sandbox/effective；`mem sandbox off` 自动清除 memoryTestMode；`mem sandbox clear` 非沙盒拒绝（保护真实偏好游标）。
+- 写入端：`ChatStore.captureClass()` 再次校验 `memoryTestMode && isSandbox`，异常退出/异步任务不会把测试消息按 real 写入真实库。
+- 回归：`tools/phase98/p981_memtest_isolation.py` 11/11 PASS（含非沙盒 clear 拒绝且真实游标 `1798464875578/3550` 不变）；`p98_verify.py` 18/18 PASS。
+
+**三、统一预算账本（零新增付费调用）**
+- 根因：`budget_94.json` 仅记录显式 `budget.reserve/commit` 的脚本（p943/p952/p953/p956/p965）；Realtime 调试入口（`voice start`+inject，如 p981 跨会话/试点）只在 capture 留会话累计估算，未入账；设备 `usage_records` 仅记 tokens 无 CNY；导致多账本遗漏且轮次累计值不可逐轮相加。
+- 修复：`budget.py` 增加幂等 `ref` 与批量 `import_calls`，补齐 qwen-plus/qwen-max 价目；新增 `tools/phase98/budget_sync.py`（零 API）：Realtime 会话按最后/最大累计 `cost_est_cny` 入账（已有手工覆盖 62 会话跳过，已有 ref 去重），非 Realtime 调用按设备 usage_records tokens 折算入账；`p981_cross_session.py` 结束自动同步。重复 dry-run 新增 0，幂等通过。
+- 同步结果：账本 246→1427 笔，总花费估算 **¥9.177219**（上限 ¥3，余额 **-¥6.177219**）；本轮新增 Realtime 127 会话 ¥4.648508（自动化/注入类约 ¥1.906，真实家庭会话约 ¥2.743）+ 非 Realtime 1054 次 ¥3.051458（qwen-flash 0.7310、qwen-plus 2.3204、qwen-max 0.000038）；历史手工账本仅覆盖部分脚本且 p952/p965 为人工估值，实际统一口径以设备 capture/usage 为准；`reserve()` 现会因超限阻止后续付费调用。本轮未发起任何新增付费 API 调用。
 
 ## 2026-12-28 Phase 9.8.1（基线 8de2fe7；vivo 真机；真实 Realtime + qwen-flash 隔离沙盒验收）
 

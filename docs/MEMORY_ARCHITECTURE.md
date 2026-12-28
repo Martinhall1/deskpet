@@ -93,3 +93,4 @@ WSA 自动化（`tools/phase3_regression.py`）覆盖：抽取、检索、去重
 - **沙盒隔离**：`ChatStore` 动态 `DeskPetDb.get()`；沙盒 `sessions` 自增从 90000 起防 `s<id>` 采集撞号；`mem sandbox clear` 仅沙盒模式可执行；`p981_cross_session.py` 每轮记录 `real_db_counts` 并断言真实库零变化。
 - **验收脚本**：`p98_verify.py` 严格校验 `pend==pend_src`、无效来源、向量覆盖率、测试来源/文本、AMBIENT/CONTROL、p981 场景与维度覆盖（最终 18/18 PASS）。
 - **清理策略**：确认污染记忆逻辑删除 + 移除来源/向量/版本，派生事件/推论/实体关系/日记/特质/目标/主动状态同步清理；清理前完整备份 DB 与 shared_prefs，保留 legacy 无来源历史存量标记待核实。
+- **Review 收尾（隔离与预算）**：`CaptureStore.memoryTestMode` 仅在 `DeskPetDb.isSandbox` 为真时有效，`ChatStore` 写入端再次校验；`mem sandbox off` 自动关闭 memory_test，非沙盒 `mem sandbox clear` 拒绝；预算统一为 `tools/output/budget_94.json` 单一账本，`budget_sync.py` 按 `capture:<sid>` / `usage:<id>` 幂等同步设备 Realtime 会话（取会话累计 `cost_est_cny`）与文本调用 tokens，避免逐轮累加/多账本遗漏；本轮无新增付费调用。

@@ -547,6 +547,14 @@ def main():
     json.dump(agg, open(agg_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     passed = sum(1 for v in verdicts.values() if v and all(v.values()))
     log(f"RESULT scenarios={len(verdicts)} fully_pass={passed} evidence={run_name}")
+    # Phase 9.8.1 Review：Realtime 调试调用统一入预算账本（幂等，零 API 费用）
+    try:
+        import budget_sync
+        bs = budget_sync.sync(adb, serial, quiet=True)
+        log(f"BUDGET_SYNC added_realtime={bs['added_realtime_sessions']} added_llm={bs['added_llm_calls']} "
+            f"spent={bs['after']['spent']} remaining={bs['after']['remaining']}")
+    except Exception as e:
+        log("BUDGET_SYNC_FAIL " + str(e))
 
 
 if __name__ == "__main__":

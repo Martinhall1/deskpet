@@ -1,5 +1,41 @@
 # 项目进度
 
+更新时间：2026-12-28（Phase 9.7 双人声纹识别、身份连续性与渐进学习优化）
+
+## 2026-12-28 Phase 9.7（基线 cde9cef；真机验证；声纹全部本地零付费）
+
+**一、真实状态诊断结论（真机数据，排除 Mock/注入/回放）**
+- 注册库 15 段（男8/女7），CAM++ dim=192，线上 threshold=0.56 margin=0.04 minSpeechMs=1200。
+- LOO 15/15、无近重复（≥0.985）；M5/M6 弱子簇；**F1/F2 与 F3~F7 仅 0.10~0.23、与 M3/M4 交叉 0.43~0.48**，确认为异常归属段（占名额且有跨组误匹配风险）。
+- 最近 303 轮真人自然对话（男主人，s826/s827/s829）：302 UNKNOWN_LOW + 1 MATCH(0.562)；male_max 日常 0.43~0.53 vs 12-25 近场配合测试 0.59~0.87 → **主因是近场注册与日常远场的域差距**，非电平（rms 相关 0.309）、非链路（三链路差 0.05~0.15）。
+- autoLearn 门槛 sim≥threshold+0.05=0.61 日常永不达标 → 死锁（库永远是近场注册、日常永远低分、学习永不发生）。
+- 时序：匹配轮中身份确认早于首答 60%，迟到最多 559ms；capture 时序戳在 smart_turn_v2 竞态下被 beginTurn 清空（response_started_at 恒 0、first_audio_at 丢失）。
+
+**二、核心声纹保护与渐进学习（已实现并部署）**
+- `SpeakerProfileStore`：段级 src 标记（core=人工注册/learn/boot=自我介绍/anchor=声明锚定，旧段默认 core）、ts/ref 审计字段；每成员上限 8→12；**裁剪只淘汰最旧非 core 段，全 core 满员拒绝追加**；quar 逻辑隔离标记（识别/学习默认跳过，原始密文保留）；`backupBlobs()/restoreBlobs()` 密文备份到 files/vp/backup/（可回退）。
+- `SpeakerEngine`：enroll→core、autoLearn→learn、自助绑定→boot；新增 **声明锚定学习 markAnchor**：自我介绍绑定成功（或已注册成员再说「我是XX/叫我XX」re-anchor）后 15 分钟窗口内，该成员 sim≥0.55、margin≥0.08、speech≥2.5s、质量合格、非播报期间，可追加 anchor 段（每窗口限 2），逐步把日常远场样本补进库；普通自动学习保持原高门槛不降（防漂移）。
+- 安全红线不变：Mock/评测/注入/回放数据禁入学习库；质量不合格/播报回声/电视声不学。
+
+**三、F1/F2 隔离验证（备份+逻辑隔离，未删原始数据）**
+- 密文备份 vp_backup_1798434919302.json（15 段）→ 隔离 female idx0/1。
+- 隔离后：dump 13 段，**LOO 13/13 正确 0 误识 0 拒识**；女组 own_min 0.543、跨组 max 0.266，结构干净。
+- 关键发现：此前两轮日常语音 top 0.352/0.486 实际来自 F1/F2 对男声的交叉匹配；隔离后 probe 降至 0.17/0.26 → **F1/F2 污染男主人识别的问题确认并消除**。
+- 音箱 TTS 女声回放（S12A 录音）female_max 0.255~0.323（原 vc 链路曾达 0.566 临阈）→ 误接受风险随隔离消除。
+
+**四、真实场景 probe 测试（本地推理零费用，测试数据不入学习库）**
+- 男主人独立真实录音 14 条：5 MATCH（清晰短句/弱/强/音量梯度 0.62~0.72），9 UNKNOWN_LOW（0.25~0.44，问句/连续短句/名字呼叫）→ 日常识别仍受域差距限制，待 anchor 学习逐步改善。
+- 陌生人 TTS 11 条（B/C/D/E/smoke）：max 0.31，**0 误接受**；音箱回放录音 2 条：female_max max 0.32，拒识。
+- 女主人独立授权样本为素材缺口（如实记录，未要求重新注册）；双人交替/快速切换真人验证缺口同。
+
+**五、时序修复**
+- captureBeginTurn 不再清空 response/first_audio/audio_done/speech 时间戳（竞态下先到戳被抹掉的根因）；改由 captureFinishTurn 落盘后统一重置。
+- SpeakerTurn 增加 identified_at（推理完成墙钟），jsonl 与 capture speaker 块同步输出，后续可精确统计「身份确认早于首答」比例。
+
+**六、回归与证据**
+- p960 安静指令分类 56/56 PASS；p965 物理验收 9/9 PASS（真实 HTTP 拉流、事件驱动、音量≤50 且恢复 orig=70、结束安静清除）；smoke 语音链路全 PASS（双击手势 FAIL 为已知本机 logcat 空问题，非本轮改动）。
+- 证据：tools/output/p97/（seginfo_before/after、backup_result、emb_dump_before/quarantined、analyze_quarantined.txt、probe_results.json、scenario_probe.json）、tools/output/p96/p965_physical.json。
+- 未测项（NOT TESTED）：anchor 学习端到端（需真人自然「我是XX」+ 后续对话触发）；capture 新时序戳待下一轮真实会话数据验证；女主人日常识别（无独立样本）。
+
 更新时间：2026-12-25（声纹离线诊断与双人识别校准：15段余弦矩阵/留一法、链路审查、阈值0.56、自然采集与低置信暂存）
 
 ## 2026-12-25 声纹离线诊断与双人识别策略校准（依据现有 15 段实测，离线为主）

@@ -2438,6 +2438,35 @@ class DebugReceiver : BroadcastReceiver() {
                         if (target == "all" || target == "female") engine.clearEnrollment(com.deskpet.eyes.core.household.SpeakerId.OWNER_FEMALE)
                         engine.statsJson()
                     }
+                    // Phase 9.7 声纹库审计/隔离/备份（只改变量与标记，不删原始数据）
+                    cmd == "speaker seginfo" -> {
+                        val store = com.deskpet.eyes.core.household.SpeakerProfileStore.get(context)
+                        org.json.JSONObject().put("ok", true)
+                            .put("male", store.segmentInfo(com.deskpet.eyes.core.household.SpeakerId.OWNER_MALE))
+                            .put("female", store.segmentInfo(com.deskpet.eyes.core.household.SpeakerId.OWNER_FEMALE))
+                            .toString()
+                    }
+                    cmd.startsWith("speaker quarantine") -> {
+                        // speaker quarantine male|female <idx> on|off
+                        val parts = tail.removePrefix("quarantine").trim().split(Regex("\\s+"))
+                        val sid = speakerFrom(parts.getOrNull(0) ?: "")
+                        val idx = parts.getOrNull(1)?.toIntOrNull()
+                        val on = parts.getOrNull(2)?.equals("on", true) == true
+                        if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN || idx == null) {
+                            """{"ok":false,"error":"bad_args","hint":"speaker quarantine male|female <idx> on|off"}"""
+                        } else {
+                            val store = com.deskpet.eyes.core.household.SpeakerProfileStore.get(context)
+                            val ok = store.setQuarantine(sid, idx, on)
+                            org.json.JSONObject().put("ok", ok)
+                                .put("member", sid.id).put("index", idx).put("quarantined", on)
+                                .put("segments", store.segmentInfo(sid)).toString()
+                        }
+                    }
+                    cmd == "speaker backup" -> com.deskpet.eyes.core.household.SpeakerProfileStore.get(context).backupBlobs().toString()
+                    cmd.startsWith("speaker restore") -> {
+                        val name = tail.removePrefix("restore").trim()
+                        com.deskpet.eyes.core.household.SpeakerProfileStore.get(context).restoreBlobs(name).toString()
+                    }
                     else -> """{"ok":false,"error":"unknown_speaker_cmd"}"""
                 }
                 cmd == "household state" || cmd == "household" -> hm.statsJson()

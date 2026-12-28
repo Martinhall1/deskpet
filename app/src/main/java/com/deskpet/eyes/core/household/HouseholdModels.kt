@@ -78,6 +78,8 @@ data class SpeakerTurn(
     val decision: String, // MATCH / UNKNOWN_SHORT / UNKNOWN_MARGIN / UNKNOWN_LOW / NO_REF / DISABLED / ERROR
     /** 每个已注册成员各自的最高相似度（key=成员 id），用于同时呈现两人分数而不是只看最高分。 */
     val scores: Map<String, Float> = emptyMap(),
+    /** 声纹推理完成（身份确认）的墙钟时间，用于与首次回答时间对比；0=未识别/无语音。 */
+    val identifiedAt: Long = 0L,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -89,6 +91,7 @@ data class SpeakerTurn(
             .put("speech_ms", speechMs)
             .put("infer_ms", inferMs)
             .put("decision", decision)
+            .put("identified_at", identifiedAt)
         if (scores.isNotEmpty()) {
             val s = JSONObject()
             for ((k, v) in scores) s.put(k, v.toDouble())

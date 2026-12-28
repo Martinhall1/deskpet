@@ -216,8 +216,12 @@ class SpeakerProfileStore(private val ctx: Context) {
 
     // ---------------- 加密声纹段 ----------------
 
-    /** 追加一段声纹特征；返回当前总段数。embedding 只在内存中短暂存在。 */
-    fun appendEmbedding(sid: SpeakerId, embedding: FloatArray): Int {
+    /**
+     * 追加一段声纹特征；返回当前总段数。embedding 只在内存中短暂存在。
+     * Phase 9.7 来源标记：core=人工注册（永不自动淘汰）/ learn=自动学习 / boot=自我介绍绑定 / anchor=声明锚定学习。
+     * 裁剪只淘汰最旧非 core 段；全 core 且满员时拒绝追加，防止自动学习挤掉核心注册声纹。
+     */
+    fun appendEmbedding(sid: SpeakerId, embedding: FloatArray, src: String = "core", ref: String = ""): Int {
         val key = getOrCreateKey()
         val plain = ByteArray(embedding.size * 4)
         for (i in embedding.indices) {
@@ -242,13 +246,30 @@ class SpeakerProfileStore(private val ctx: Context) {
         val seg = JSONObject()
             .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
             .put("ct", Base64.encodeToString(ct, Base64.NO_WRAP))
+            .put("src", src.take(16))
+            .put("ts", System.currentTimeMillis())
+        if (ref.isNotBlank()) seg.put("ref", ref.take(64))
         segments.put(seg)
-        // 上限 8 段：超出时淘汰最旧段，保持特征新鲜
-        val trimmed = JSONArray()
-        val start = (segments.length() - MAX_SEGMENTS).coerceAtLeast(0)
-        for (i in start until segments.length()) trimmed.put(segments.get(i))
+        // Phase 9.7 核心保护：超上限时只淘汰最旧非 core 段；全 core 满员则拒绝追加（自动学习不得挤掉注册声纹）
+        var trimmed = segments
+        if (trimmed.length() > MAX_SEGMENTS) {
+            var evict = -1
+            for (i in 0 until trimmed.length()) {
+                val s = trimmed.optJSONObject(i) ?: continue
+                if (s.optString("src", "core") != "core") { evict = i; break }
+            }
+            if (evict >= 0) {
+                val next = JSONArray()
+                for (i in 0 until trimmed.length()) if (i != evict) next.put(trimmed.get(i))
+                trimmed = next
+                Log.i(TAG, "VP_EVICT_OLDEST_LEARN member=${sid.id} index=$evict")
+            } else {
+                Log.w(TAG, "VP_APPEND_REFUSED_FULL_CORE member=${sid.id} segments=${trimmed.length()}")
+                return -1
+            }
+        }
 
-        val blob = JSONObject().put("v", 1).put("dim", embedding.size).put("segments", trimmed)
+        val blob = JSONObject().put("v", 2).put("dim", embedding.size).put("segments", trimmed)
         saveBlob(sid, blob, trimmed.length())
         return trimmed.length()
     }
@@ -258,8 +279,11 @@ class SpeakerProfileStore(private val ctx: Context) {
         return blob.optJSONArray("segments")?.length() ?: 0
     }
 
-    /** 解密读出全部段（仅进程内使用，返回值不落日志）。 */
-    fun loadEmbeddings(sid: SpeakerId): List<FloatArray> {
+    /**
+     * 解密读出全部段（仅进程内使用，返回值不落日志）。
+     * Phase 9.7：默认跳过隔离（quar=true）段；诊断对比时可显式 includeQuarantined=true。
+     */
+    fun loadEmbeddings(sid: SpeakerId, includeQuarantined: Boolean = false): List<FloatArray> {
         val blob = loadBlob(sid) ?: return emptyList()
         val dim = blob.optInt("dim", 192)
         val arr = blob.optJSONArray("segments") ?: return emptyList()
@@ -267,6 +291,7 @@ class SpeakerProfileStore(private val ctx: Context) {
         val out = ArrayList<FloatArray>(arr.length())
         for (i in 0 until arr.length()) {
             val seg = arr.optJSONObject(i) ?: continue
+            if (!includeQuarantined && seg.optBoolean("quar", false)) continue
             try {
                 val iv = Base64.decode(seg.optString("iv"), Base64.NO_WRAP)
                 val ct = Base64.decode(seg.optString("ct"), Base64.NO_WRAP)
@@ -288,6 +313,76 @@ class SpeakerProfileStore(private val ctx: Context) {
             }
         }
         return out
+    }
+
+    /** Phase 9.7 段元信息（来源/时间/引用/隔离标记，不含向量）：用于样本来源审计与异常隔离。 */
+    fun segmentInfo(sid: SpeakerId): JSONArray {
+        val arr = JSONArray()
+        val blob = loadBlob(sid) ?: return arr
+        val segs = blob.optJSONArray("segments") ?: return arr
+        for (i in 0 until segs.length()) {
+            val s = segs.optJSONObject(i) ?: continue
+            arr.put(
+                JSONObject()
+                    .put("i", i)
+                    .put("src", s.optString("src", "core"))
+                    .put("ts", s.optLong("ts", 0L))
+                    .put("ref", s.optString("ref", ""))
+                    .put("quar", s.optBoolean("quar", false))
+            )
+        }
+        return arr
+    }
+
+    /** Phase 9.7 逻辑隔离某一段（隔离后识别/学习默认不使用；原始密文保留，不删除用户数据）。 */
+    fun setQuarantine(sid: SpeakerId, index: Int, on: Boolean): Boolean {
+        val blob = loadBlob(sid) ?: return false
+        val segs = blob.optJSONArray("segments") ?: return false
+        val seg = segs.optJSONObject(index) ?: return false
+        if (on) seg.put("quar", true) else seg.remove("quar")
+        saveBlob(sid, blob, segs.length())
+        Log.i(TAG, "VP_QUARANTINE member=${sid.id} index=$index on=$on")
+        return true
+    }
+
+    /**
+     * Phase 9.7 声纹库备份：把当前加密 BLOB 原样导出到 files/vp/backup/（仍为 AES-GCM 密文，无明文向量）。
+     * 返回备份文件路径与各成员段数，供回退（restoreBlobs）使用。
+     */
+    fun backupBlobs(): JSONObject {
+        val root = JSONObject()
+        var total = 0
+        for (sid in listOf(SpeakerId.OWNER_MALE, SpeakerId.OWNER_FEMALE)) {
+            val blob = loadBlob(sid) ?: continue
+            root.put(sid.id, blob)
+            total += blob.optJSONArray("segments")?.length() ?: 0
+        }
+        val dir = java.io.File(ctx.getExternalFilesDir(null), "vp/backup").apply { mkdirs() }
+        val f = java.io.File(dir, "vp_backup_%d.json".format(System.currentTimeMillis()))
+        f.writeText(root.toString())
+        Log.i(TAG, "VP_BACKUP path=${f.name} segments=$total")
+        return JSONObject().put("ok", true).put("path", f.absolutePath).put("segments", total)
+            .put("bytes", f.length())
+    }
+
+    /** Phase 9.7 从备份回退声纹库（备份为密文 BLOB 原样写回，仅用于优化前状态恢复）。 */
+    fun restoreBlobs(backupFile: String): JSONObject {
+        val f = java.io.File(backupFile)
+        if (!f.exists()) {
+            val alt = java.io.File(java.io.File(ctx.getExternalFilesDir(null), "vp/backup"), backupFile)
+            if (!alt.exists()) return JSONObject().put("ok", false).put("error", "backup_not_found")
+            return restoreBlobs(alt.absolutePath)
+        }
+        val root = JSONObject(f.readText())
+        var restored = 0
+        for (sid in listOf(SpeakerId.OWNER_MALE, SpeakerId.OWNER_FEMALE)) {
+            val blob = root.optJSONObject(sid.id) ?: continue
+            val segs = blob.optJSONArray("segments")?.length() ?: 0
+            saveBlob(sid, blob, segs)
+            restored += segs
+        }
+        Log.i(TAG, "VP_RESTORE path=${f.name} segments=$restored")
+        return JSONObject().put("ok", true).put("segments", restored)
     }
 
     /** 删除成员声纹（重新录入/移除时调用）。 */
@@ -355,7 +450,8 @@ class SpeakerProfileStore(private val ctx: Context) {
         private const val TAG = "DeskPetVoice"
         private const val PREFS = "household_prefs"
         private const val KEY_ALIAS = "deskpet_household_vp_v1"
-        private const val MAX_SEGMENTS = 8
+        /** Phase 9.7：每成员上限 12 段；core（人工注册）段永不自动淘汰。 */
+        private const val MAX_SEGMENTS = 12
 
         @Volatile private var instance: SpeakerProfileStore? = null
         fun get(ctx: Context): SpeakerProfileStore =

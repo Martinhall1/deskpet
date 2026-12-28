@@ -40,6 +40,21 @@ class SpeakerEngine(private val ctx: Context) {
     @Volatile var autoLearnCount = 0
         private set
 
+    // Phase 9.7 声明锚定学习：自我介绍绑定成功后 15 分钟内，该成员后续高相似轮次
+    // 以放宽门槛（但不低于硬底线）追加 anchor 段，把「近场注册 vs 日常远场」的域差距补进注册库。
+    @Volatile private var anchorOwner = ""
+    @Volatile private var anchorUntil = 0L
+    @Volatile private var anchorCount = 0
+
+    /** 声明锚定学习窗口开启（VoiceSession 在自我介绍绑定成功处调用）。 */
+    fun markAnchor(owner: SpeakerId) {
+        if (owner == SpeakerId.UNKNOWN) return
+        anchorOwner = owner.id
+        anchorUntil = System.currentTimeMillis() + 15 * 60_000L
+        anchorCount = 0
+        Log.i(TAG, "SPEAKER_ANCHOR_OPEN member=${owner.id}")
+    }
+
     /** 可调判定参数（deskpet_devconfig，管理界面/调试命令可改；重启后保留）。 */
     @Volatile var threshold: Float = 0.60f
         private set
@@ -120,7 +135,7 @@ class SpeakerEngine(private val ctx: Context) {
         if (!ensureLoaded()) return -1
         val emb = extract(pcm16k) ?: return -1
         return try {
-            store.appendEmbedding(speakerId, emb)
+            store.appendEmbedding(speakerId, emb, src = "core")
         } catch (e: Exception) {
             Log.w(TAG, "SPEAKER_ENROLL_FAIL ${e.javaClass.simpleName}")
             -1
@@ -149,7 +164,8 @@ class SpeakerEngine(private val ctx: Context) {
         val started = startedAtWall.takeIf { it > 0 } ?: (stopped - speechMs)
         fun result(speaker: SpeakerId, sim: Float, runner: Float, decision: String, infer: Long,
                    scores: Map<String, Float> = emptyMap()) =
-            SpeakerTurn(turnId, speaker, sim, runner, sim - runner, speechMs, infer, started, stopped, decision, scores)
+            SpeakerTurn(turnId, speaker, sim, runner, sim - runner, speechMs, infer, started, stopped, decision, scores,
+                identifiedAt = if (infer > 0) System.currentTimeMillis() else 0L)
 
         if (!ensureLoaded()) return result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", 0)
         if (speechMs < minSpeechMs) return result(SpeakerId.UNKNOWN, 0f, 0f, "UNKNOWN_SHORT", 0)
@@ -214,8 +230,14 @@ class SpeakerEngine(private val ctx: Context) {
         try {
             if (!DevConfig.bool(ctx, "speaker_autolearn_enabled", true)) return
             if (!quality.ok) return // 质量不合格（静音/噪声/削波/低 SNR）样本绝不进入注册库
-            if (speechMs < 2000L) return // 太短的段特征不稳，不参与学习
-            if (sim < threshold + 0.05f || sim - runner < margin + 0.02f) return // 只学显著高置信样本
+            // 声明锚定窗口内放宽门槛（硬底线 sim≥0.55 / margin≥0.08 / ≥2.5s），把日常远场样本补进库；
+            // 普通自动学习保持原高门槛，避免低置信样本导致身份漂移
+            val anchored = anchorOwner == spk.id && anchorCount < 2 && System.currentTimeMillis() < anchorUntil
+            val simFloor = if (anchored) 0.55f else threshold + 0.05f
+            val marginFloor = if (anchored) 0.08f else margin + 0.02f
+            val minMs = if (anchored) 2500L else 2000L
+            if (speechMs < minMs) return // 太短的段特征不稳，不参与学习
+            if (sim < simFloor || sim - runner < marginFloor) return // 只学显著高置信样本
             val pm = try {
                 com.deskpet.eyes.EngineHolder.proactive
             } catch (_: Exception) {
@@ -227,16 +249,21 @@ class SpeakerEngine(private val ctx: Context) {
             } catch (_: Exception) {
             }
             val now = System.currentTimeMillis()
-            val last = lastLearnAt[spk.id] ?: 0L
-            if (now - last < 10 * 60_000L) return // 限频，避免一次长对话灌满 8 段
+            if (!anchored) {
+                val last = lastLearnAt[spk.id] ?: 0L
+                if (now - last < 10 * 60_000L) return // 限频，避免一次长对话灌满
+            }
             // 已有段足够相似则视为重复样本
             for (ref in store.loadEmbeddings(spk)) {
                 if (cosine(emb, ref) >= 0.985f) return
             }
-            val n = store.appendEmbedding(spk, emb)
+            val src = if (anchored) "anchor" else "learn"
+            val n = store.appendEmbedding(spk, emb, src = src, ref = "auto")
+            if (n <= 0) return // 追加失败或全 core 满员拒绝
+            if (anchored) anchorCount++
             lastLearnAt[spk.id] = now
             autoLearnCount++
-            Log.i(TAG, "SPEAKER_AUTOLEARN member=${spk.id} segments=$n sim=$sim")
+            Log.i(TAG, "SPEAKER_AUTOLEARN member=${spk.id} src=$src segments=$n sim=$sim")
         } catch (e: Exception) {
             Log.w(TAG, "SPEAKER_AUTOLEARN_FAIL ${e.javaClass.simpleName}")
         }
@@ -379,6 +406,7 @@ class SpeakerEngine(private val ctx: Context) {
                 .put("scores", org.json.JSONObject().apply { for ((k, v) in turn.scores) put(k, round3(v)) })
                 .put("speech_ms", turn.speechMs)
                 .put("infer_ms", turn.inferMs)
+                .put("identified_at", turn.identifiedAt)
                 .put("q_ok", q.ok).put("q_reason", q.reason)
                 .put("voiced_ms", q.voicedMs).put("dur_ms", q.durationMs)
                 .put("rms_dbfs", q.speechRmsDbfs).put("snr_db", q.snrDb).put("peak", q.peak)
@@ -412,8 +440,9 @@ class SpeakerEngine(private val ctx: Context) {
                 !m.registered && listOfNotNull(m.nickname, m.callName, m.name)
                     .any { it.isNotBlank() && (it == cand || cand.contains(it) || it.contains(cand)) }
             } ?: return null
-            val n = store.appendEmbedding(member.speakerId, boot.first)
+            val n = store.appendEmbedding(member.speakerId, boot.first, src = "boot")
             pendingBootstrap = null
+            if (n > 0) markAnchor(member.speakerId)
             val display = member.callName.ifBlank { member.nickname.ifBlank { member.name } }
             Log.i(TAG, "SPEAKER_BOOTSTRAP member=${member.speakerId.id} segments=$n")
             return display.ifBlank { member.speakerId.id }
@@ -471,13 +500,27 @@ class SpeakerEngine(private val ctx: Context) {
                         if (target != null) store.updateMember(target, cand, null, null)
                     }
                     if (target != null) {
-                        val n = store.appendEmbedding(target, emb)
+                        val n = store.appendEmbedding(target, emb, src = "boot")
                         pendingBootstrap = null
+                        if (n > 0) markAnchor(target)
                         store.linkTempMemberToOwner(temp.id, target.id)
                         boundOwner = target.id
                         voiceBound = true
                         Log.i(TAG, "SPEAKER_SELFINTRO_BIND member=${target.id} segments=$n")
                     }
+                }
+            }
+            // Phase 9.7：已注册成员再说「我是XX/叫我XX」→ 不重复绑定声纹，但开启声明锚定窗口：
+            // 之后 15 分钟内其本人自然对话中 sim≥0.55 的高质量轮次可补入 anchor 段，
+            // 逐步弥合近场注册与日常远场的域差距（无需重新朗读注册）。
+            if (boundOwner.isBlank()) {
+                val matched = store.members().firstOrNull { m ->
+                    m.registered && listOfNotNull(m.name, m.nickname, m.callName)
+                        .any { it.isNotBlank() && (it == cand || cand.contains(it) || it.contains(cand)) }
+                }
+                if (matched != null) {
+                    markAnchor(matched.speakerId)
+                    Log.i(TAG, "SPEAKER_SELFINTRO_REANCHOR member=${matched.speakerId.id}")
                 }
             }
             return SelfIntroResult(cand, temp.id, boundOwner, temp.sourceMsgIds, voiceBound)

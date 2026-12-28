@@ -956,9 +956,8 @@ class VoiceSession(
         captureTurnInterrupted = false
         captureTurnError = ""
         captureFeedbackSignal = ""
-        captureTurnResponseAt = 0L
-        captureTurnFirstAudioAt = 0L
-        captureTurnAudioDoneAt = 0L
+        // Phase 9.7：不在此重置 response/first_audio/audio_done 时间戳——回答创建与首音频可能
+        // 早于用户转录到达（smart_turn_v2 竞态），清空会把先到戳抹掉；改由 captureFinishTurn 落盘后重置
         captureMemResult = ""
         responseDoneRetries = 0
         val norm = text.replace(Regex("\\s+"), "").trim()
@@ -1038,6 +1037,13 @@ class VoiceSession(
             // response.done 不会再误伤下一轮，也不会在 stop 时落出空壳 turn
             captureTurnAssistant = StringBuilder()
             captureTurnKey = ""
+            // Phase 9.7：落盘后才重置时序戳——beginTurn 不再清空，以保留早于转录到达的
+            // response_started / first_audio 戳（避免竞态下恒为 0）
+            captureTurnResponseAt = 0L
+            captureTurnFirstAudioAt = 0L
+            captureTurnAudioDoneAt = 0L
+            captureTurnSpeechStartAt = 0L
+            captureTurnSpeechStopAt = 0L
         } catch (e: Exception) {
             Log.w(TAG, "CAPTURE_TURN_SAVE_FAIL ${e.javaClass.simpleName}")
         }
@@ -1413,24 +1419,35 @@ class VoiceSession(
     private enum class UserCmd { PAUSE, END, QUIET, NONE }
 
     private fun classifyUserCommand(text: String): UserCmd {
-        // 否定/转述/引用/讨论/翻译语境整体降级为普通话语：不暂停、不结束、不进安静
+        // 否定/转述/引用/讨论/翻译语境整体降级为普通话语：不暂停、不结束、不进安静。
+        // 例外：第一人称场景 + 明确安静意图（“我在看电视，你别打扰我”）必须进安静。
         val t = normalizeEndText(text)
-        if (t.isNotEmpty() && QUIET_GUARD_PATTERNS.any { t.contains(it) }) return UserCmd.NONE
+        if (t.isNotEmpty() && QUIET_GUARD_PATTERNS.any { t.contains(it) } && !isFirstPersonSceneQuiet(t)) {
+            return UserCmd.NONE
+        }
         if (isQuietCommand(text)) return UserCmd.QUIET
         if (isStopCommand(text)) return UserCmd.PAUSE
         if (isEndPhrase(text)) return UserCmd.END
         return UserCmd.NONE
     }
 
+    /** 第一人称场景描述 + 明确安静意图词同时出现：转述/讨论守卫不得压制（如“我在看电影，你别打扰我”）。 */
+    private fun isFirstPersonSceneQuiet(t: String): Boolean {
+        val core = END_NAME_PREFIX.replace(END_NAME_SUFFIX.replace(t, ""), "")
+            .trim().trimEnd(*END_TRAILING_PARTICLES)
+        if (core.isEmpty() || !QUIET_SCENE_PATTERNS.any { core.contains(it) }) return false
+        return core in QUIET_EXACT || QUIET_CONTAINS.any { core.contains(it) }
+    }
+
     /**
      * Phase 9.6 持续安静指令（C 类）：「闭嘴/别说了/安静一下/别打扰我/我们先聊天你别插嘴」等。
-     * 排除否定、转述、引用、讨论、翻译语境（“他说让我闭嘴”“你不要闭嘴”“地方很安静”“怎么翻译”）。
+     * Phase 9.6 Round-2：场景描述（“我在看电视/看剧/我们在聊天”）单独出现是正常交流，
+     * 必须与明确安静意图词（别打扰/你先别/别插嘴…）组合才进入安静。
+     * 否定/转述/引用/讨论/翻译语境由 classifyUserCommand 统一守卫。
      */
     private fun isQuietCommand(text: String): Boolean {
         val t = normalizeEndText(text)
         if (t.isEmpty()) return false
-        // 否定/转述/引用/讨论/翻译语境：绝不进入安静模式
-        if (QUIET_GUARD_PATTERNS.any { t.contains(it) }) return false
         val core = END_NAME_PREFIX.replace(END_NAME_SUFFIX.replace(t, ""), "")
             .trim().trimEnd(*END_TRAILING_PARTICLES)
         if (core.isEmpty()) return false
@@ -3600,6 +3617,9 @@ class VoiceSession(
                                                 }
                                                 applyIdentity(sid)
                                                 try { household.onSpeakerTurn(synth) } catch (_: Exception) {}
+                                                // Phase 9.7：声明锚定学习窗口——绑定后 15 分钟内该成员的
+                                                // 高相似日常轮次以放宽门槛追加 anchor 段，弥补近场注册与日常远场的域差距
+                                                try { speakerEngine.markAnchor(sid) } catch (_: Exception) {}
                                                 val refs = LinkedHashSet<String>()
                                                 refs.add(msgUuid)
                                                 refs.addAll(intro.sourceMsgIds)
@@ -4301,11 +4321,21 @@ class VoiceSession(
             "住口", "别出声", "别做声", "shut up",
         )
 
-        /** 持续安静：包含匹配（适合带场景说明的自然表达）。 */
+        /**
+         * Phase 9.6 Round-2 持续安静：只包含「明确安静意图词」。
+         * 场景描述（我在看电视/看剧/我们在聊天…）已移至 QUIET_SCENE_PATTERNS，
+         * 单独出现是正常交流，与意图词组合才进入安静。
+         */
         private val QUIET_CONTAINS = setOf(
-            "我在看电视", "我在看剧", "别打扰我们", "我们在聊天", "我们在说话",
-            "我现在不想跟你聊", "我现在不想聊天", "不想跟你聊天", "不想跟你说话",
-            "不要再说了", "别再说了", "不要插嘴", "别打岔",
+            "别打扰", "不要打扰", "别插嘴", "不要插嘴", "别打岔", "不要打岔",
+            "你先别", "你先安静", "保持安静", "别出声", "别做声", "别烦我",
+            "不想跟你", "不想再", "别再",
+        )
+
+        /** 第一人称场景描述：必须与 QUIET_CONTAINS 意图词组合才构成持续安静指令。 */
+        private val QUIET_SCENE_PATTERNS = listOf(
+            "我在看电视", "我在看剧", "我在看电影", "我在看视频", "我在打电话",
+            "我们在聊天", "我们在说话", "我们在聊",
         )
 
         /**

@@ -66,6 +66,13 @@ object CaptureStore {
      */
     @Volatile var testSession: Boolean = false
 
+    /**
+     * Phase 9.8.1 P0-8：memory_test 模式——数字音频注入的隔离记忆验收。
+     * 与 audio_test 相反：真实记忆管线（转录→句级处理→云端整理→检索→上下文注入）全链路真实运行，
+     * 由 PC 侧按会话 id 精确回滚。除记忆入口放行外，其余保护（画像/人格/工具）仍按测试数据处理。
+     */
+    @Volatile var memoryTestMode: Boolean = false
+
     /** 真实家庭数据保护判定：测试会话标志 或 非真实数据类一律视为测试数据。 */
     fun isProtectedData(): Boolean = testSession || dataClass != CLS_REAL
 
@@ -294,6 +301,43 @@ object CaptureStore {
             } catch (e: Exception) {
                 writeErrors++
                 Log.w(TAG, "CAPTURE_TURN_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /**
+     * Phase 9.8.1 P0-6：旁聊丢弃时同步清除该轮的采集内容——
+     * 抹除 turn payload 正文、删除该轮关联的 segment 事件及其音频文件，
+     * 不能只删 messages 正文却保留被判定为环境旁聊的音频与文本。
+     * （会话级 raw/proc WAV 与有效轮次混存，不做整文件删除，避免误删真实交流证据。）
+     */
+    fun purgeAmbientTurn(ctx: Context, sessionKey: String, turnKey: String) {
+        val c = appCtx ?: ctx.applicationContext
+        if (!isEnabled(c) || helper == null || turnKey.isBlank()) return
+        worker.execute {
+            try {
+                val db = helper?.writableDatabase ?: return@execute
+                // 1. 收集该轮 segment 事件的音频路径并删文件
+                val paths = ArrayList<String>()
+                db.rawQuery(
+                    "SELECT data FROM events WHERE session_id=? AND turn_id=? AND name='segment'",
+                    arrayOf(sessionKey, turnKey),
+                ).use { cur ->
+                    while (cur.moveToNext()) {
+                        val d = cur.getString(0) ?: continue
+                        Regex("\"(raw|proc)_path\":\"([^\"]+)\"").findAll(d).forEach { paths.add(it.groupValues[2]) }
+                    }
+                }
+                for (p in paths) {
+                    if (p.isNotBlank()) try { File(rootDir(c), p).delete() } catch (_: Exception) {}
+                }
+                // 2. 删除该轮 segment 事件
+                db.delete("events", "session_id=? AND turn_id=? AND name='segment'", arrayOf(sessionKey, turnKey))
+                // 3. 抹除该轮 payload 正文（保留轮次骨架用于统计）
+                val cv = ContentValues().apply { put("payload", "{\"ambient_discarded\":true}") }
+                db.update("turns", cv, "id=?", arrayOf(turnKey))
+            } catch (e: Exception) {
+                Log.w(TAG, "CAPTURE_PURGE_FAIL ${e.javaClass.simpleName}")
             }
         }
     }

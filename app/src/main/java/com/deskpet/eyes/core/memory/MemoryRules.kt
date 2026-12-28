@@ -1039,12 +1039,15 @@ class MemoryManager(private val ctx: Context) {
     private fun mayModify(memoryId: String): Boolean {
         return try {
             val db = com.deskpet.eyes.core.data.DeskPetDb.get(appCtx).readableDatabase
-            db.rawQuery("SELECT owner,owner_pending,status FROM memories WHERE id=?", arrayOf(memoryId)).use { c ->
+            db.rawQuery("SELECT owner,owner_pending,status,visibility FROM memories WHERE id=?", arrayOf(memoryId)).use { c ->
                 if (!c.moveToFirst()) return false
                 val owner = c.getString(0) ?: ""
                 val pending = c.getInt(1) != 0
                 val status = c.getString(2) ?: "ACTIVE"
+                // Phase 9.8.1 P0-5：家庭共享记忆全体家庭成员可维护（修正/更新/遗忘）
+                val shared = c.getString(3) == "HOUSEHOLD_SHARED"
                 if (status != "ACTIVE") return false
+                if (shared) return true
                 val scope = com.deskpet.eyes.core.household.MemoryScopeContext
                 if (!scope.identityKnown) owner == "" && pending
                 else (owner == scope.currentOwner && !pending) || (owner == "" && !pending)

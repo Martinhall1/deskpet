@@ -152,12 +152,15 @@ class SqliteMemoryRepository(private val ctx: Context) : MemoryRepository {
      */
     private fun ownerClause(): Pair<String, List<String>> {
         val scope = com.deskpet.eyes.core.household.MemoryScopeContext
+        // Phase 9.8.1 P0-5：家庭共享与归属分离——visibility='HOUSEHOLD_SHARED' 的普通事实
+        // （如已知成员说出的物品位置、家庭计划）全体家庭成员及 UNKNOWN 均可召回；
+        // LOCAL_ONLY（私人留言/保密/个人私密）仍按 owner 隔离。
         return if (!scope.identityKnown) {
-            "(owner='')" to emptyList()
+            "(owner='' OR visibility='HOUSEHOLD_SHARED')" to emptyList()
         } else {
             // Phase 8：已确认身份也必须能读取家庭共享/未归属待确认(owner='')的长期事实，
             // 否则身份未知时保存的“女朋友叫XX”等记忆在声纹确认后反而消失（上下文丢失根因之一）。
-            "(owner IN ('', ?))" to listOf(scope.currentOwner)
+            "(owner IN ('', ?) OR visibility='HOUSEHOLD_SHARED')" to listOf(scope.currentOwner)
         }
     }
 
@@ -631,13 +634,37 @@ class SqliteMessageRepository(private val ctx: Context) : MessageRepository {
         return out
     }
 
+    /** Phase 9.8.1：有效交流资格条件（与 pendingForConsolidation 同口径）——测试/调试数据与
+     *  CONTROL（控制指令）/AMBIENT（环境旁聊）终态消息不得进入模型上下文。 */
+    private val eligibleCond =
+        "m.data_class='real' AND NOT EXISTS(SELECT 1 FROM memory_turn_state x WHERE x.message_id=m.uuid AND x.state IN ('CONTROL','AMBIENT'))"
+
     override fun between(fromTs: Long, toTs: Long, limit: Int): List<Message> {
         val out = ArrayList<Message>()
         try {
             db.rawQuery(
-                "SELECT $colsM FROM messages m WHERE m.deleted_at IS NULL AND m.ts>=? AND m.ts<=? ORDER BY m.ts ASC, m.id ASC LIMIT ?",
-                arrayOf(fromTs.toString(), toTs.toString(), limit.toString()),
+                "SELECT $colsM FROM messages m WHERE m.deleted_at IS NULL AND $eligibleCond " +
+                    "AND m.ts>=? AND m.ts<=? ORDER BY m.ts ASC, m.id ASC LIMIT ?",
+                arrayOf(fromTs.toString(), toTs.toString(), maxOf(limit, 800).toString()),
             ).use { c -> while (c.moveToNext()) out.add(map(c)) }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    override fun recentEligible(limit: Int, conversationId: String?): List<Message> {
+        val out = ArrayList<Message>()
+        try {
+            val conv = if (conversationId.isNullOrBlank()) "" else " AND m.conversation_id=?"
+            val args = ArrayList<String>()
+            if (!conversationId.isNullOrBlank()) args.add(conversationId)
+            args.add(limit.toString())
+            db.rawQuery(
+                "SELECT $colsM FROM messages m WHERE m.deleted_at IS NULL AND $eligibleCond$conv " +
+                    "ORDER BY m.id DESC LIMIT ?",
+                args.toTypedArray(),
+            ).use { c -> while (c.moveToNext()) out.add(map(c)) }
+            out.reverse()
         } catch (_: Exception) {
         }
         return out

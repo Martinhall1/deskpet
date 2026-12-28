@@ -50,6 +50,8 @@ object CoreBootstrap {
             // Phase 7.0 运行统计（独立统计库，无需 ADB 持续记录）
             com.deskpet.eyes.core.metrics.RuntimeStats.init(appCtx)
             com.deskpet.eyes.core.metrics.LatencyRegistry.init(appCtx)
+            // Phase 9.8.1：记忆整理常驻轻量调度（10 分钟一查，有积压才整理）
+            com.deskpet.eyes.core.memory.MemoryConsolidator.ensureScheduler(appCtx)
             // P5.4/P5.5 可注入时钟（只影响智能体/反思/日记等后台逻辑）
             com.deskpet.eyes.core.dev.DevClock.init(appCtx)
             ConversationManager(appCtx).currentId()

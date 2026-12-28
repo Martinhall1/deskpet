@@ -418,7 +418,11 @@ class ContextBuilder(ctx: Context) {
                 assistCond = "($prevSpeaker=? OR $prevSpeaker IS NULL OR $prevSpeaker='' OR $prevSpeaker='unknown')"
                 args = arrayOf(conversationId, currentSessionId.toString(), owner, owner, limit.toString())
             }
-            val sql = "SELECT role,text FROM messages m WHERE m.deleted_at IS NULL AND m.conversation_id=? " +
+            // Phase 9.8.1：与整理队列同口径——仅 real 数据类、排除 CONTROL/AMBIENT 终态，
+            // 测试数据与环境旁聊不得经历史块重新注入模型上下文
+            val sql = "SELECT role,text FROM messages m WHERE m.deleted_at IS NULL AND m.data_class='real' " +
+                "AND NOT EXISTS(SELECT 1 FROM memory_turn_state x WHERE x.message_id=m.uuid AND x.state IN ('CONTROL','AMBIENT')) " +
+                "AND m.conversation_id=? " +
                 "AND (m.session_id IS NULL OR m.session_id != ?) AND (" +
                 "(m.role='user' AND $userCond) OR (m.role='assistant' AND $assistCond)) " +
                 "ORDER BY m.id DESC LIMIT ?"
@@ -493,9 +497,12 @@ object PendingRecall {
         args.add((limit * 3).toString())
         // Phase 9.8 §八：ts>until 之外，仍处 WAIT_CLOUD（云端整理滞留）的消息也参与临时回忆——
         // 旧 ts 游标误推进不会造成「刚说过的话断连后就丢」；整理完成（终态）后自然退出本队列。
+        // Phase 9.8.1：与整理队列统一资格——仅 real 数据类；CONTROL（控制指令）/AMBIENT（环境旁聊）
+        // 终态消息不得经待整理消息块重新注入模型
         val sql = "SELECT m.uuid,m.text,m.speaker,m.ts FROM messages m " +
-            "WHERE m.role='user' AND m.deleted_at IS NULL AND (m.ts > ? OR " +
+            "WHERE m.role='user' AND m.deleted_at IS NULL AND m.data_class='real' AND (m.ts > ? OR " +
             "EXISTS(SELECT 1 FROM memory_turn_state w WHERE w.message_id=m.uuid AND w.state='WAIT_CLOUD')) " +
+            "AND NOT EXISTS(SELECT 1 FROM memory_turn_state x WHERE x.message_id=m.uuid AND x.state IN ('CONTROL','AMBIENT')) " +
             "AND $scopeCond$convCond$sessionCond " +
             "AND m.text NOT LIKE '%测试第%' AND m.text NOT LIKE 'DEBUG%' AND m.text NOT LIKE '%测试主动关怀语音%' " +
             "AND NOT EXISTS (SELECT 1 FROM memory_sources s JOIN memories del ON s.memory_id=del.id " +

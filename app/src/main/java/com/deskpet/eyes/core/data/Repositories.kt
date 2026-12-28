@@ -74,8 +74,11 @@ interface MessageRepository {
      */
     fun pendingForConsolidation(afterRowId: Long, enabledSince: Long): List<Message>
 
-    /** 转录窗口：取 [fromTs,toTs] 内的消息（不受 recent 条数限制），按时间升序。 */
+    /** 转录窗口：取 [fromTs,toTs] 内的**有效交流**消息（real 数据类、排除 CONTROL/AMBIENT，与整理队列同口径）。 */
     fun between(fromTs: Long, toTs: Long, limit: Int = 500): List<Message>
+
+    /** 有效交流版本的 recent（供上下文历史注入，排除测试/旁聊/控制指令）。 */
+    fun recentEligible(limit: Int, conversationId: String? = null): List<Message>
 
     /** messages 自增 id（游标推进用）。 */
     fun rowIdOf(uuid: String): Long

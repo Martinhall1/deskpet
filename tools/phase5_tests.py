@@ -30,15 +30,24 @@ UNKNOWN = "artifacts/phase4_12/audio/t0.wav"
 
 
 def _read_result(adb, serial):
-    """读结果文件：优先外部目录，不可写时用 run-as 读应用内部目录（debug 包）。"""
-    _, out, _ = run([adb, "-s", serial, "shell",
-                     f"cat /sdcard/Android/data/{PKG}/files/last_result.json 2>/dev/null"], timeout=30)
-    out = (out or "").strip()
-    if out.startswith("{"):
-        return out
-    _, out2, _ = run([adb, "-s", serial, "shell",
-                      f"run-as {PKG} cat files/last_result.json 2>/dev/null"], timeout=30)
-    return (out2 or "").strip()
+    """读结果文件：两个通道都取，按设备侧时间戳取最新（外部文件可能停止更新而残留旧 JSON，不能优先即返回）。"""
+    def _ts(s):
+        try:
+            return json.loads(s).get("ts", 0)
+        except Exception:
+            return -1
+
+    _, out_ext, _ = run([adb, "-s", serial, "shell",
+                         f"cat /sdcard/Android/data/{PKG}/files/last_result.json 2>/dev/null"], timeout=30)
+    out_ext = (out_ext or "").strip()
+    _, out_int, _ = run([adb, "-s", serial, "shell",
+                         f"run-as {PKG} cat files/last_result.json 2>/dev/null"], timeout=30)
+    out_int = (out_int or "").strip()
+    cands = [o for o in (out_ext, out_int) if o.startswith("{")]
+    if not cands:
+        return ""
+    # Phase 9.8.1：新值优先；完全同值时去重（重复行取首个）
+    return max(cands, key=_ts)
 
 
 def debug_cmd(adb, serial, cmd, wait=8.0):

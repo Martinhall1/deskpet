@@ -664,6 +664,11 @@ class DebugReceiver : BroadcastReceiver() {
                 voice.uplinkInjectOnly = cmd.endsWith(" on")
                 """{"ok":true,"inject_only":${voice.uplinkInjectOnly}}"""
             }
+            // Phase 9.8.1 P0-8：memory_test 隔离记忆验收模式（真实记忆管线+PC侧会话级回滚）
+            cmd == "voice memorytest on" || cmd == "voice memorytest off" -> {
+                com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode = cmd.endsWith(" on")
+                """{"ok":true,"memory_test":${com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode}}"""
+            }
             cmd == "voice wakehint on" || cmd == "voice wakehint off" ->
                 com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_wake_hint_enabled", cmd.endsWith(" on").toString())
                     .let { """{"ok":true,"voice_wake_hint_enabled":${cmd.endsWith(" on")}}""" }
@@ -1699,19 +1704,27 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "mem sandbox on" -> {
                 val sp = context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
                 val hp = context.getSharedPreferences("household_prefs", Context.MODE_PRIVATE)
+                val mp = context.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE)
                 if (!sp.getBoolean("sb_backup", false)) {
                     sp.edit()
                         .putString("sb_backup_tombstone", sp.getString("tombstone_terms", "") ?: "")
                         .putString("sb_backup_last_mem", sp.getString("last_memory_id", "") ?: "")
                         .putLong("sb_backup_until", sp.getLong("consolidated_until_ts", 0L))
+                        .putLong("sb_backup_until_rowid", sp.getLong("consolidated_until_rowid", 0L))
                         .putLong("sb_backup_last_at", sp.getLong("consolidate_last_at", 0L))
+                        .putString("sb_backup_recent_changes", sp.getString("recent_changes", "") ?: "")
+                        .putString("sb_backup_focus_items", mp.getString("focus_items", "") ?: "")
+                        .putString("sb_backup_last_emotion", mp.getString("last_emotion", "") ?: "")
+                        .putLong("sb_backup_focus_at", mp.getLong("focus_at", 0L))
                         .putString("sb_backup_hp_male", hp.getString("owner_male", "") ?: "")
                         .putString("sb_backup_hp_female", hp.getString("owner_female", "") ?: "")
                         .putString("sb_backup_hp_temp", hp.getString("temp_members", "") ?: "")
                         .putBoolean("sb_backup", true).commit()
                 }
-                sp.edit().remove("tombstone_terms").remove("last_memory_id").remove("consolidated_until_ts").remove("consolidate_last_at").commit()
+                sp.edit().remove("tombstone_terms").remove("last_memory_id").remove("consolidated_until_ts")
+                    .remove("consolidated_until_rowid").remove("consolidate_last_at").remove("recent_changes").commit()
                 hp.edit().remove("owner_male").remove("owner_female").remove("temp_members").commit()
+                mp.edit().clear().commit()
                 val ok = com.deskpet.eyes.core.data.DeskPetDb.setSandbox(context, true)
                 """{"ok":$ok,"sandbox":true}"""
             }
@@ -1724,19 +1737,35 @@ class DebugReceiver : BroadcastReceiver() {
                         val t = sp.getString("sb_backup_tombstone", "")
                         val lm = sp.getString("sb_backup_last_mem", "")
                         val u = sp.getLong("sb_backup_until", 0L)
+                        val ur = sp.getLong("sb_backup_until_rowid", 0L)
                         val la = sp.getLong("sb_backup_last_at", 0L)
+                        val rc = sp.getString("sb_backup_recent_changes", "")
+                        val fi = sp.getString("sb_backup_focus_items", "")
+                        val le = sp.getString("sb_backup_last_emotion", "")
+                        val fa = sp.getLong("sb_backup_focus_at", 0L)
                         val hm = sp.getString("sb_backup_hp_male", "")
                         val hf = sp.getString("sb_backup_hp_female", "")
                         val ht = sp.getString("sb_backup_hp_temp", "")
                         val e = sp.edit().remove("tombstone_terms").remove("last_memory_id")
-                            .remove("consolidated_until_ts").remove("consolidate_last_at")
+                            .remove("consolidated_until_ts").remove("consolidated_until_rowid")
+                            .remove("consolidate_last_at").remove("recent_changes")
                         if (!t.isNullOrEmpty()) e.putString("tombstone_terms", t)
                         if (!lm.isNullOrEmpty()) e.putString("last_memory_id", lm)
                         if (u > 0) e.putLong("consolidated_until_ts", u)
+                        if (ur > 0) e.putLong("consolidated_until_rowid", ur)
                         if (la > 0) e.putLong("consolidate_last_at", la)
+                        if (!rc.isNullOrEmpty()) e.putString("recent_changes", rc)
                         e.remove("sb_backup").remove("sb_backup_tombstone").remove("sb_backup_last_mem")
-                            .remove("sb_backup_until").remove("sb_backup_last_at")
+                            .remove("sb_backup_until").remove("sb_backup_until_rowid").remove("sb_backup_last_at")
+                            .remove("sb_backup_recent_changes")
+                            .remove("sb_backup_focus_items").remove("sb_backup_last_emotion").remove("sb_backup_focus_at")
                             .remove("sb_backup_hp_male").remove("sb_backup_hp_female").remove("sb_backup_hp_temp").commit()
+                        val mp = context.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE)
+                        val me = mp.edit().clear()
+                        if (!fi.isNullOrEmpty()) me.putString("focus_items", fi)
+                        if (!le.isNullOrEmpty()) me.putString("last_emotion", le)
+                        if (fa > 0) me.putLong("focus_at", fa)
+                        me.commit()
                         val hp = context.getSharedPreferences("household_prefs", Context.MODE_PRIVATE)
                         val he = hp.edit().remove("owner_male").remove("owner_female").remove("temp_members")
                         if (!hm.isNullOrEmpty()) he.putString("owner_male", hm)
@@ -1750,10 +1779,15 @@ class DebugReceiver : BroadcastReceiver() {
             }
 
             cmd == "mem sandbox clear" -> {
+                // Phase 9.8.1 P0-8：必须处于沙盒模式才允许清理；否则会误删真实偏好中的整理游标/最近变更。
+                if (!com.deskpet.eyes.core.data.DeskPetDb.isSandbox(context)) {
+                    return """{"ok":false,"error":"sandbox_not_active","sandbox":false}"""
+                }
                 try {
                     context.getSharedPreferences("deskpet_memory", Context.MODE_PRIVATE)
                         .edit().remove("tombstone_terms").remove("last_memory_id")
-                        .remove("consolidated_until_ts").remove("consolidate_last_at").remove("recent_changes").commit()
+                        .remove("consolidated_until_ts").remove("consolidated_until_rowid")
+                        .remove("consolidate_last_at").remove("recent_changes").commit()
                     context.getSharedPreferences("deskpet_mem2", Context.MODE_PRIVATE).edit().clear().commit()
                     context.getSharedPreferences("household_prefs", Context.MODE_PRIVATE)
                         .edit().remove("owner_male").remove("owner_female").remove("temp_members").commit()

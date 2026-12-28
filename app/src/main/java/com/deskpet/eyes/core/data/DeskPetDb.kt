@@ -887,6 +887,18 @@ class DeskPetDb private constructor(ctx: Context, dbName: String = DB_NAME) :
                     } catch (_: Exception) {
                     }
                 }
+                // 沙盒会话 id 从 90000 起单调递增：避免与真实 VoiceSession/CaptureStore 的 s<id> 撞号，
+                // 否则采集证据会混入历史真实会话（Phase 9.8.1 跨会话验收隔离）。
+                try {
+                    val n = d.update("sqlite_sequence", ContentValues().apply {
+                        put("seq", 90000)
+                    }, "name='sessions' AND seq<90000", null)
+                    if (n == 0) {
+                        d.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT 'sessions',90000 " +
+                            "WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='sessions')")
+                    }
+                } catch (_: Exception) {
+                }
                 true
             } catch (_: Exception) {
                 false

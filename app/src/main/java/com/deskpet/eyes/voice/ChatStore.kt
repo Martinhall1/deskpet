@@ -18,8 +18,9 @@ import com.deskpet.eyes.core.domain.Ids
 class ChatStore(ctx: Context) {
 
     private val appCtx = ctx.applicationContext
-    private val helper = DeskPetDb.get(appCtx)
-    private val db: SQLiteDatabase get() = helper.writableDatabase
+    // 每次动态取当前数据库：mem sandbox 切换后必须先 resetForTest 再由 get() 指向沙盒库，
+    // 缓存旧 helper 会让沙盒验收把测试消息误写入真实家庭库（Phase 9.8.1 实锤）。
+    private val db: SQLiteDatabase get() = DeskPetDb.get(appCtx).writableDatabase
 
     fun startSession(model: String): Long = try {
         val convId = ConversationManager(appCtx).currentId()
@@ -72,9 +73,13 @@ class ChatStore(ctx: Context) {
         }
     }
 
-    /** Phase 9.6：当前消息的数据类（与 CaptureStore 会话分类一致）。 */
+    /** Phase 9.6：当前消息的数据类（与 CaptureStore 会话分类一致）。
+     * Phase 9.8.1 P0-8：memory_test 模式例外——消息一律按 real 进入真实记忆管线（隔离靠 PC 侧会话级回滚，
+     * 采集库仍保留 audio_inject 会话分类作旁证）。否则注入会把 dataClass 刷成 audio_inject，
+     * 整理资格（data_class='real'）将其整体排除，导致跨会话验收永远 no_pending。 */
     private fun captureClass(): String {
         val c = com.deskpet.eyes.core.capture.CaptureStore
+        if (c.memoryTestMode) return c.CLS_REAL
         return if (c.injectMode) c.CLS_AUDIO_INJECT else c.dataClass
     }
 

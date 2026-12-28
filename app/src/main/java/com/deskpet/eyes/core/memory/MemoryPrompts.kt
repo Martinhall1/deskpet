@@ -74,6 +74,10 @@ object MemoryPrompts {
    - 目的地、时间、预算等变更用 UPDATE/SUPERSEDE 且 target_memory_id 只指向同一事项/计划的旧记忆；不要指向无关的偏好、交通习惯、家庭事实。
 10. 完成/取消/纠正：只结束用户明确完成或取消的那件事（events status=DONE/CANCELLED，或关闭对应计划记忆），保留其历史与有效时间；其他有效条件继续保留，已完成/取消事项不再作为待跟进事项。
 11. 只记录用户生活/偏好/计划/事实相关内容：不记录对话过程或交互本身的描述（如“用户正在与朵朵对话”“尝试确认时间”“听不到声音”这类对交互过程的元描述一律 SKIP），除非用户明确要求记住该交互问题。
+12. 助手建议 ≠ 用户决定：转录中「助手：」开头的内容只是朵朵的建议/回答，**绝不能**把助手提出的建议写作用户的计划、目标或偏好（如助手说“晚上可以吃粥”，在用户明确接受之前不得记录“用户计划晚上吃粥”）。只有当用户随后明确接受（如“行/好/就这么办/那我晚上就吃粥”）才可记录为用户计划。
+13. 一次性 ≠ 长期：单次经历（“我今天吃了牛肉面觉得咸”）只能记为 EPISODIC，**不得**自动推断为长期 PREFERENCE（如“用户偏好清淡”）；“我可能/打算/考虑/还没定”只能记为 TEMPORARY 或带不确定表述的 PLAN，不得写成已确定事实。用户明确说“我一直/我从来/我平时都”才可写长期偏好。
+14. 事实主体必须来自用户本人陈述：source_msg_id 必须引用「用户：」消息，不得只引用「助手：」消息作为事实来源。
+15. 家庭共享（shared 字段）：物品位置（钥匙/遥控器/充电器等放在哪里）、家庭安排与共同计划这类**家庭公共事实**，决策必须带 "shared": true——即使能确认说话人也要带，归属保留在主体但全体家庭成员都能问到；个人偏好、健康、经历、私人事项必须 "shared": false。
 
 【输出前最后检查（必须逐项确认，缺一项都要补上）】
 A. 所有关系陈述都用了 LINK（不是 ADD/PROFILE/CORE）？关系变化/分手是否用了新 LINK 或 LINK+relation_status=ENDED？示例：{"action":"LINK","category":"RELATION","subject_ref":"SELF","predicate":"GIRLFRIEND","object_ref":"小雨","label":"女朋友","relation_status":"ACTIVE","evidence_type":"USER_STATED","source_message_ids":["消息id"]}；{"action":"LINK","category":"RELATION","subject_ref":"SELF","predicate":"PET","object_ref":"团子","label":"宠物","relation_status":"ACTIVE","evidence_type":"USER_STATED","source_message_ids":["消息id"]}；“我们今天领证了”→ LINK SPOUSE（label 妻子/丈夫，仅当原文出现结婚/领证/登记时）；“她答应了求婚”不产生 SPOUSE。

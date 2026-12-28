@@ -1,6 +1,35 @@
 # 项目进度
 
-更新时间：2026-12-28（Phase 9.8 家庭共享记忆、长期记忆与跨会话连续性优化）
+更新时间：2026-12-28（Phase 9.8.1 记忆真实性、测试污染清理与真实跨会话验收）
+
+## 2026-12-28 Phase 9.8.1（基线 8de2fe7；vivo 真机；真实 Realtime + qwen-flash 隔离沙盒验收）
+
+**一、P0-1 污染溯源**
+- 牛肉面记忆 `f34673f8` 确认属于 **B. 自动化语音测试**：来源消息全部来自 `p952_realtime_inject.py` 场景 B 的逐字台词（会话 750/768/775/803，采集库均 `audio_inject`；12-27 19:30~22:31）；实时对话模型 `qwen-audio-3.1-realtime-flash`，整理模型 `qwen-flash`。
+- 同源排查：小明/小张（场景 E 会话 753/784）、数字 72（场景 D）、算术链（场景 A 会话 749/764/766 等）、杭州/高铁/女朋友（场景 C 会话 751/770/771/781/782/809）、奶糖/书房抽屉/床头柜/鞋柜（试点会话 946-951）均为自动化测试或测试派生；真实家庭会话（941/943-945/952/953 等）与真实常州行程、英语偏好保留。
+
+**二、P0 修复（代码已部署）**
+- 整理窗口资格统一：`between` 转录只取真实有效用户消息（见 MEMORY_ARCHITECTURE §9）；PendingRecall/ContextBuilder 排除测试/旁聊/控制；重复处理防重入。500 条上限经核验未截断有效 batch。
+- 过度推断：提示词新增助手建议≠用户事实、一次性≠长期偏好、可能≠已决定；本地校验新增 `PREFERENCE_EVIDENCE`（单次经历/单次行程不得写长期偏好）、`PLACE_EVIDENCE`（地名/交通细节必须有用户原文证据）、整理转录**不再喂助手回复**（从根上杜绝助手建议写成用户计划）、助手来源拒绝。
+- 家庭共享：物品位置/家庭计划 `shared=true` 家庭全员（含 UNKNOWN）可召回；私人消息/凭据隔离保持；C 场景男主人→女主人/UNKNOWN 实测通过。
+- VoiceSession 竞态：`PendingMemTurn` 按 `(sessionId, turnId)` 队列，出队即终态；`stop` 主线程不再 discard 与后台 flush 竞争；每轮仅一个终态；旁聊同步清除 CaptureStore 文本/raw/proc 音频。
+- 后台调度：`MemoryConsolidator.ensureScheduler(10min)` 常驻定时调用者；闲置判定走 `DevClock`（生产 offset=0）；A-pre 实测断连后等待约 4 分钟由后台调度器完成整理（未手动调用 `mem consolidate`）。
+- 沙盒隔离加固：`ChatStore` 改为每次动态 `DeskPetDb.get()`（修复切换沙盒后缓存旧 helper 导致测试消息误写真实库）；`clearSandbox` 会话 id 从 90000 起防采集撞号；`mem sandbox clear` 非沙盒模式直接拒绝（修复误清真实偏好游标）。
+
+**三、P0-3 真实库污染清理（备份先行，可回滚）**
+- 发现本轮试点误写真实库测试会话 6 个/24 条消息/2 条记忆；旧自动化测试 384 个非 real 会话（1047 条消息）+ p952/p965 误判 real 的 19 个会话（39 条消息，805/876-897）+ 21 条测试主动消息。
+- 清理：测试消息共 1107 条、测试来源记忆 40 条记录（其中 9 条 ACTIVE 本轮逻辑隔离，31 条历史已 DELETED/SUPERSEDED 记录清残留来源/向量/版本）；派生清理 memory_events 31、inferences 9、entities 1/aliases 2/relations 3、persona_diary 4、persona_traits 3、agent_goals 2、agent_actions 107、agent_state 8 keys、prefs tombstone_terms 120→[]、recent_changes、focus_items、decision_log、info 缓存 12 条、temp_members 3 条。
+- 清理后：真实库 messages 2745→1638；ACTIVE 记忆 66（测试来源 0、测试文本 0、无效来源 0，legacy 无来源存量 8）；测试会话 0；备份目录 `tools/output/p981/cleanup_backup_* / cleanup2_backup_* / prefs_backup_*`（含清理 SQL）。恢复脚本误操作被修正并恢复真实游标/偏好（`p98_verify` 游标一致 rowid=3550）。
+
+**四、P0-8 真实跨会话验收（独立沙盒 `deskpet_mem6_sandbox.db`，真实 Realtime + 真实 qwen-flash，零真实库写入）**
+- 独立沙盒每场景清空、会话关闭重建；每轮 `real_db_counts` 前后完全一致（messages/sessions/memories/sources/profiles/turn_state）。
+- consolidated 6 场景（A/B/C/D/E/G）+ F clock + A reboot + A pre：全部 PASS；`p98_verify.py` 最终 **18/18 PASS**。
+- 关键问答：A 鞋柜第二层；B 纠正后回答书房抽屉且不提鞋柜；C 女主人与 UNKNOWN 均回答床头柜；D 奶糖→遗忘后再问“没查到”；E 周末杭州/高铁/酒店未定组合正确且不编造车次；F 隔日回答杭州计划；G 不推断长期口味、不把助手建议当晚上计划。
+- 证据：`tools/output/p981/evidence_final.json` 及各 `evidence_*.json`、`sandbox_*.db`（每场景原始消息/记忆/整理决策/召回上下文哈希/费用）。
+
+**五、预算与遗留**
+- `tools/phase94/budget.py`：账本累计已用 ¥1.477253、余 ¥1.522747；本轮 voice 调试真实调用未接入账本，证据文件 48 轮估算 ¥1.3688，加首轮失败试点与整理调用约 ¥0.15，按 3 元上限实际余额已接近 0，**已停止付费调用**。
+- 遗留/NOT TESTED：最终 `PLACE_EVIDENCE` 正则微调（修复 E 合法记忆被误拒）仅做本地确定性用例校验（合法/编造 6 例全部符合预期），因预算上限未再付费复跑真实 E2E；其余真机回归（音频/声纹/唤醒策略不变）；真实库存量 8 条无来源历史记忆保留标记待核实。
 
 ## 2026-12-28 Phase 9.8（基线 0e34727；真机验证；补处理约55批真实模型调用）
 

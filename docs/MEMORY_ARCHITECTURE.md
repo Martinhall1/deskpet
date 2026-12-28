@@ -81,3 +81,15 @@ WSA 自动化（`tools/phase3_regression.py`）覆盖：抽取、检索、去重
 - **有效交流判定**：门控会话全轮延迟记忆处理（stay_quiet→删正文+AMBIENT）；安静指令→CONTROL；调试/测试消息（isNoise/data_class≠real）永不入整理。
 - **端点**：全部云端文本调用走 OpenAI 兼容端点（`LlmGateway.compatibleChat`），legacy text-generation 端点已弃用。
 - **跨会话**：PendingRecall 含 WAIT_CLOUD 消息（`ContextBuilder` §五块结构不变）。
+
+## 9. Phase 9.8.1 变更：记忆真实性、来源证据与隔离验收（2026-12-28）
+
+- **资格统一**：整理转录只取 `role='user'`、真实 `data_class='real'`、非噪声、来源有效消息；测试/环境旁聊/控制指令/已删除消息不得进入；500 条窗口仅限制单批转录，不截断分页 batch。
+- **助手≠用户事实**：整理转录不再包含助手回复；`MemoryDecisionWriter` 只从来源用户消息取证据（`messageTexts` 过滤 `role='user'`），云整理仅引用用户源消息，缺用户来源直接拒绝。
+- **过度推断本地校验**：`PREFERENCE` 需用户原文含长期/一般性证据（平时/一直/通常/习惯/喜欢/偏爱/偏好/口味等）；`PLACE_EVIDENCE` 要求“去/前往/到/游览/入住/抵达”等后的地点/交通细节必须能在用户来源原文找到，拒绝助手建议或常识补全（如西湖/灵隐寺/杭州东站/地铁）。
+- **家庭共享**：物品位置、家庭安排带 `shared=true`，`MemoryScopeContext` 身份仅作用于个人信息与私人留言；已确认成员写入的家庭事实 UNKNOWN/其他成员可召回。
+- **延迟记忆竞态**：`PendingMemTurn(sessionId, turnId)` 队列；回答开始 flush 一轮、stay_quiet discard 一轮、会话结束后台线程 flush 剩余；每轮仅一个终态（有效/AMBIENT/CONTROL/TEST/NOT_DETERMINED），禁止新轮推定旧轮有效；旁聊同步 `CaptureStore.purgeAmbientTurn` 删除文本与 raw/proc 音频引用。
+- **后台调度**：`MemoryConsolidator.ensureScheduler` 由 `CoreBootstrap` 启动（10 分钟固定延迟）；闲置 30 分钟判定用 `DevClock.now()`（生产等价真实时间，验收可注入）；`MEM_SCHEDULER_TICK` 日志。
+- **沙盒隔离**：`ChatStore` 动态 `DeskPetDb.get()`；沙盒 `sessions` 自增从 90000 起防 `s<id>` 采集撞号；`mem sandbox clear` 仅沙盒模式可执行；`p981_cross_session.py` 每轮记录 `real_db_counts` 并断言真实库零变化。
+- **验收脚本**：`p98_verify.py` 严格校验 `pend==pend_src`、无效来源、向量覆盖率、测试来源/文本、AMBIENT/CONTROL、p981 场景与维度覆盖（最终 18/18 PASS）。
+- **清理策略**：确认污染记忆逻辑删除 + 移除来源/向量/版本，派生事件/推论/实体关系/日记/特质/目标/主动状态同步清理；清理前完整备份 DB 与 shared_prefs，保留 legacy 无来源历史存量标记待核实。

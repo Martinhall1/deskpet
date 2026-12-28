@@ -135,8 +135,10 @@ class MemoryConsolidator(private val ctx: Context) {
         if (!enabled() && !force) return result.put("ok", false).put("reason", "disabled")
         if (running) return result.put("ok", false).put("reason", "running")
         val pending = pendingUserMessages()
+        // Phase 9.8.1：闲置判定走可注入时钟（DevClock，生产 offset=0 等价真实时间），
+        // 便于在隔离验收中用 clock add 模拟 30 分钟闲置而不必真实等待。
         val staleOldest = pending.isNotEmpty() &&
-            System.currentTimeMillis() - pending.first().createdAt > STALE_PENDING_MS
+            com.deskpet.eyes.core.dev.DevClock.now() - pending.first().createdAt > STALE_PENDING_MS
         if (!force && pending.size < MIN_USER_MSGS && !staleOldest) {
             return result.put("ok", false).put("reason", "insufficient").put("pending", pending.size).put("need", MIN_USER_MSGS)
         }
@@ -199,9 +201,11 @@ class MemoryConsolidator(private val ctx: Context) {
         val fromTs = batch.first().createdAt
         val toTs = batch.last().createdAt
         // 转录窗口按时间范围全量取（旧版 recent(400) 窗口装不下历史补处理的长跨度批次）
+        // Phase 9.8.1 P0-4：整理转录只喂「用户」消息；助手回复不进入整理输入，
+        // 从根上避免助手建议（如“晚上可以吃粥”“西湖/灵隐寺”）被模型写成用户计划/偏好。
         val window = try {
             repos.messages.between(fromTs, toTs, 500).filter {
-                (it.role == "user" || it.role == "assistant") && !isNoise(it.text)
+                it.role == "user" && !isNoise(it.text)
             }
         } catch (_: Exception) {
             batch
@@ -253,6 +257,26 @@ class MemoryConsolidator(private val ctx: Context) {
                 )
             }
         }
+        // Phase 9.8.1 P0-4 本地校验：用户事实必须引用至少一条「用户」消息——
+        // 仅引用「助手」消息的决策视为把助手建议当作用户事实，直接拒绝（assistant_as_source），不写入。
+        val userMsgIds = batch.map { it.id }.toSet()
+        val checkedArr = JSONArray()
+        var assistantSrcRejected = 0
+        for (i in 0 until decisionsArr.length()) {
+            val d = decisionsArr.optJSONObject(i) ?: continue
+            val refs = ArrayList<String>()
+            d.optString("source_msg_id", "").ifBlank { null }?.let { refs.add(it) }
+            d.optJSONArray("source_message_ids")?.let { a -> for (j in 0 until a.length()) a.optString(j).takeIf { it.isNotBlank() }?.let { refs.add(it) } }
+            val hasUserRef = refs.any { it in userMsgIds }
+            if (!hasUserRef && refs.isNotEmpty()) {
+                assistantSrcRejected++
+                Log.i(TAG, "MEM_DECISION_REJECT assistant_as_source action=${d.optString("action")}")
+                continue
+            }
+            checkedArr.put(d)
+        }
+        while (decisionsArr.length() > 0) decisionsArr.remove(0)
+        for (i in 0 until checkedArr.length()) decisionsArr.put(checkedArr.optJSONObject(i))
         // 应用决策（逐条校验与写入）；失败/异常时不推进进度
         val applyRes = try {
             memory.applyDecisions(
@@ -479,6 +503,7 @@ class MemoryConsolidator(private val ctx: Context) {
         } catch (_: Exception) {
         }
         return result.put("ok", true).put("users", batch.size).put("decisions", decisionsArr.length())
+            .put("assistant_src_rejected", assistantSrcRejected)
             .put("kept", kept).put("rejected", rejected).put("events", eventsSaved)
             .put("traits", traitsSaved).put("ms", ms).put("model", model())
             .put("apply", applyRes).put("decisions_detail", decisionDetail)
@@ -604,20 +629,16 @@ class MemoryConsolidator(private val ctx: Context) {
     }
 
     /**
-     * 转录构建：全部用户消息保留（每条最多 160 字），带真实消息 id/说话人/时间；
-     * 超出字符预算时从最早的朵朵回复开始丢弃。
+     * 转录构建：只保留全部用户消息（每条最多 160 字），带真实消息 id/说话人/时间。
+     * Phase 9.8.1 P0-4：不再注入助手回复，助手建议不得成为用户事实来源。
      */
     private fun buildTranscript(window: List<com.deskpet.eyes.core.domain.Message>): String {
-        val budget = 3600
-        val users = window.filter { it.role == "user" }
-        val assistants = window.filter { it.role == "assistant" }
         fun ts(ms: Long): String = try {
             java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(ms))
         } catch (_: Exception) {
             ""
         }
         fun line(m: com.deskpet.eyes.core.domain.Message, cap: Int): String {
-            if (m.role != "user") return "朵朵：" + m.text.replace('\n', ' ').take(cap) + "\n"
             val spk = speakerOf(m.id)
             val who = when (spk) {
                 "owner_male" -> "男主人"
@@ -629,19 +650,9 @@ class MemoryConsolidator(private val ctx: Context) {
             } else ""
             return "用户[消息id=${m.id}][说话人=$who][时间=${ts(m.createdAt)}]：" + m.text.replace('\n', ' ').take(cap) + savedTag + "\n"
         }
-        var assistantBudget = (budget - users.sumOf { 48 + minOf(160, it.text.length) }).coerceAtLeast(0)
-        val keptAssistants = HashSet<com.deskpet.eyes.core.domain.Message>()
-        for (a in assistants.asReversed()) {
-            val cost = 8 + a.text.length
-            if (cost <= assistantBudget) {
-                keptAssistants.add(a)
-                assistantBudget -= cost
-            }
-        }
         return buildString {
             for (m in window) {
                 if (m.role == "user") append(line(m, 160))
-                else if (m in keptAssistants) append(line(m, 120))
             }
         }
     }
@@ -917,8 +928,8 @@ class MemoryConsolidator(private val ctx: Context) {
             .put("consolidated_until_ts", consolidatedUntil())
             .put("cursor_rowid", cursorRowId())
             .put("oldest_pending_age_min",
-                if (pending.isNotEmpty()) (System.currentTimeMillis() - pending.first().createdAt) / 60_000L else -1)
-            .put("last_age_min", if (last > 0) (System.currentTimeMillis() - last) / 60_000L else -1)
+                if (pending.isNotEmpty()) (com.deskpet.eyes.core.dev.DevClock.now() - pending.first().createdAt) / 60_000L else -1)
+            .put("last_age_min", if (last > 0) (com.deskpet.eyes.core.dev.DevClock.now() - last) / 60_000L else -1)
             .put("latency", com.deskpet.eyes.core.metrics.LatencyRegistry.stats("mem_consolidate"))
             .put("note", "会话结束后异步整理；>=4条或最老积压闲置30分钟触发；全表(ts,id)游标分页；WAIT_CLOUD滞留自动回队；进度仅在写入完成后推进")
             .toString()
@@ -932,6 +943,36 @@ class MemoryConsolidator(private val ctx: Context) {
         private const val MAX_FACTS = 8
         /** 最老未整理消息闲置超过该时长即触发整理（少量消息不滞留）。 */
         private const val STALE_PENDING_MS = 30 * 60_000L
+
+        /**
+         * Phase 9.8.1 P0-7：常驻轻量调度——每 10 分钟检查一次，存在未整理消息才调用 consolidate()，
+         * 由 consolidate 内部的「>=4 条或最老积压闲置 30 分钟」判定真正执行。
+         * 解决「30 分钟闲置判断只是函数内部逻辑、无任何定时调用者」的问题。
+         */
+        private val scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "deskpet-mem-scheduler").apply { isDaemon = true }
+        }
+
+        @Volatile private var schedulerStarted = false
+
+        @Synchronized
+        fun ensureScheduler(ctx: Context) {
+            if (schedulerStarted) return
+            schedulerStarted = true
+            val appCtx = ctx.applicationContext
+            scheduler.scheduleWithFixedDelay({
+                try {
+                    val c = MemoryConsolidator(appCtx)
+                    val pending = c.pendingUserMessages()
+                    Log.i(TAG, "MEM_SCHEDULER_TICK pending=${pending.size}")
+                    if (pending.isNotEmpty()) {
+                        c.consolidate()
+                    }
+                } catch (_: Exception) {
+                }
+            }, 5L, 10L, java.util.concurrent.TimeUnit.MINUTES)
+            Log.i(TAG, "MEM_SCHEDULER_STARTED interval=10min")
+        }
         private val ST_OK_FOR_VALIDATE = setOf("created", "updated", "linked", "merged", "duplicate", "resolved", "ended", "forgotten")
         private val SENSITIVE = Regex("(密码|验证码|银行卡|信用卡|身份证|api\\s*key|apikey|密钥|口令|支付密码)", RegexOption.IGNORE_CASE)
     }

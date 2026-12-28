@@ -127,7 +127,7 @@ class MemoryDecisionWriter(private val ctx: Context) {
         val base = JSONObject().put("index", idx).put("action", d.action).put("category", d.category)
         if (d.action == "SKIP") return base.put("status", "skipped").put("ok", true).put("written", false)
         val srcs = validateSources(d, defaultSourceRef, origin, allowedMessageIds)
-        val b = bindOwner(srcs, defaultOwner)
+        val b = bindOwner(srcs, defaultOwner, sharedPreferred = d.shared)
         base.put("owner", b.owner).put("owner_pending", b.pending).put("shared", b.shared)
             .put("source_msg_ids", JSONArray(srcs))
         val src = srcs.firstOrNull() ?: defaultSourceRef
@@ -230,7 +230,7 @@ class MemoryDecisionWriter(private val ctx: Context) {
      * - 多名成员共同的消息 → 家庭共享；
      * - 合成/调试来源 → 使用调用方显式传入的身份（空白则待归属）。
      */
-    private fun bindOwner(srcs: List<String>, defaultOwner: String?): OwnerBinding {
+    private fun bindOwner(srcs: List<String>, defaultOwner: String?, sharedPreferred: Boolean = false): OwnerBinding {
         val real = srcs.filter { isRealMessage(it) }
         if (real.isNotEmpty()) {
             val speakers = real.map { speakerOfMessage(it) }
@@ -238,12 +238,20 @@ class MemoryDecisionWriter(private val ctx: Context) {
             if (known.size > 1) return OwnerBinding("", false, true)
             if (known.size == 1) {
                 val hasUnknown = speakers.any { it.isBlank() }
-                return if (hasUnknown) OwnerBinding("", true, false) else OwnerBinding(known[0], false, false)
+                // Phase 9.8.1 P0-5：家庭公共事实即使能确认是某位成员所说，也保留其主体归属(owner)
+                // 同时标记共享（visibility=HOUSEHOLD_SHARED），家庭成员与 UNKNOWN 均可召回
+                return if (sharedPreferred) OwnerBinding(known[0], false, true)
+                else if (hasUnknown) OwnerBinding("", true, false) else OwnerBinding(known[0], false, false)
             }
-            return OwnerBinding("", true, false)
+            return if (sharedPreferred) OwnerBinding("", false, true) else OwnerBinding("", true, false)
         }
         val o = defaultOwner?.trim().orEmpty()
-        return if (o.isNotBlank()) OwnerBinding(o, false, false) else OwnerBinding("", true, false)
+        return when {
+            sharedPreferred && o.isNotBlank() -> OwnerBinding(o, false, true)
+            sharedPreferred -> OwnerBinding("", false, true)
+            o.isNotBlank() -> OwnerBinding(o, false, false)
+            else -> OwnerBinding("", true, false)
+        }
     }
 
     private fun ownerInfo(memoryId: String): OwnerInfo? = try {
@@ -257,7 +265,8 @@ class MemoryDecisionWriter(private val ctx: Context) {
     private fun ownerAllowed(info: OwnerInfo, b: OwnerBinding): Boolean {
         return when {
             b.pending -> info.owner == "" && info.pending
-            b.shared -> info.owner == "" && !info.pending
+            // Phase 9.8.1：共享记忆（含已知主体归属+SHARED 可见性的家庭公共事实）允许任何非待归属身份更新
+            b.shared -> !info.pending
             else -> (info.owner == b.owner && !info.pending) || (info.owner == "" && !info.pending)
         }
     }
@@ -304,6 +313,27 @@ class MemoryDecisionWriter(private val ctx: Context) {
         }
         val content = d.value.trim().take(200)
         if (content.isEmpty()) return base.put("status", "rejected").put("ok", false).put("error", "empty_value")
+        val srcTexts = messageTexts(d.effectiveSources())
+        // Phase 9.8.1 P0-4：长期偏好必须有用户明确的一般性/长期证据；
+        // 单次经历（“今天牛肉面有点咸”）、单次出行方式（“打算坐高铁过去”）或助手建议不得落为 PREFERENCE。
+        if (d.category.equals("PREFERENCE", ignoreCase = true)) {
+            if (srcTexts.isNotBlank() && !PREFERENCE_EVIDENCE.containsMatchIn(srcTexts)) {
+                return base.put("status", "rejected").put("ok", false).put("written", false)
+                    .put("error", "preference_not_supported_by_source")
+            }
+        }
+        // Phase 9.8.1 P0-4：地点/交通等具体细节必须能在用户原话中找到依据，
+        // 防止助手建议（“西湖/灵隐寺/杭州东站/地铁”）或模型常识补全写成用户计划。
+        if (srcTexts.isNotBlank()) {
+            for (pm in PLACE_EVIDENCE.findAll(content)) {
+                val tok = pm.groupValues[1]
+                if (tok in PLACE_GENERIC) continue
+                if (!srcTexts.contains(tok)) {
+                    return base.put("status", "rejected").put("ok", false).put("written", false)
+                        .put("error", "detail_not_supported_by_source")
+                }
+            }
+        }
         val pred = normalizePredicate(d.effectivePredicate(), d.category, d.key, content)
         // 未确认/推论：单独保存为推论，绝不写入已确认事实
         if (!EvidenceTypes.isConfirmed(d.evidenceType)) {
@@ -786,7 +816,8 @@ class MemoryDecisionWriter(private val ctx: Context) {
         return try {
             val sb = StringBuilder()
             for (s in sources) {
-                db.rawQuery("SELECT text FROM messages WHERE uuid=? AND deleted_at IS NULL LIMIT 1", arrayOf(s)).use { c ->
+                // Phase 9.8.1 P0-4：证据校验只取用户消息原文，助手回复不得作为用户事实来源。
+                db.rawQuery("SELECT text FROM messages WHERE uuid=? AND role='user' AND deleted_at IS NULL LIMIT 1", arrayOf(s)).use { c ->
                     if (c.moveToFirst()) sb.append(c.getString(0) ?: "").append(' ')
                 }
             }
@@ -1101,6 +1132,13 @@ class MemoryDecisionWriter(private val ctx: Context) {
 
         /** 泛化关系谓词：需要由具体称谓/内容归一。 */
         private val GENERIC_RELATIONS = setOf("RELATION", "RELATIONSHIP", "关系")
+
+        /** Phase 9.8.1 P0-4：用户原文中的长期/一般性偏好证据（单次经历/单次计划不含这些词时拒绝写 PREFERENCE）。 */
+        private val PREFERENCE_EVIDENCE = Regex("(平时|一直|通常|向来|总是|一般|习惯|喜欢|偏爱|偏好|爱[吃喝玩看听]|讨厌|不喜|受不了|最[爱喜]|口味|比较喜欢|更喜欢)")
+
+        /** 用户原文必须支持的地名/交通等方式表达（防止助手建议/常识补全进入用户计划记忆）。 */
+        private val PLACE_EVIDENCE = Regex("(?:前往|去|(?<![感看受想得将])到(?!来|了|底|期|达|处)|游览|逛|参观|拜访|预约|入住|住在|飞往|抵达)([\\u4e00-\\u9fa5A-Za-z0-9]{2,6}?)(?=[，。、；;\\s]|$|和|与|并|一起|出行|过去|玩|逛|吃|看|了|出差|旅游|旅行|上班|工作|办事|走走|走走|散步)")
+        private val PLACE_GENERIC = setOf("哪里", "哪儿", "那边", "这边", "那里", "这里", "地方", "目的地", "一下")
 
         /** 各关系码在自然语言中的典型表达（仅用于来源证据校验，避免模型无依据推断关系）。 */
         private val RELATION_EVIDENCE_TERMS: Map<String, List<String>> = mapOf(

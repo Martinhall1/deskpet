@@ -86,6 +86,8 @@ data class MemoryDecision(
     val validFrom: Long? = null,
     val validUntil: Long? = null,
     val subjectKind: String = "",
+    /** Phase 9.8.1 P0-5：家庭共享标记——家庭公共事实（物品位置/家庭安排）全员可召回，个人内容保持私密。 */
+    val shared: Boolean = false,
 ) {
     fun effectiveSubjectRef(): String = subjectRef.ifBlank { subject.ifBlank { "SELF" } }
     fun effectivePredicate(): String = predicate.ifBlank { key }
@@ -253,6 +255,7 @@ data class MemoryDecision(
                 validFrom = if (o.has("valid_from")) parseTime(o.opt("valid_from")) else null,
                 validUntil = if (o.has("valid_until")) parseTime(o.opt("valid_until")) else null,
                 subjectKind = clean(o.optString("subject_kind", "")).uppercase().take(16),
+                shared = o.optBoolean("shared", false),
             )
         }
 

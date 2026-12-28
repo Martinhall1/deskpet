@@ -242,11 +242,42 @@ class VoiceSession(
     private var captureSessionClass = "real"
     private var captureMemResult = ""
     private var capturePrevUserText = ""
-    private var captureMemPendingRef = ""
-    private var captureMemPendingText = ""
-    private var captureMemPendingOwner = ""
-    private var captureMemPendingUuid = ""
-    private var captureMemPendingTurnId = 0
+    // Phase 9.8.1 P0-6：语义门控延迟记忆队列——按 (sessionId,turnId) 索引，取代单槽位字段。
+    // 每轮只能被一个消费者取走一次（出队即定终态：有效交流/环境旁聊），
+    // 杜绝「stop() 后台 flush 与主线程 discard 竞争同一槽位」「新轮 flush 推定上轮有效」的竞态。
+    private data class PendingMemTurn(
+        val ref: String, val text: String, val owner: String,
+        val uuid: String, val turnId: Int, val sessionId: Long,
+    )
+
+    private val captureMemPending = java.util.LinkedHashMap<String, PendingMemTurn>()
+
+    @Synchronized
+    private fun pendingMemPut(item: PendingMemTurn): PendingMemTurn? {
+        val key = "${item.sessionId}:${item.turnId}"
+        captureMemPending[key] = item
+        // 容量兜底：最老的一条既未被判旁聊、会话也已推进——补做记忆处理（绝不静默丢弃真实交流）
+        while (captureMemPending.size > 4) {
+            val oldest = captureMemPending.entries.first()
+            captureMemPending.remove(oldest.key)
+            return oldest.value
+        }
+        return null
+    }
+
+    @Synchronized
+    private fun pendingMemTakeOldest(): PendingMemTurn? {
+        val e = captureMemPending.entries.firstOrNull() ?: return null
+        captureMemPending.remove(e.key)
+        return e.value
+    }
+
+    @Synchronized
+    private fun pendingMemTakeAll(): List<PendingMemTurn> {
+        val all = ArrayList(captureMemPending.values)
+        captureMemPending.clear()
+        return all
+    }
     /** Phase 8：本轮/本会话实际召回的记忆 ID（逗号分隔，仅本地采集）。 */
     @Volatile private var captureRecallIds = ""
     private var captureFeedbackSignal = ""
@@ -779,7 +810,8 @@ class VoiceSession(
             // P5.7.1：身份未知时也构建上下文（ContextBuilder 只注入家庭共享/待归属信息，不注入私人历史）
             ctxRefreshSeq++
             sessionCtxSuffix = if (audioTestMode) {
-                // Phase 9.4：audio_test 会话不加载长期记忆/历史对话
+                // Phase 9.4：audio_test 会话不加载长期记忆/历史对话；
+                // memory_test 则必须走真实召回（数据隔离由 mem sandbox 独立数据库保证）。
                 captureRecallIds = ""
                 ""
             } else try {
@@ -847,10 +879,14 @@ class VoiceSession(
                         )
                     }
                     try {
+                        val refreshedHash = com.deskpet.eyes.core.capture.CaptureStore.snapshot(
+                            appCtx, "context_refresh", refreshed,
+                        )
                         com.deskpet.eyes.core.capture.CaptureStore.addEvent(
                             appCtx, "memory_recall",
                             JSONObject()
                                 .put("ids", recallIds.take(12))
+                                .put("context_hash", refreshedHash)
                                 .put("count", recallIds.size)
                                 .put("query_chars", text.length)
                                 .put("ctx_chars", refreshed.length)
@@ -904,54 +940,59 @@ class VoiceSession(
         }
     }
 
-    /** 语义门控未拒绝（真实回答开始）→ 补做首轮记忆处理。 */
+    /** 语义门控未拒绝（真实回答开始）→ 取出最老一轮待处理记忆补做处理（出队即终态=有效交流）。 */
     private fun flushDeferredMemory() {
-        val ref = captureMemPendingRef
-        if (ref.isBlank()) return
-        val text = captureMemPendingText
-        val owner = captureMemPendingOwner
-        val tid = captureMemPendingTurnId
-        captureMemPendingRef = ""
-        captureMemPendingText = ""
-        captureMemPendingOwner = ""
-        captureMemPendingUuid = ""
-        if (text.isNotBlank()) {
-            processTurnMemory(ref, text, tid, owner, captureKey, captureTurnKey)
+        val item = pendingMemTakeOldest() ?: return
+        if (item.text.isNotBlank()) {
+            processTurnMemory(item.ref, item.text, item.turnId, item.owner, captureKey, captureTurnKey)
         }
     }
 
-    /** 语义门控判定为旁聊/背景声：丢弃待处理记忆，并删除刚写入正式聊天记录的转录（隔离真实记忆/上下文）。 */
-    private fun discardDeferredMemory(reason: String) {
-        val hasPending = captureMemPendingRef.isNotBlank()
-        val uuid = captureMemPendingUuid
-        val textLen = captureMemPendingText.length
-        captureMemPendingRef = ""
-        captureMemPendingText = ""
-        captureMemPendingOwner = ""
-        captureMemPendingUuid = ""
-        if (hasPending) {
+    /** 会话结束：冲刷全部剩余待处理轮次（它们从未被判旁聊）。单线程消费，无竞态。 */
+    private fun flushAllDeferredMemory() {
+        for (item in pendingMemTakeAll()) {
             try {
-                // 标记 AMBIENT 终态：即使删除失败也不进整理队列，且可统计旁聊丢弃量
-                if (uuid.isNotBlank()) {
-                    com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx)
-                        .markTurnStateUpsert(uuid, -1L, "AMBIENT", reason)
+                if (item.text.isNotBlank()) {
+                    processTurnMemory(item.ref, item.text, item.turnId, item.owner, captureKey, captureTurnKey)
                 }
             } catch (_: Exception) {
             }
-            try {
-                if (uuid.isNotBlank()) store.deleteMessage(uuid)
-            } catch (_: Exception) {
-            }
-            try {
-                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
-                    appCtx, "ambient_discarded",
-                    JSONObject().put("reason", reason).put("text_len", textLen).put("msg_uuid", uuid),
-                    captureKey, captureTurnKey,
-                )
-            } catch (_: Exception) {
-            }
-            Log.i(TAG, "AMBIENT_DISCARDED reason=$reason len=$textLen")
         }
+    }
+
+    /** 语义门控判定为旁聊/背景声：丢弃待处理记忆（出队即终态=环境旁聊），并删除刚写入正式聊天记录的转录（隔离真实记忆/上下文）。 */
+    private fun discardDeferredMemory(reason: String) {
+        val item = pendingMemTakeOldest() ?: return
+        discardPendingItem(item, reason)
+    }
+
+    private fun discardPendingItem(item: PendingMemTurn, reason: String) {
+        try {
+            // 标记 AMBIENT 终态：即使删除失败也不进整理队列，且可统计旁聊丢弃量
+            if (item.uuid.isNotBlank()) {
+                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx)
+                    .markTurnStateUpsert(item.uuid, item.sessionId, "AMBIENT", reason)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            if (item.uuid.isNotBlank()) store.deleteMessage(item.uuid)
+        } catch (_: Exception) {
+        }
+        // Phase 9.8.1 P0-6：同步清除该轮采集音频/文本载荷，旁聊内容不留存
+        try {
+            com.deskpet.eyes.core.capture.CaptureStore.purgeAmbientTurn(appCtx, captureKey, captureTurnKey)
+        } catch (_: Exception) {
+        }
+        try {
+            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                appCtx, "ambient_discarded",
+                JSONObject().put("reason", reason).put("text_len", item.text.length).put("msg_uuid", item.uuid),
+                captureKey, captureTurnKey,
+            )
+        } catch (_: Exception) {
+        }
+        Log.i(TAG, "AMBIENT_DISCARDED reason=$reason len=${item.text.length}")
     }
 
     private fun captureBeginTurn(text: String, uuid: String) {
@@ -2853,10 +2894,11 @@ class VoiceSession(
         pendingAnsweredSeq = -1
         responseDoneRetries = 0
         capturePromptHashes = JSONObject()
-        captureMemPendingRef = ""
-        captureMemPendingText = ""
-        captureMemPendingOwner = ""
-        captureMemPendingUuid = ""
+        // Phase 9.8.1：新会话开始前冲刷上一会话遗留的待处理轮次（按 sessionId:turnId 隔离，不丢真实交流）
+        try {
+            flushAllDeferredMemory()
+        } catch (_: Exception) {
+        }
         captureMemResult = ""
         // Phase 7.2：多个音频播放源互斥——开始语音会话前先停掉主动 TTS 播报
         try {
@@ -3079,9 +3121,10 @@ class VoiceSession(
             val cost = costEstimateCny(model)
             val seen = tokenSeen
             Thread({
-                // Phase 9.8 §四：门控会话中「用户说完即离开、回答未开始」的轮次，结束时补做记忆处理，不丢有效交流
+                // Phase 9.8.1 P0-6：会话结束统一在后台线程冲刷全部待处理轮次（单消费者，无与主线程的竞态）；
+                // 「用户说完即离开、回答未开始」的轮次不丢有效交流
                 try {
-                    flushDeferredMemory()
+                    flushAllDeferredMemory()
                 } catch (_: Exception) {
                 }
                 try {
@@ -3114,8 +3157,9 @@ class VoiceSession(
             }, "deskpet-memory").apply { isDaemon = true; start() }
         }
         // Phase 7.10：收尾采集（未完成轮次按 session_stop 落盘；结束会话关闭音频文件并记录用量元数据）
+        // Phase 9.8.1：移除主线程 discardDeferredMemory("session_stop")——与上方后台线程 flush 竞争同一待处理状态；
+        // 会话结束的待处理轮次统一由后台线程冲刷（见 onSessionEnd 线程），每轮只产生一个终态。
         try {
-            if (captureMemPendingRef.isNotBlank()) discardDeferredMemory("session_stop")
             captureFinishTurn("session_stop")
             val ck = captureKey
             if (ck.isNotBlank()) {
@@ -3554,7 +3598,10 @@ class VoiceSession(
                     if (!final) {
                         // Phase 7.12：识别预览阶段就提前检索相关记忆，缩短「回答开始前记忆尚未注入」的窗口
                         // Phase 9.6：Mock/测试会话同样不刷新真实记忆上下文
-                        if (!com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) {
+                        // Phase 9.8.1：memory_test 例外——验收需要真实召回链路
+                        if (!com.deskpet.eyes.core.capture.CaptureStore.isProtectedData() ||
+                            com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode
+                        ) {
                             refreshContextForUserText(text, 700L, tag = "partial")
                         }
                     }
@@ -3769,7 +3816,9 @@ class VoiceSession(
                         // 只有真实回答开始后才执行记忆处理（避免之前测试音频写入真实记忆的问题）
                         // Phase 9.3/9.5：Mock/测试（含 audio_test 注入音频）会话用户文本绝不进入真实记忆管线，
                         // 以会话级测试标志判定，防止测试内容污染长期记忆/画像/人格
-                        val skipMemForMock = protectedTurn
+                        // Phase 9.8.1 P0-8：memory_test 模式例外——真实记忆管线全链路运行（供隔离验收），
+                        // 由 PC 侧按会话 id 精确回滚（memories 级联遗忘+消息硬删+向量清理），不污染家庭数据
+                        val skipMemForMock = protectedTurn && !com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode
                         if (skipMemForMock) {
                             try {
                                 com.deskpet.eyes.core.capture.CaptureStore.addEvent(
@@ -3780,16 +3829,21 @@ class VoiceSession(
                             }
                             Log.i(TAG, "MEMORY_SKIPPED_MOCK cls=mock")
                         } else if (semanticGateArmed) {
-                            // Phase 9.8 §四：语义门控会话内所有轮次一律延迟记忆处理——
-                            // 只有真实回答开始（flushDeferredMemory）才处理；被 stay_quiet 判为旁聊则整条删除，
-                            // 杜绝「门控会话第 2 轮起旁聊仍进长期记忆」的漏洞。
-                            // 槽位被占用（前轮尚未判定时用户又说话）→ 前轮必然未被 stay_quiet 拒绝，先补处理，绝不丢消息。
-                            if (captureMemPendingRef.isNotBlank()) flushDeferredMemory()
-                            captureMemPendingRef = ref
-                            captureMemPendingText = memText
-                            captureMemPendingOwner = ownerForMem
-                            captureMemPendingUuid = msgUuid
-                            captureMemPendingTurnId = turnIdForMem
+                            // Phase 9.8.1 P0-6：门控会话每轮进入待判定队列（资格=尚未确定），
+                            // 只有真实回答开始（flush→有效交流）或 stay_quiet（discard→环境旁聊）才定终态；
+                            // 绝不因「下一轮开始」推定上一轮有效。按键去重，同轮重复转录不重复入队。
+                            val overflow = pendingMemPut(
+                                PendingMemTurn(ref, memText, ownerForMem, msgUuid, turnIdForMem, sessionId),
+                            )
+                            if (overflow != null) {
+                                // 容量兜底出队的最老轮次：已跨越多个回答周期且未被 stay_quiet 拒绝→补做记忆处理
+                                try {
+                                    if (overflow.text.isNotBlank()) {
+                                        processTurnMemory(overflow.ref, overflow.text, overflow.turnId, overflow.owner, captureKey, captureTurnKey)
+                                    }
+                                } catch (_: Exception) {
+                                }
+                            }
                             try {
                                 com.deskpet.eyes.core.capture.CaptureStore.addEvent(
                                     appCtx, "memory_deferred_for_gate",
@@ -3801,7 +3855,10 @@ class VoiceSession(
                             processTurnMemory(ref, memText, turnIdForMem, ownerForMem, captureKey, captureTurnKey)
                         }
                         // Phase 7.4：用当前这句话刷新记忆检索上下文（下一轮/后续回答生效）
-                        if (!protectedTurn) refreshContextForUserText(text, 900L, tag = "final")
+                        // Phase 9.8.1：memory_test 例外——验收需要真实召回链路
+                        if (!protectedTurn || com.deskpet.eyes.core.capture.CaptureStore.memoryTestMode) {
+                            refreshContextForUserText(text, 900L, tag = "final")
+                        }
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))
                         if (!stopHandled && isEndPhrase(text)) {
                             endRequested = true

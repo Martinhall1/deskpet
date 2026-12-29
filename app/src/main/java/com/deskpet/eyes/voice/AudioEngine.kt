@@ -40,6 +40,8 @@ class AudioEngine(private val ctx: Context) {
     var onInput: ((ByteArray, Int) -> Unit)? = null
     /** Phase 7.10：原始麦克风帧（软件增益前，回调在采集线程，调用方必须快速拷贝/入队，禁止阻塞）。 */
     @Volatile var onRawFrame: ((ByteArray, Int) -> Unit)? = null
+    /** Phase 9.9：处理后麦克帧，供 stable 播放期本地 KWS 使用；不代表允许上传。 */
+    @Volatile var onMicFrame: ((ByteArray, Int) -> Unit)? = null
 
     /** P4.11 播放期间本地双讲检测到用户开口（回调在采集线程，调用方自行切主线程）。 */
     @Volatile var onLocalBargeIn: ((Int, Int) -> Unit)? = null
@@ -621,6 +623,8 @@ class AudioEngine(private val ctx: Context) {
                     peakSinceLog = 0
                     rawMaxSinceLog = 0
                 }
+                // 本地关闭口令检测与云端上行门控完全独立：stable 播放期只喂 KWS，不上传。
+                onMicFrame?.invoke(buf, n)
                 // 半双工后备：机器人说话期间不把扬声器的声音送回去，避免自问自答
                 // Phase 9.1：buffered=true（建连中）时帧照常上抛，由 VoiceSession 有界缓存，连接就绪后按序补发
                 if ((uploading || buffered) && !(halfDuplex && isPlaying)) {
@@ -783,6 +787,21 @@ class AudioEngine(private val ctx: Context) {
      * 当前麦克帧与 atMs 时刻播放帧的归一化互相关（±2 帧搜索取最大）。
      * 回声与播放波形高相关；用户人声/环境瞬态不相关。返回 0 表示无参考。
      */
+    fun hasPlaybackReference(): Boolean = playFrmN >= 30
+
+    /** stable 关闭口令只在候选时做多延迟波形比对，不改变半双工或插话策略。 */
+    fun playbackEchoNcc(buf: ByteArray, nBytes: Int): Float {
+        if (outputMuted || playFrmN < 30) return -1f
+        val nowElapsed = SystemClock.elapsedRealtime()
+        var best = 0f
+        // vivo 外放→麦克风的声学路径通常在百毫秒级；逐 20ms 搜索避免依赖包络校准是否成功。
+        for (lagMs in 0L..240L step 20L) {
+            val ncc = nccWithPlayed(buf, nBytes, nowElapsed - lagMs)
+            if (ncc > best) best = ncc
+        }
+        return best
+    }
+
     private fun nccWithPlayed(buf: ByteArray, nBytes: Int, atMs: Long): Float {
         val mLen = minOf(nBytes / 2, 320)
         if (mLen < 160) return 0f

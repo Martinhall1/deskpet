@@ -429,7 +429,7 @@ class WakeWordEngine(private val ctx: Context) {
                 provider = "cpu",
                 modelType = "zipformer2",
             ),
-            // 口语唤醒词变体较多（41 个，含同一称呼的不同前缀），活跃路径放宽到 64，
+            // Phase 9.9 保留既有 64 条活跃路径，避免改变解码行为；当前仅 2 个正式词与少量完整负样本。
             // 避免解码时不同起始音节（d/n/h/w/x/z/q 等）与短词互相竞争被剪枝。
             maxActivePaths = 64,
             // 注意：sherpa-onnx 要求 keywordsFile 必须存在，且 createStream(keywordsPinyin) 会把
@@ -569,12 +569,18 @@ class WakeWordEngine(private val ctx: Context) {
                         val res = kws.getResult(st)
                         val keyword = res.keyword
                         if (keyword.isNotBlank()) {
-                            val ts = res.timestamps
-                            if (ts != null && ts.size >= 2) {
-                                hitKwDurMs = ((ts.last() - ts.first()) * 1000f).toLong().coerceAtLeast(0L)
-                            }
                             kws.reset(st)
-                            hitKeyword = keyword
+                            if (keyword.startsWith(REJECT_PREFIX)) {
+                                // 近音旧词命中负样本：只抑制本次及紧随的重复声学尾，不产生唤醒回调。
+                                lastWakeAt = SystemClock.elapsedRealtime()
+                                Log.i(TAG, "WAKE_GUARD_REJECT label=$keyword")
+                            } else {
+                                val ts = res.timestamps
+                                if (ts != null && ts.size >= 2) {
+                                    hitKwDurMs = ((ts.last() - ts.first()) * 1000f).toLong().coerceAtLeast(0L)
+                                }
+                                hitKeyword = keyword
+                            }
                             break
                         }
                     }
@@ -726,7 +732,11 @@ class WakeWordEngine(private val ctx: Context) {
                     val kw = res.keyword
                     if (kw.isNotBlank()) {
                         kws.reset(st)
-                        hit = kw
+                        if (kw.startsWith(REJECT_PREFIX)) {
+                            sharedLastHitAt = SystemClock.elapsedRealtime()
+                        } else {
+                            hit = kw
+                        }
                         break
                     }
                 }
@@ -741,6 +751,19 @@ class WakeWordEngine(private val ctx: Context) {
         } catch (e: Throwable) {
             Log.e(TAG, "WAKE_SHARED_FEED_FAIL ${e.javaClass.simpleName}")
             null
+        }
+    }
+
+    /** 新一段播放开始前清空上一段声学历史，避免旧口令跨回答误命中。 */
+    fun resetShared() {
+        val kws = sharedSpotter ?: return
+        val st = sharedStream ?: return
+        synchronized(decodeLock) {
+            try {
+                kws.reset(st)
+                sharedLastHitAt = 0L
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -783,6 +806,7 @@ class WakeWordEngine(private val ctx: Context) {
         val st = kws.createStream(keywordsPinyin)
         if (st.ptr == 0L) { Log.w(TAG, "KWS_FILE stream_failed words=${keywordsPinyin.take(50)}"); return "" }
         var hit = ""
+        var rejected = false
         var off = 0
         try {
             synchronized(decodeLock) {
@@ -798,7 +822,8 @@ class WakeWordEngine(private val ctx: Context) {
                         kws.decode(st)
                         val kw = kws.getResult(st).keyword
                         if (kw.isNotBlank()) {
-                            if (hit.isEmpty()) hit = kw
+                            if (kw.startsWith(REJECT_PREFIX)) rejected = true
+                            else if (hit.isEmpty()) hit = kw
                             kws.reset(st)
                         }
                     }
@@ -812,8 +837,8 @@ class WakeWordEngine(private val ctx: Context) {
             st.release()
         } catch (_: Exception) {
         }
-        Log.i(TAG, "KWS_FILE ${file.name} bytes=${pcm.size} keyword=$hit elapsed_ms=${SystemClock.elapsedRealtime() - t0}")
-        return hit
+        Log.i(TAG, "KWS_FILE ${file.name} bytes=${pcm.size} keyword=$hit rejected=$rejected elapsed_ms=${SystemClock.elapsedRealtime() - t0}")
+        return if (rejected) "" else hit
     }
 
     private val assetManager get() = appCtx.assets
@@ -831,68 +856,32 @@ class WakeWordEngine(private val ctx: Context) {
         private const val MARK_WINDOW_MS = 3500L
         private const val MAX_INFER_SAMPLES = 3000
 
-        /**
-         * 口语化唤醒词清单（41 个，全部由模型 tokens.txt 内的拼音声母/韵母 token 组成）。
-         *
-         * 设计要点：
-         * - 两字“朵朵”是基础词，KWS 可在句中出现匹配，因此“朵朵朵朵/小朵朵/哈喽朵朵/早上好朵朵/朵朵在吗/朵朵帮我”
-         *   等带前后缀的口语说法都能命中；同时保留各高频说法的完整拼音路径，提高远场/快说时的召回。
-         * - 当前 KWS 模型仅支持中文（WenetSpeech），英文 hello 用中文音译“哈喽/哈啰/哈罗/嗨喽”覆盖；
-         *   实测英文 hello + 朵朵（含无间隔/100ms 间隔）也能命中“朵朵”。
-         * - 另含“小朵”昵称与“朵朵”三声变调（duó duǒ，实际口语连读）路径。
-         * - 不再单列“朵朵朵朵/朵朵乖/小朵朵”：它们可由“朵朵/小朵”在句中匹配覆盖，单列会与
-         *   “多多关照/云朵很多”等近音词误触发，或在 arm64 真机上干扰英文 hello 前缀场景。
-         */
-        const val DEFAULT_KEYWORDS_PINYIN =
-            // 两字“朵朵”加 #0.48 阈值（Phase 7.11 提高单次呼唤召回，允许初期少量误唤醒，后续用采集数据优化）；
-            // 其他完整短语仍走全局 0.25 阈值，兼顾远场召回。
-            "d uǒ d uǒ @朵朵 #0.48/" +
-            "d uó d uǒ @朵朵变调/" +
-            "x iǎo d uǒ @小朵/" +
+        /** Phase 9.9：仅两个完整唤醒词；KWS 本身允许自然语速、变调与词间停顿。 */
+        const val OFFICIAL_WAKE_KEYWORDS_PINYIN =
             "n ǐ h ǎo d uǒ d uǒ @你好朵朵/" +
-            "n ǐ h ǎo y a d uǒ d uǒ @你好呀朵朵/" +
-            "h āi d uǒ d uǒ @嗨朵朵/" +
-            "h ēi d uǒ d uǒ @嘿朵朵/" +
-            "w èi d uǒ d uǒ @喂朵朵/" +
-            "w èi n ǐ h ǎo d uǒ d uǒ @喂你好朵朵/" +
-            "h ā l óu d uǒ d uǒ @哈喽朵朵/" +
-            "h ā l uō d uǒ d uǒ @哈啰朵朵/" +
-            "h ā l uó d uǒ d uǒ @哈罗朵朵/" +
-            "h āi l óu d uǒ d uǒ @嗨喽朵朵/" +
-            "z ǎo sh àng h ǎo d uǒ d uǒ @早上好朵朵/" +
-            "d uǒ d uǒ z ǎo sh àng h ǎo @朵朵早上好/" +
-            "w ǎn sh àng h ǎo d uǒ d uǒ @晚上好朵朵/" +
-            "d uǒ d uǒ w ǎn sh àng h ǎo @朵朵晚上好/" +
-            "x ià w ǔ h ǎo d uǒ d uǒ @下午好朵朵/" +
-            "d uǒ d uǒ x ià w ǔ h ǎo @朵朵下午好/" +
-            "q īn ài d e d uǒ d uǒ @亲爱的朵朵/" +
-            "d uǒ d uǒ z ài m a @朵朵在吗/" +
-            "d uǒ d uǒ z ài b u z ài @朵朵在不在/" +
-            "d uǒ d uǒ z ài g àn m a @朵朵在干嘛/" +
-            "d uǒ d uǒ z ài n ǎ er @朵朵在哪儿/" +
-            "d uǒ d uǒ t īng d e d ào m a @朵朵听得到吗/" +
-            "d uǒ d uǒ n ǐ n éng t īng d ào m a @朵朵你能听到吗/" +
-            "d uǒ d uǒ x ǐng x ǐng @朵朵醒醒/" +
-            "d uǒ d uǒ q ǐ ch uáng @朵朵起床/" +
-            "d uǒ d uǒ q ǐ ch uáng l a @朵朵起床啦/" +
-            "d uǒ d uǒ g uò l ái @朵朵过来/" +
-            "d uǒ d uǒ k uài x ǐng x ǐng @朵朵快醒醒/" +
-            "d uǒ d uǒ k uài ch u l ái @朵朵快出来/" +
-            "d uǒ d uǒ b āng w ǒ @朵朵帮我/" +
-            "d uǒ d uǒ t īng w ǒ sh uō @朵朵听我说/" +
-            "d uǒ d uǒ l ǐ l ǐ w ǒ @朵朵理理我/" +
-            "d uǒ d uǒ p éi w ǒ @朵朵陪我/" +
-            "d uǒ d uǒ b ào b ào @朵朵抱抱/" +
-            "d uǒ d uǒ j iào w ǒ @朵朵叫我/" +
-            "d uǒ d uǒ b ǎo b èi @朵朵宝贝/" +
-            "d uǒ d uǒ n ǐ h ǎo @朵朵你好/" +
-            "d uǒ d uǒ n ǐ h ǎo y a @朵朵你好呀"
+            "d uǒ d uǒ n ǐ h ǎo @朵朵你好"
 
-        /**
-         * DESKTOP 本地称呼词门控：与普通唤醒共用同一份丰富口语词表（含两字“朵朵”）。
-         * 只在本地 KWS 推理，不命中不上云、不计费；用于过滤电视/视频/旁人对话。
-         */
+        // 完整近音旧词的负样本路径，不包含单独“朵朵”，避免抢先屏蔽“朵朵你好”。
+        private const val WAKE_GUARD_KEYWORDS_PINYIN =
+            "h ā l óu d uǒ d uǒ @__REJECT_HALLOU #0.20/" +
+            "h ā l uō d uǒ d uǒ @__REJECT_HALUO #0.20/" +
+            "h ā l uó d uǒ d uǒ @__REJECT_HALUO2 #0.20/" +
+            "h āi l óu d uǒ d uǒ @__REJECT_HAILOU #0.20/" +
+            "n ǐ h ǎo y a d uǒ d uǒ @__REJECT_NIHAOYA #0.20"
+
+        const val DEFAULT_KEYWORDS_PINYIN =
+            OFFICIAL_WAKE_KEYWORDS_PINYIN + "/" + WAKE_GUARD_KEYWORDS_PINYIN
+        const val REJECT_PREFIX = "__REJECT_"
+
+        /** 旧调试入口也使用严格词表，避免测试路径绕过正式策略。 */
         const val DESKTOP_KEYWORDS_PINYIN = DEFAULT_KEYWORDS_PINYIN
+
+        /** stable 播放期间复用同一 KWS 模型检测明确关闭口令，不上传这些 PCM。 */
+        const val PLAYBACK_CLOSE_KEYWORDS_PINYIN =
+            "b ì z uǐ @闭嘴/" +
+            "b ié sh uō l e @别说了"
+        const val PLAYBACK_CLOSE_THRESHOLD = 0.25f
+        const val PLAYBACK_CLOSE_SCORE = 1.5f
 
         /** 可用于自动化验证的模型内置测试词（与 sherpa 模型 test_wavs 对应）。 */
         const val TEST_KEYWORDS_PINYIN =

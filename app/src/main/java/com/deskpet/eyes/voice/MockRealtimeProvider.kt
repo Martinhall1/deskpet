@@ -48,7 +48,7 @@ class MockRealtimeProvider : RealtimeProvider {
                     Thread.sleep(320)
                     if (!running) return@Thread
                     l.onResponseStarted()
-                    val reply = "我在呢，这是第${round + 1}轮本地测试语音。"
+                    val reply = scriptedReplyText ?: "我在呢，这是第${round + 1}轮本地测试语音。"
                     reply.forEach { ch ->
                         if (!running || cancelled) return@forEach
                         l.onAssistantTranscript(ch.toString(), false)
@@ -110,6 +110,9 @@ class MockRealtimeProvider : RealtimeProvider {
 
     /** Phase 9.4：真实回复 PCM（24kHz mono PCM16），设置后代替 440Hz 正弦（回声测试必须自然语音）。 */
     @Volatile var playPcm: ByteArray? = null
+
+    /** 可选：让 diag 的转录与注入回复一致，验证自身复述关闭词的抑制。 */
+    @Volatile var scriptedReplyText: String? = null
 
     override fun sendAudio(pcm: ByteArray, len: Int): Boolean {
         // Mock 不校验上行内容，仅统计字节并保证不阻塞采集线程

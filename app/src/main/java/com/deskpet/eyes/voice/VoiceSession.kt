@@ -92,6 +92,26 @@ class VoiceSession(
     /** 安静模式下是否已启动称呼词 KWS 监听。 */
     @Volatile private var quietListening = false
     private var quietKwsRetry = 0
+    // Phase 9.9：stable 播放期间复用本地 KWS，只在明确命中关闭口令时结束当前会话。
+    @Volatile private var playbackCloseReady = false
+    @Volatile private var playbackCloseLatched = false
+    @Volatile private var playbackCloseHits = 0
+    @Volatile private var playbackCloseCandidates = 0
+    @Volatile private var playbackCloseFrames = 0
+    @Volatile private var playbackCloseFedMs = 0L
+    @Volatile private var playbackClosePlayStarts = 0
+    @Volatile private var playbackCloseDeferred = 0
+    @Volatile private var playbackCloseEchoRejected = 0
+    @Volatile private var playbackCloseTextRejected = 0
+    @Volatile private var lastPlaybackCloseNcc = 0f
+    @Volatile private var mockNextStart = false
+    private var quietStopPending = false
+    private val quietStopRunnable = Runnable {
+        if (quietStopPending) {
+            quietStopPending = false
+            if (isActive) stop("quiet_mode")
+        }
+    }
     /** 按「会话+response序号」幂等统计 usage：同一 response 的迟到重复 done 绝不重复累计 Token。 */
     private val usageCountedKeys = HashSet<String>()
 
@@ -453,8 +473,29 @@ class VoiceSession(
             val k = captureKey
             if (k.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioRaw(appCtx, k, b, n)
         }
+        // Phase 9.9：stable 虽不上行播放期 PCM，但同一帧仍可走本地 KWS，不产生网络请求或聊天记录。
+        audio.onMicFrame = { b, n ->
+            if (playbackCloseReady && !playbackCloseLatched && isActive && !audio.outputMuted &&
+                settings.interruptMode == "stable"
+            ) {
+                playbackCloseFrames++
+                playbackCloseFedMs += n / 32
+                // 与离线文件检测一致使用原始 PCM；额外软件增益会把物理口令与回声一并削波。
+                val keyword = wake.feedShared(b, n)
+                if (!keyword.isNullOrBlank()) {
+                    playbackCloseCandidates++
+                    playbackCloseLatched = true
+                    val ncc = if (audio.hasPlaybackReference()) audio.playbackEchoNcc(b, n) else 0f
+                    val g = generation
+                    lastPlaybackCloseNcc = ncc
+                    main.post { handlePlaybackClose(keyword, ncc, g) }
+                }
+            }
+        }
         // P4.11 实际开始播放时刻（AudioTrack 写入第一帧），用于统计真实播放延迟
         audio.onPlayStart = { at ->
+            playbackClosePlayStarts++
+            playbackCloseLatched = false
             if (tPlayStart == 0L) {
                 tPlayStart = at
                 if (tSpeechStopped > 0) {
@@ -478,6 +519,7 @@ class VoiceSession(
                 }
             } catch (_: Exception) {
             }
+            if (quietStopPending) main.post(quietStopRunnable)
         }
         // P4.9 异步任务完成后：会话中就注入一句话；否则交给主动关怀语音播报（失败则留在队列）
         AsyncTaskCenter.onResult = { job ->
@@ -1323,6 +1365,46 @@ class VoiceSession(
         Log.i(TAG, "TURN_BARGE source=$source stop_ms=$stopMs peak=$peak echo=$echo count=$bargeWhilePlaying")
     }
 
+    /** stable 播放期本地关闭口令：高相关回声只重置检测，不进入安静；真实口令一次闩锁执行。 */
+    private fun handlePlaybackClose(keyword: String, ncc: Float, g: Int) {
+        if (g != generation) return
+        if (!playbackCloseReady || settings.interruptMode != "stable" || !isActive || audio.outputMuted) {
+            playbackCloseLatched = false
+            return
+        }
+        if ((audio.isPlaying || responseActive || state == State.SPEAKING) && assistantBuf.contains(keyword)) {
+            playbackCloseTextRejected++
+            playbackCloseLatched = false
+            wake.resetShared()
+            Log.i(TAG, "PLAYBACK_CLOSE_SELF_TEXT_REJECT keyword=$keyword")
+            return
+        }
+        if (ncc < 0f) {
+            playbackCloseDeferred++
+            playbackCloseLatched = false
+            wake.resetShared()
+            Log.i(TAG, "PLAYBACK_CLOSE_DEFER keyword=$keyword reason=playback_reference_pending")
+            return
+        }
+        if (ncc >= 0.75f) {
+            playbackCloseEchoRejected++
+            playbackCloseLatched = false
+            wake.resetShared()
+            Log.i(TAG, "PLAYBACK_CLOSE_ECHO_REJECT keyword=$keyword ncc=${"%.3f".format(ncc)}")
+            return
+        }
+        playbackCloseHits++
+        Log.i(TAG, "PLAYBACK_CLOSE_KWS_HIT keyword=$keyword ncc=${"%.3f".format(ncc)}")
+        try {
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "playback_close_kws",
+                meta = JSONObject().put("keyword", keyword).put("ncc", ncc.toDouble()),
+            )
+        } catch (_: Exception) {
+        }
+        enterQuietMode("playback_kws_$keyword")
+    }
+
     // ---------------- Phase 9.6 安静模式 ----------------
 
     /** 当前是否处于持续安静模式（含到期自动退出判断；隐私模式优先级更高，不在此判定）。 */
@@ -1367,8 +1449,16 @@ class VoiceSession(
             } catch (_: Exception) {
             }
             finishDeliveries(interrupted = true)
-            Log.i(TAG, "QUIET_MODE_ENTER reason=$reason stop_session")
-            stop("quiet_mode")
+            if (audio.isPlaying && !audio.outputMuted) {
+                // 当前已排队句子自然播完；quietResponse 已阻止任何后续回复，12s 兜底保证一定能关闭。
+                quietStopPending = true
+                main.removeCallbacks(quietStopRunnable)
+                main.postDelayed(quietStopRunnable, 12_000L)
+                Log.i(TAG, "QUIET_MODE_ENTER reason=$reason natural_finish")
+            } else {
+                Log.i(TAG, "QUIET_MODE_ENTER reason=$reason stop_session")
+                stop("quiet_mode")
+            }
         } else {
             Log.i(TAG, "QUIET_MODE_ENTER reason=$reason idle")
             refreshWakeState()
@@ -1658,6 +1748,31 @@ class VoiceSession(
     fun debugClassifyCmd(text: String): JSONObject =
         JSONObject().put("ok", true).put("text", text)
             .put("cmd", classifyUserCommand(text).name.lowercase())
+
+    /** 调试：在 Mock 会话中走真实 PAUSE/END/QUIET 执行路径，不建立云端会话。 */
+    fun debugUserCommand(text: String): JSONObject {
+        val cmd = classifyUserCommand(text)
+        val speaking = state == State.SPEAKING || audio.isPlaying || responseActive
+        when (cmd) {
+            UserCmd.QUIET -> enterQuietMode("debug_usercmd")
+            UserCmd.PAUSE -> if (speaking) triggerStopCommand(text)
+            UserCmd.END -> {
+                if (speaking) {
+                    audio.suppressOutput()
+                    interruptedResponse = true
+                    responseActive = false
+                    provider?.cancelResponse()
+                }
+                endRequested = true
+                main.removeCallbacks(pendingStop)
+                main.postDelayed(pendingStop, if (speaking) 1200L else 0L)
+            }
+            UserCmd.NONE -> Unit
+        }
+        return JSONObject().put("ok", true).put("text", text)
+            .put("cmd", cmd.name.lowercase()).put("state", state.name)
+            .put("quiet", quietNow())
+    }
 
     /** 调试：指定恢复时刻（配合 DevClock 注入验证次日自动恢复，不改手机系统时间）。 */
     fun debugSetQuietUntil(ms: Long): JSONObject {
@@ -1970,23 +2085,12 @@ class VoiceSession(
             return
         }
         quietListening = false
-        // P4.0 DESKTOP 模式优先：本地采集常开；默认用本地称呼词门控，避免电视/视频声音触发云端会话
-        if (settings.desktopMode) {
-            stopWakeOnly()
-            stopDesktopOnly()
-            startDesktopModeListening()
-            return
-        }
+        // Phase 9.9：待机只运行严格本地 KWS；旧 DESKTOP 配置不得再绕过唤醒词上传环境声音。
         if (desktopListening) {
             stopDesktopOnly()
             if (state == State.LOCAL_LISTENING) setState(State.IDLE)
         }
-        if (settings.wakeEnabled) {
-            if (!wakeListening) startWakeListening()
-        } else {
-            stopWakeOnly()
-            if (state == State.LOCAL_LISTENING || state == State.PRIVACY) setState(State.IDLE)
-        }
+        if (!wakeListening) startWakeListening()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -2775,6 +2879,8 @@ class VoiceSession(
 
     fun start(): Boolean {
         if (isActive) return false
+        val useMock = mockNextStart
+        mockNextStart = false
         if (alarmRinging) return false
         settings = VoiceStore(appCtx).load()
         if (settings.privacyMode) {
@@ -2785,12 +2891,22 @@ class VoiceSession(
         if (com.deskpet.eyes.core.quiet.QuietModeStore.isActive(appCtx)) {
             exitQuietMode(com.deskpet.eyes.core.quiet.QuietModeStore.BY_TOUCH, refresh = false)
         }
-        if (!settings.isConfigured()) {
+        if (!useMock && !settings.isConfigured()) {
             onNotice?.invoke("还没有填 API Key，长按左下角设置一下")
             return false
         }
         stopWakeOnly()
+        if (useMock) {
+            pendingDataClass = com.deskpet.eyes.core.capture.CaptureStore.CLS_MOCK
+            return startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = false)
+        }
         return startWith({ QwenOmniProvider() }, settings.model, fromWake = false)
+    }
+
+    /** Debug：下一次真实触摸 start() 使用 Mock，验证安静恢复等正式路径而不联网。 */
+    fun debugMockNextStart(enabled: Boolean): String {
+        mockNextStart = enabled
+        return """{"ok":true,"mock_next_start":$mockNextStart}"""
     }
 
     /** Debug 专用：本地 Mock 供应商跑完整链路，零付费回归（无 API Key 也可用）。 */
@@ -2815,7 +2931,13 @@ class VoiceSession(
     @Volatile var lastDiagReplyBytes: Int = 0
         private set
 
-    fun startDiag(profileId: String, durationMs: Int, silent: Boolean = false, replyFile: String? = null): Boolean {
+    fun startDiag(
+        profileId: String,
+        durationMs: Int,
+        silent: Boolean = false,
+        replyFile: String? = null,
+        replyText: String? = null,
+    ): Boolean {
         if (isActive) return false
         if (alarmRinging) return false
         settings = VoiceStore(appCtx).load()
@@ -2829,6 +2951,7 @@ class VoiceSession(
             try {
                 val mock = provider as? MockRealtimeProvider
                 mock?.playAudio = !silent
+                mock?.scriptedReplyText = replyText
                 if (!replyFile.isNullOrBlank()) {
                     val base = appCtx.getExternalFilesDir(null)
                     val pcm = MockRealtimeProvider.loadWav24k(java.io.File(base, replyFile).absolutePath)
@@ -2935,6 +3058,27 @@ class VoiceSession(
         }
         // P4.11 打断模式：stable=半双工（回退基线）；natural=全双工上行+本地双讲门控
         applyAudioMode(prof)
+        playbackCloseLatched = false
+        playbackCloseHits = 0
+        playbackCloseCandidates = 0
+        playbackCloseFrames = 0
+        playbackCloseFedMs = 0L
+        playbackClosePlayStarts = 0
+        playbackCloseDeferred = 0
+        playbackCloseEchoRejected = 0
+        playbackCloseTextRejected = 0
+        lastPlaybackCloseNcc = 0f
+        playbackCloseReady = settings.interruptMode == "stable" && try {
+            wake.prepareShared(
+                WakeWordEngine.PLAYBACK_CLOSE_KEYWORDS_PINYIN,
+                WakeWordEngine.PLAYBACK_CLOSE_THRESHOLD,
+                WakeWordEngine.PLAYBACK_CLOSE_SCORE,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "PLAYBACK_CLOSE_KWS_INIT_FAIL ${e.message}")
+            false
+        }
+        Log.i(TAG, "PLAYBACK_CLOSE_KWS ready=$playbackCloseReady mode=${settings.interruptMode}")
         audio.onInput = { buf, len ->
             // Phase 9.1：统一上行入口（发送 + proc 录音 + 统计 + 声纹回溯环形缓存，顺序串行化）
             sendUplink(buf, len, "realtime")
@@ -3021,6 +3165,8 @@ class VoiceSession(
             return
         }
         if (state == State.PRIVACY) return
+        quietStopPending = false
+        main.removeCallbacks(quietStopRunnable)
         closing = true
         generation++
         main.removeCallbacks(idleCheck)
@@ -3079,6 +3225,9 @@ class VoiceSession(
             audio.stop()
             audioStarted = false
         }
+        playbackCloseReady = false
+        playbackCloseLatched = false
+        wake.releaseShared()
 
         val now = SystemClock.elapsedRealtime()
         val connectMs = connectReadyMs
@@ -3205,11 +3354,19 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"quiet_mode":${quietNow()},"quiet_listening":$quietListening,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly,"quiet":${quietJson()}}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"quiet_mode":${quietNow()},"quiet_finish_pending":$quietStopPending,"quiet_listening":$quietListening,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly,"playback_close_ready":$playbackCloseReady,"playback_close_hits":$playbackCloseHits,"playback_close_candidates":$playbackCloseCandidates,"playback_close_frames":$playbackCloseFrames,"playback_close_fed_ms":$playbackCloseFedMs,"playback_close_play_starts":$playbackClosePlayStarts,"playback_close_deferred":$playbackCloseDeferred,"playback_close_echo_rejected":$playbackCloseEchoRejected,"playback_close_text_rejected":$playbackCloseTextRejected,"playback_close_ncc":$lastPlaybackCloseNcc,"quiet":${quietJson()}}"""
 
-    fun kwsDetectFile(path: String, keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN): String {
+    fun kwsDetectFile(
+        path: String,
+        keywordsPinyin: String = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN,
+        threshold: Float? = null,
+        score: Float? = null,
+    ): String {
         val tmp = WakeWordEngine(appCtx)
         tmp.keywordsPinyin = keywordsPinyin
+        val effective = VoiceStore(appCtx).load()
+        tmp.threshold = threshold ?: effective.wakeThreshold
+        tmp.score = score ?: effective.wakeScore
         return try {
             tmp.detectFile(path)
         } finally {
@@ -4385,7 +4542,8 @@ class VoiceSession(
         /** P4.11 打断指令（只停当前播放，不结束会话）：整句精确匹配。 */
         private val STOP_COMMAND_EXACT = setOf(
             "停一下", "停一停", "停下", "停", "暂停", "暂停一下", "先停一下", "你停一下", "你先停一下",
-            "等一下", "等一等", "等等", "先等一下", "你等一下", "别说了", "先别说了", "不要说了",
+            "等一下", "等一等", "等等", "先等一下", "你等一下", "让我想想", "让我想一想",
+            "别说了", "先别说了", "不要说了",
             "别讲了", "别念了", "够了", "可以了", "好了", "行了", "闭嘴", "安静", "安静一下",
             "stop", "wait", "pause",
         )
@@ -4419,7 +4577,7 @@ class VoiceSession(
          * 与 A 类（停一下/等一下/让我想想/我还没说完/你先听我说）严格区分。
          */
         private val QUIET_EXACT = setOf(
-            "闭嘴", "你闭嘴", "闭上嘴", "闭嘴吧",
+            "闭嘴", "你闭嘴", "你先闭嘴", "闭上嘴", "闭嘴吧",
             "别说了", "先别说了", "你先别说话", "你别说了", "不要再说了",
             "别说话", "先别说话", "你别说话", "不要说话", "不要再说话",
             "安静", "安静点", "安静一点", "你安静点", "你安静一点", "安静吧",

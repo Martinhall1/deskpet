@@ -176,17 +176,19 @@ class SettingsActivity : Activity() {
         followUpField = field("回答结束后连续交流窗口秒数（期间无需重新唤醒）", s.followUpSec.toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(followUpField)
 
-        root.addView(hint("P4.0 桌面模式：本地先判断有没有人说话；默认再用本地称呼词确认（听到「朵朵/你好朵朵/哈喽朵朵」等称呼才上云），电视/视频声音不应答、不计费"))
+        root.addView(hint("Phase 9.9 严格唤醒：待机仅运行本地 KWS，普通聊天、电视与环境声音不会上传云端"))
         desktopCheck = CheckBox(this).apply {
-            text = "桌面模式（免点击，安静后自动恢复本地监听）"
-            isChecked = s.desktopMode
+            text = "无唤醒词自动交流（已停用）"
+            isChecked = false
+            isEnabled = false
             setTextColor(fg)
         }
         root.addView(desktopCheck)
 
         desktopNameCheck = CheckBox(this).apply {
-            text = "本地称呼词确认（推荐开启：叫「朵朵」「你好朵朵」「哈喽朵朵」等才应答；关闭则任意人声都触发云端会话）"
-            isChecked = s.desktopRequireName
+            text = "仅接受「你好朵朵」「朵朵你好」两个完整唤醒词"
+            isChecked = true
+            isEnabled = false
             setTextColor(fg)
         }
         root.addView(desktopNameCheck)
@@ -221,13 +223,14 @@ class SettingsActivity : Activity() {
 
         root.addView(hint("本地离线语音唤醒（sherpa-onnx，完全本地推理，待机不连云端）"))
         wakeCheck = CheckBox(this).apply {
-            text = "开启离线语音唤醒（「朵朵」/「你好朵朵」/「哈喽朵朵」等 41 种口语说法）"
-            isChecked = s.wakeEnabled
+            text = "严格离线唤醒（仅「你好朵朵」「朵朵你好」）"
+            isChecked = true
+            isEnabled = false
             setTextColor(fg)
         }
         root.addView(wakeCheck)
-        root.addView(hint("口语唤醒：朵朵、朵朵朵朵、小朵朵、小朵、你好朵朵、嗨朵朵、嘿朵朵、喂朵朵、哈喽/哈啰/哈罗/嗨喽朵朵（英文 hello 音译）、早上好/下午好/晚上好朵朵、朵朵在吗/在不在/在干嘛/在哪儿、朵朵听得到吗/帮我/醒醒/起床/过来/宝贝、亲爱的朵朵等"))
-        root.addView(hint("结束聊天：拜拜、再见、晚安、不聊了、先这样、结束吧、退下吧、去休息吧、你可以休息了、别说了、闭嘴、安静一下、先忙吧、不打扰你了、明天见、回头见、bye bye、good night 等"))
+        root.addView(hint("唤醒词后可以直接携带问题；回答结束后 15 秒内可继续交流，超时恢复严格待机"))
+        root.addView(hint("关闭聊天：「拜拜/好了谢谢/没事了」结束；「等一下/让我想想」暂停；「闭嘴/别说了/不要打扰我」进入持续安静，次日 7 点恢复"))
 
         privacyCheck = CheckBox(this).apply {
             text = "隐私模式：完全关闭麦克风（唤醒与语音聊天都不可用）"
@@ -668,7 +671,7 @@ class SettingsActivity : Activity() {
             idleTimeoutSec = idleField.text.toString().toIntOrNull() ?: 60,
             halfDuplex = halfDuplexCheck.isChecked,
             audioDebug = debugCheck.isChecked,
-            followUpSec = followUpField.text.toString().toIntOrNull() ?: 30,
+            followUpSec = followUpField.text.toString().toIntOrNull() ?: 15,
             wakeEnabled = wakeCheck.isChecked,
             privacyMode = privacyCheck.isChecked,
             wakeThreshold = thresholdField.text.toString().toFloatOrNull() ?: 0.25f,

@@ -52,7 +52,8 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice desktop feed ") || cmd.startsWith("voice kws feed ") ||
             cmd.startsWith("voice desktop sim ") ||
             // Phase 9.6：整段离线 KWS 检测（10~30s 素材）耗时较长，放后台线程避免主线程 ANR
-            cmd.startsWith("wake kws ")
+            cmd.startsWith("wake kws ") || cmd.startsWith("wake kwsraw ") ||
+            cmd.startsWith("playback close detect ")
         if (slow) {
             Thread({
                 // Phase 9.4：慢命令串行化——并发执行会共享/竞争唤醒引擎与桌面监听状态导致死锁；
@@ -182,7 +183,7 @@ class DebugReceiver : BroadcastReceiver() {
 
             cmd.startsWith("decodebench") -> decodeBenchResult(context, cmd)
 
-            cmd.startsWith("wake ") -> wakeResult(context, cmd, voice)
+            cmd.startsWith("wake ") || cmd.startsWith("playback close ") -> wakeResult(context, cmd, voice)
 
             cmd.startsWith("camera ") -> presenceResult(context, cmd)
 
@@ -776,6 +777,8 @@ class DebugReceiver : BroadcastReceiver() {
                 voice.debugSetQuietUntil(cmd.removePrefix("voice quiet testuntil ").trim().toLongOrNull() ?: 0L).toString()
             cmd.startsWith("voice quiet test ") ->
                 voice.debugClassifyCmd(cmd.removePrefix("voice quiet test ").trim()).toString()
+            cmd.startsWith("voice usercmd ") ->
+                voice.debugUserCommand(cmd.removePrefix("voice usercmd ").trim()).toString()
 
             cmd == "voice" || cmd == "voice state" -> """{"ok":true,"session":${voice.stateJson()}}"""
 
@@ -791,7 +794,15 @@ class DebugReceiver : BroadcastReceiver() {
                 val silent = p.getOrNull(2) == "silent"
                 val fileIdx = p.indexOf("file")
                 val replyFile = if (fileIdx >= 0) p.getOrNull(fileIdx + 1) else null
-                val ok = voice.startDiag(prof, ms, silent, replyFile)
+                val textIdx = p.indexOf("text")
+                val replyText = if (textIdx >= 0) p.getOrNull(textIdx + 1)?.let {
+                    try {
+                        String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
+                val ok = voice.startDiag(prof, ms, silent, replyFile, replyText)
                 """{"ok":$ok,"profile":"$prof","duration_ms":$ms,"silent":$silent,"reply_file":${org.json.JSONObject.quote(replyFile ?: "")},"reply_bytes":${voice.lastDiagReplyBytes}}"""
             }
 
@@ -851,12 +862,14 @@ class DebugReceiver : BroadcastReceiver() {
                     bcLen > 0 -> "build_config"
                     else -> "none"
                 }
-                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold},"desktop_require_name":${s.desktopRequireName},"max_turns":${s.maxTurnsPerSession},"max_session_sec":${s.maxSessionSec}}"""
+                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold},"desktop_require_name":${s.desktopRequireName},"desktop_semantic_gate":${s.desktopSemanticGate},"proactive_voice":${s.proactiveVoice},"proactive_expression":${s.proactiveExpression},"proactive_enabled":${s.proactiveEnabled},"max_turns":${s.maxTurnsPerSession},"max_session_sec":${s.maxSessionSec}}"""
             }
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
             cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
             cmd == "voice chat" -> """{"ok":true,"messages":${ChatStore(context).recentMessagesJson(6)}}"""
             cmd == "voice mock" -> """{"ok":true,"started":${voice.startMock()},"session":${voice.stateJson()}}"""
+            cmd == "voice mocknext on" -> voice.debugMockNextStart(true)
+            cmd == "voice mocknext off" -> voice.debugMockNextStart(false)
             cmd == "voice stop" -> {
                 voice.stop("debug")
                 """{"ok":true,"session":${voice.stateJson()}}"""
@@ -2316,7 +2329,7 @@ class DebugReceiver : BroadcastReceiver() {
                 val arr = org.json.JSONArray()
                 for (item in raw.split("/")) {
                     val label = item.substringAfter('@', "").trim().substringBefore('#').trim()
-                    if (label.isNotEmpty()) arr.put(label)
+                    if (label.isNotEmpty() && !label.startsWith(com.deskpet.eyes.platform.wakeword.WakeWordEngine.REJECT_PREFIX)) arr.put(label)
                 }
                 val desk = com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN
                 """{"ok":true,"count":${arr.length()},"keywords":$arr,"desktop_same":${desk == raw}}"""
@@ -2336,17 +2349,28 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)}}"""
             }
 
+            cmd.startsWith("playback close detect ") -> {
+                val path = cmd.removePrefix("playback close detect ").trim()
+                val kw = voice?.kwsDetectFile(
+                    path,
+                    com.deskpet.eyes.platform.wakeword.WakeWordEngine.PLAYBACK_CLOSE_KEYWORDS_PINYIN,
+                    com.deskpet.eyes.platform.wakeword.WakeWordEngine.PLAYBACK_CLOSE_THRESHOLD,
+                    com.deskpet.eyes.platform.wakeword.WakeWordEngine.PLAYBACK_CLOSE_SCORE,
+                ) ?: ""
+                """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)}}"""
+            }
             cmd.startsWith("wake kws ") -> {
                 val parts = cmd.removePrefix("wake kws ").trim().split(Regex("\\s+"))
                 val path = parts.getOrNull(0) ?: ""
                 val testWords = parts.getOrNull(1) == "test"
                 val deskWords = parts.getOrNull(1) == "desk"
+                val scoreOverride = parts.getOrNull(1)?.toFloatOrNull()
                 val keywords = when {
                     testWords -> com.deskpet.eyes.platform.wakeword.WakeWordEngine.TEST_KEYWORDS_PINYIN
                     deskWords -> com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN
                     else -> com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
                 }
-                val kw = voice?.kwsDetectFile(path, keywords) ?: ""
+                val kw = voice?.kwsDetectFile(path, keywords, score = scoreOverride) ?: ""
                 """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)},"test_words":$testWords,"desk_words":$deskWords}"""
             }
 

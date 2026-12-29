@@ -312,15 +312,15 @@ class MainActivity : Activity() {
         return when (st) {
             VoiceSession.State.IDLE ->
                 when {
-                    quiet -> "安静模式：叫我「朵朵」或点一下屏幕就能恢复"
-                    desktop -> "直接说话就行，我在听"
-                    else -> "点一下屏幕，或叫我「朵朵」"
+                    quiet -> "安静模式：说「你好朵朵/朵朵你好」或点一下屏幕恢复"
+                    desktop -> "说「你好朵朵/朵朵你好」开始"
+                    else -> "点一下屏幕，或说「你好朵朵/朵朵你好」"
                 }
             VoiceSession.State.LOCAL_LISTENING ->
                 when {
-                    quiet -> "安静模式（次日自动恢复）：叫我「朵朵」就能聊"
-                    desktop -> "直接说话就行，我在听"
-                    else -> "叫我「朵朵」就行，比如「你好朵朵」「哈喽朵朵」"
+                    quiet -> "安静模式（次日7点恢复）：说「你好朵朵/朵朵你好」就能聊"
+                    desktop -> "说「你好朵朵/朵朵你好」开始"
+                    else -> "说「你好朵朵/朵朵你好」就行，也可以直接带着问题说"
                 }
             VoiceSession.State.WAKE_DETECTED -> "我在呢"
             VoiceSession.State.CONNECTING -> "正在连接…"

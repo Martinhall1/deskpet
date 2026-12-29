@@ -46,7 +46,7 @@ object DevConfig {
         Spec("barge_in_threshold", "float", 0.005, 0.5, 0.02, Scope.VOICE, "本地打断门限"),
         Spec("barge_in_confirm_ms", "int", 40.0, 500.0, 100, Scope.VOICE, "本地打断确认 ms"),
         Spec("barge_in_echo_margin", "float", 1.1, 4.0, 1.7, Scope.VOICE, "打断回声门限系数"),
-        Spec("follow_up_sec", "int", 5.0, 180.0, 30, Scope.VOICE, "连续交流窗口秒数"),
+        Spec("follow_up_sec", "int", 5.0, 180.0, 15, Scope.VOICE, "连续交流窗口秒数"),
         Spec("idle_timeout_sec", "int", 10.0, 600.0, 60, Scope.VOICE, "无交互自动断开秒数"),
         Spec("input_soft_agc", "bool", 0.0, 1.0, 1, Scope.AUDIO, "上行软件增益总开关（0=旁路增益做对照实验，默认开行为不变）"),
         Spec("mock_ready_delay_ms", "float", 0.0, 10000.0, 0, Scope.AUDIO, "Mock 供应商建连延迟 ms（交接/补发自动化测试用）"),

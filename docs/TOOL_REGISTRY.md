@@ -135,3 +135,13 @@
 | 调试命令（仅 Debug） | `p8 ctx <owner\|-> <query> [expect]`、`p8 llm <model> <question>`、`p8 applydec <target> <cat> <value>`；`lan token remove <id>` | PASS |
 | 业务工具新增 | `deep_think`（复杂问题调用 qwen-plus 辅助，简单问题不调用） | PASS（~6s / 343 字） |
 | 采集新增 | `terminal_turn`/`memory_recall`/`terminal_async_result`/`user_feedback_signal`；`X-Data-Class` 区分 real/auto_test/debug | PASS |
+
+## Phase 9.9 新增（严格唤醒与宽松关闭）
+
+| 脚本 | 用途 | 状态 |
+|---|---|---|
+| `python tools/phase99/p990_accept.py --suite all` | 严格配置、正式词/旧词/聊天/历史新闻视频离线 KWS、15 秒连续交流、PAUSE/END/QUIET、安静持久化/闹钟/次日/真实触摸 Mock 恢复 | 各项均通过；全 Mock/本地素材 |
+| `python tools/phase99/p991_physical.py --suite wake` | 小爱物理播放，独立真机 raw + 全新 KWS 实例检测正式词与负例 | 7/7 PASS |
+| `python tools/phase99/p991_physical.py --suite close` | stable 播放中外部关闭口令、自然收尾、自身复述文本抑制；先预热音箱和一条音频链路 | 6/7 PASS + NCC 分支 NOT TESTED |
+
+物理脚本结束后恢复原音量、关闭测试会话并恢复严格待机，不建立真实云端会话。

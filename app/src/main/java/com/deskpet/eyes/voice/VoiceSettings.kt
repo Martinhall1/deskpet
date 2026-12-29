@@ -45,7 +45,7 @@ data class VoiceSettings(
     var audioDebug: Boolean = false,
     // ---- Phase 3 ----
     /** 回答结束后保持连续交流的窗口秒数 */
-    var followUpSec: Int = 30,
+    var followUpSec: Int = 15,
     /** 网络断线最大自动重连次数 */
     var reconnectMax: Int = 3,
     /** 本地离线语音唤醒开关 */
@@ -109,7 +109,7 @@ data class VoiceSettings(
     /** 允许仅表情互动（不说话） */
     var proactiveExpression: Boolean = true,
     /** 允许主动语音 */
-    var proactiveVoice: Boolean = true,
+    var proactiveVoice: Boolean = false,
     /** 免打扰时段（HH:mm） */
     var proactiveQuietStart: String = "22:30",
     var proactiveQuietEnd: String = "08:00",
@@ -336,6 +336,19 @@ class VoiceStore(private val ctx: Context) {
                 .putBoolean("desktop_far_v1", true)
                 .apply()
         }
+        // Phase 9.9：旧真机配置一次性迁移到严格唤醒；保留主动思考与表情，仅关闭非必要主动语音。
+        if (!prefs.getBoolean("interaction_v99", false)) {
+            prefs.edit()
+                .putBoolean("wake_enabled", true)
+                .putBoolean("desktop_mode", false)
+                .putBoolean("desktop_semantic_gate", false)
+                .putInt("follow_up", 15)
+                .putBoolean("proactive_voice", false)
+                .putString("desktop_kws_keywords", com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN)
+                .putBoolean("interaction_v99", true)
+                .apply()
+            Log.i("DeskPetVoice", "INTERACTION_V99 strict_wake follow_up=15 proactive_voice=false")
+        }
         return VoiceSettings(
         // 优先用本机加密保存的 Key；没有则回落到构建时注入的个人调试 Key
         apiKey = SecureStore.get(ctx).ifBlank { com.deskpet.eyes.BuildConfig.QWEN_API_KEY },
@@ -347,9 +360,10 @@ class VoiceStore(private val ctx: Context) {
         idleTimeoutSec = prefs.getInt("idle_timeout", 60),
         halfDuplex = prefs.getBoolean("half_duplex", false),
         audioDebug = prefs.getBoolean("audio_debug", false),
-        followUpSec = prefs.getInt("follow_up", 30),
+        followUpSec = prefs.getInt("follow_up", 15),
         reconnectMax = prefs.getInt("reconnect_max", 3),
-        wakeEnabled = prefs.getBoolean("wake_enabled", true),
+        // 严格待机始终启用本地 KWS；需要完全停麦时使用独立的隐私模式。
+        wakeEnabled = true,
         wakeThreshold = prefs.getFloat("wake_threshold", 0.25f),
         wakeScore = prefs.getFloat("wake_score", 1.5f),
         privacyMode = prefs.getBoolean("privacy_mode", false),
@@ -365,12 +379,13 @@ class VoiceStore(private val ctx: Context) {
         nearExit = prefs.getFloat("near_exit", 0.12f),
         nearConfirmFrames = prefs.getInt("near_confirm_frames", 3),
         toolsEnabled = prefs.getBoolean("tools_enabled", true),
-        desktopMode = prefs.getBoolean("desktop_mode", false),
+        // Phase 9.9 起旧 DESKTOP 配置不再允许绕过唤醒词，字段仅为避免无关重构而保留。
+        desktopMode = false,
         desktopVadThreshold = prefs.getFloat("desktop_vad_threshold", 0.06f),
         desktopPrerollMs = prefs.getInt("desktop_preroll_ms", 800),
         desktopConfirmMs = prefs.getInt("desktop_confirm_ms", 250),
         desktopRequireName = prefs.getBoolean("desktop_require_name", false),
-        desktopSemanticGate = prefs.getBoolean("desktop_semantic_gate", true),
+        desktopSemanticGate = false,
         desktopKwsEnabled = prefs.getBoolean("desktop_kws_enabled", true),
         desktopKwsKeywords = prefs.getString("desktop_kws_keywords", "")
             ?.takeIf { it.isNotBlank() } ?: com.deskpet.eyes.platform.wakeword.WakeWordEngine.DESKTOP_KEYWORDS_PINYIN,
@@ -381,7 +396,7 @@ class VoiceStore(private val ctx: Context) {
         personaEnabled = prefs.getBoolean("persona_enabled", true),
         proactiveEnabled = prefs.getBoolean("proactive_enabled", true),
         proactiveExpression = prefs.getBoolean("proactive_expression", true),
-        proactiveVoice = prefs.getBoolean("proactive_voice", true),
+        proactiveVoice = prefs.getBoolean("proactive_voice", false),
         proactiveQuietStart = prefs.getString("proactive_quiet_start", "22:30") ?: "22:30",
         proactiveQuietEnd = prefs.getString("proactive_quiet_end", "08:00") ?: "08:00",
         proactiveMinIntervalMin = prefs.getInt("proactive_min_interval", 45),

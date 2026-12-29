@@ -222,6 +222,9 @@ class VoiceSession(
     private var reconnectAttempt = 0
     private var assistantBuf = StringBuilder()
     private var followUpStart = 0L
+    @Volatile private var followUpAwaitingPlayback = false
+    @Volatile private var responsePlayStarted = false
+    @Volatile private var responsePlayEndedAt = 0L
     // ---- Phase 7.0 运行统计辅助状态 ----
     private var lastSessionEndAt = 0L
     private var anyUserTranscript = false
@@ -439,7 +442,7 @@ class VoiceSession(
 
     private val followUpCheck = object : Runnable {
         override fun run() {
-            if (state != State.FOLLOW_UP) return
+            if (state != State.FOLLOW_UP || followUpStart <= 0L) return
             val window = settings.followUpSec.coerceIn(5, 180) * 1000L
             val left = window - (SystemClock.elapsedRealtime() - followUpStart)
             if (left <= 0) {
@@ -449,6 +452,18 @@ class VoiceSession(
                 main.postDelayed(this, minOf(left, 1000L))
             }
         }
+    }
+
+    /** 连续窗口只从实际播放完成时刻起算；无音频回复由完成路径传入当前时刻。 */
+    private fun beginFollowUpWindow(at: Long) {
+        if (state != State.FOLLOW_UP || closing || at <= 0L) return
+        followUpAwaitingPlayback = false
+        followUpStart = at
+        main.removeCallbacks(followUpCheck)
+        val left = settings.followUpSec.coerceIn(5, 180) * 1000L -
+            (SystemClock.elapsedRealtime() - at)
+        if (left <= 0L) main.post(followUpCheck) else main.postDelayed(followUpCheck, minOf(left, 1000L))
+        Log.i(TAG, "FOLLOWUP_WINDOW_START at=$at left_ms=$left")
     }
 
     private val levelTick = object : Runnable {
@@ -473,11 +488,9 @@ class VoiceSession(
             val k = captureKey
             if (k.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioRaw(appCtx, k, b, n)
         }
-        // Phase 9.9：stable 虽不上行播放期 PCM，但同一帧仍可走本地 KWS，不产生网络请求或聊天记录。
+        // Phase 9.9 Review：仅实际播放帧进入关闭 KWS；聆听/连续交流期不运行，也不上传播放期 PCM。
         audio.onMicFrame = { b, n ->
-            if (playbackCloseReady && !playbackCloseLatched && isActive && !audio.outputMuted &&
-                settings.interruptMode == "stable"
-            ) {
+            if (playbackCloseActive() && !playbackCloseLatched) {
                 playbackCloseFrames++
                 playbackCloseFedMs += n / 32
                 // 与离线文件检测一致使用原始 PCM；额外软件增益会把物理口令与回声一并削波。
@@ -496,6 +509,9 @@ class VoiceSession(
         audio.onPlayStart = { at ->
             playbackClosePlayStarts++
             playbackCloseLatched = false
+            wake.resetShared()
+            responsePlayStarted = true
+            responsePlayEndedAt = 0L
             if (tPlayStart == 0L) {
                 tPlayStart = at
                 if (tSpeechStopped > 0) {
@@ -507,6 +523,16 @@ class VoiceSession(
         }
         // Phase 7.2：真实播放结束（队列播空+静音）→ 记录服务端首帧/写入/实际播放三段耗时
         audio.onPlayEnd = { at ->
+            playbackCloseLatched = false
+            wake.resetShared()
+            if (responsePlayStarted) responsePlayEndedAt = at
+            if (state == State.FOLLOW_UP && followUpAwaitingPlayback && responsePlayStarted && !responseActive) {
+                main.post {
+                    if (state == State.FOLLOW_UP && followUpAwaitingPlayback && responsePlayStarted && !responseActive) {
+                        beginFollowUpWindow(at)
+                    }
+                }
+            }
             try {
                 if (tPlayStart > 0L && tSpeechStopped > 0L && !interruptedResponse) {
                     com.deskpet.eyes.core.metrics.RuntimeStats.event(
@@ -1219,11 +1245,18 @@ class VoiceSession(
                 latTurn.add(lastActivity - tSpeechStopped)
                 Log.i(TAG, "TURN_DONE turns=$turns turn_ms=${latTurn.last()}")
             }
-            // 进入连续交流窗口（期间无需再次唤醒）
+            // 状态可先到 FOLLOW_UP，但15秒窗口必须等本轮实际音频播完；无音频回复立即起算。
             setState(State.FOLLOW_UP)
-            followUpStart = SystemClock.elapsedRealtime()
             main.removeCallbacks(followUpCheck)
-            main.postDelayed(followUpCheck, 1000)
+            val hadAudio = responseDownBytes > 0L
+            val playbackEnded = responsePlayStarted && responsePlayEndedAt > 0L
+            followUpAwaitingPlayback = hadAudio && !playbackEnded
+            if (followUpAwaitingPlayback) {
+                followUpStart = 0L
+                Log.i(TAG, "FOLLOWUP_AWAIT_PLAYBACK seq=$seq")
+            } else {
+                beginFollowUpWindow(if (hadAudio) responsePlayEndedAt else SystemClock.elapsedRealtime())
+            }
             // P5.2.1 修复3：回答真实播完、交流窗口已打开 → 重试此前被暂缓的家庭留言
             main.postDelayed({
                 try {
@@ -1365,10 +1398,13 @@ class VoiceSession(
         Log.i(TAG, "TURN_BARGE source=$source stop_ms=$stopMs peak=$peak echo=$echo count=$bargeWhilePlaying")
     }
 
+    private fun playbackCloseActive(): Boolean =
+        playbackCloseReady && audio.isPlaying && !audio.outputMuted && isActive && settings.interruptMode == "stable"
+
     /** stable 播放期本地关闭口令：高相关回声只重置检测，不进入安静；真实口令一次闩锁执行。 */
     private fun handlePlaybackClose(keyword: String, ncc: Float, g: Int) {
         if (g != generation) return
-        if (!playbackCloseReady || settings.interruptMode != "stable" || !isActive || audio.outputMuted) {
+        if (!playbackCloseActive()) {
             playbackCloseLatched = false
             return
         }
@@ -1618,7 +1654,7 @@ class VoiceSession(
     /**
      * Phase 9.6 持续安静指令（C 类）：「闭嘴/别说了/安静一下/别打扰我/我们先聊天你别插嘴」等。
      * Phase 9.6 Round-2：场景描述（“我在看电视/看剧/我们在聊天”）单独出现是正常交流，
-     * 必须与明确安静意图词（别打扰/你先别/别插嘴…）组合才进入安静。
+     * 必须与明确安静意图词（别打扰/别说话/别插嘴…）组合才进入安静。
      * 否定/转述/引用/讨论/翻译语境由 classifyUserCommand 统一守卫。
      */
     private fun isQuietCommand(text: String): Boolean {
@@ -3137,6 +3173,9 @@ class VoiceSession(
         lastActivity = connectStartedAt
         tSpeechStopped = 0L
         followUpStart = 0L
+        followUpAwaitingPlayback = false
+        responsePlayStarted = false
+        responsePlayEndedAt = 0L
 
         setState(State.CONNECTING)
         try {
@@ -3197,6 +3236,10 @@ class VoiceSession(
         responseActive = false
         interruptedResponse = false
         muteNextResponseOnce = false
+        followUpAwaitingPlayback = false
+        followUpStart = 0L
+        responsePlayStarted = false
+        responsePlayEndedAt = 0L
         // Phase 9.5.1 P0-2：会话停止即清理挂起/重试状态，防止跨会话串扰
         pendingAnsweredUsage = null
         pendingAnsweredSeq = -1
@@ -3354,7 +3397,7 @@ class VoiceSession(
     // ---------------- 调试 / 自动化 ----------------
 
     fun stateJson(): String =
-        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"quiet_mode":${quietNow()},"quiet_finish_pending":$quietStopPending,"quiet_listening":$quietListening,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly,"playback_close_ready":$playbackCloseReady,"playback_close_hits":$playbackCloseHits,"playback_close_candidates":$playbackCloseCandidates,"playback_close_frames":$playbackCloseFrames,"playback_close_fed_ms":$playbackCloseFedMs,"playback_close_play_starts":$playbackClosePlayStarts,"playback_close_deferred":$playbackCloseDeferred,"playback_close_echo_rejected":$playbackCloseEchoRejected,"playback_close_text_rejected":$playbackCloseTextRejected,"playback_close_ncc":$lastPlaybackCloseNcc,"quiet":${quietJson()}}"""
+        """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"quiet_mode":${quietNow()},"quiet_finish_pending":$quietStopPending,"quiet_listening":$quietListening,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"follow_up_start":$followUpStart,"follow_up_age_ms":${if (followUpStart > 0L) SystemClock.elapsedRealtime() - followUpStart else 0L},"follow_up_awaiting_playback":$followUpAwaitingPlayback,"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly,"playback_close_ready":$playbackCloseReady,"playback_close_active":${playbackCloseActive()},"playback_close_hits":$playbackCloseHits,"playback_close_candidates":$playbackCloseCandidates,"playback_close_frames":$playbackCloseFrames,"playback_close_fed_ms":$playbackCloseFedMs,"playback_close_play_starts":$playbackClosePlayStarts,"playback_close_deferred":$playbackCloseDeferred,"playback_close_echo_rejected":$playbackCloseEchoRejected,"playback_close_text_rejected":$playbackCloseTextRejected,"playback_close_ncc":$lastPlaybackCloseNcc,"quiet":${quietJson()}}"""
 
     fun kwsDetectFile(
         path: String,
@@ -3776,9 +3819,11 @@ class VoiceSession(
                             }
                         } catch (_: Exception) {
                         }
-                        // Phase 9.6：三类意图分类——「持续安静」(C 类)优先于停播/结束判定；
-                        // 识别后只落一条指令记录，不进入记忆/人格/主动关怀，不产生任何确认语音
-                        if (classifyUserCommand(text) == UserCmd.QUIET) {
+                        // Phase 9.9 Review：正式与 Debug 路径均只消费同一个分类结果，
+                        // 分类完成后不得再用旧词表重复判定，避免两条路径结论不同。
+                        val userCmd = classifyUserCommand(text)
+                        // 「持续安静」优先；识别后只落一条指令记录，不进入记忆/人格/主动关怀，不产生确认语音。
+                        if (userCmd == UserCmd.QUIET) {
                             val quietUuid = store.addMessage(sessionId, "user", text)
                             // Phase 9.8 §四：安静控制指令是控制消息不是交流内容——标记 CONTROL 终态，
                             // 云端整理与补处理都跳过（不进入长期记忆/画像/时间线），仅保留聊天转录与运行统计。
@@ -3896,10 +3941,10 @@ class VoiceSession(
                         // （"别说了/闭嘴/安静一下"同时存在于停播与结束词表，此前停播后仍会触发会话结束）
                         var stopHandled = false
                         val speakingNow = state == State.SPEAKING || audio.isPlaying || responseActive
-                        if (speakingNow && isStopCommand(text)) {
+                        if (speakingNow && userCmd == UserCmd.PAUSE) {
                             triggerStopCommand(text)
                             stopHandled = true
-                        } else if (speakingNow && isEndPhrase(text)) {
+                        } else if (speakingNow && userCmd == UserCmd.END) {
                             // 播放中用户明确结束：先停播，再在收尾时结束会话
                             audio.suppressOutput()
                             interruptedResponse = true
@@ -4017,7 +4062,7 @@ class VoiceSession(
                             refreshContextForUserText(text, 900L, tag = "final")
                         }
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "user"))
-                        if (!stopHandled && isEndPhrase(text)) {
+                        if (!stopHandled && userCmd == UserCmd.END) {
                             endRequested = true
                             Log.i(TAG, "USER_END_PHRASE detected")
                         }
@@ -4057,6 +4102,11 @@ class VoiceSession(
                     interruptedResponse = false
                     quietResponse = false
                     responseDownBytes = 0L
+                    responsePlayStarted = false
+                    responsePlayEndedAt = 0L
+                    followUpAwaitingPlayback = false
+                    followUpStart = 0L
+                    main.removeCallbacks(followUpCheck)
                     captureTurnResponseAt = System.currentTimeMillis()
                     // Phase 9.1：回答创建事件（含当时的用户文字与门控状态，供时序还原）
                     try {
@@ -4592,9 +4642,9 @@ class VoiceSession(
          * 单独出现是正常交流，与意图词组合才进入安静。
          */
         private val QUIET_CONTAINS = setOf(
+            "闭嘴", "别说了", "别说话", "不要说话", "不要再说话", "不要再说了",
             "别打扰", "不要打扰", "别插嘴", "不要插嘴", "别打岔", "不要打岔",
-            "你先别", "你先安静", "保持安静", "别出声", "别做声", "别烦我",
-            "不想跟你", "不想再", "别再",
+            "你先安静", "保持安静", "别出声", "别做声", "别烦我", "不想跟你",
         )
 
         /** 第一人称场景描述：必须与 QUIET_CONTAINS 意图词组合才构成持续安静指令。 */

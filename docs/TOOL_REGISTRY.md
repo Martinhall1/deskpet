@@ -140,7 +140,9 @@
 
 | 脚本 | 用途 | 状态 |
 |---|---|---|
-| `python tools/phase99/p990_accept.py --suite all` | 严格配置、正式词/旧词/聊天/历史新闻视频离线 KWS、15 秒连续交流、PAUSE/END/QUIET、安静持久化/闹钟/次日/真实触摸 Mock 恢复 | 各项均通过；全 Mock/本地素材 |
+| `python tools/phase99/p990_accept.py --suite all` | 严格配置、正式词/旧词/聊天/历史新闻视频离线 KWS、15 秒连续交流、PAUSE/END/QUIET、安静持久化/闹钟/次日/真实触摸 Mock 恢复 | 基线各项通过；Review 后仅复跑 config 6/6、session 7/7、review 6/6 |
+| `python tools/phase99/p990_accept.py --suite review` | Review 定向回归：实际播放期 KWS 门控、播放结束起算 15 秒、无音频回复、普通话语 Debug 执行 | 6/6 PASS（vivo Mock） |
+| `python tools/phase96/p960_classify.py` | 本地三类命令分类；含 Review 指定 5 个反例与 4 个正例 | 73/73 PASS |
 | `python tools/phase99/p991_physical.py --suite wake` | 小爱物理播放，独立真机 raw + 全新 KWS 实例检测正式词与负例 | 7/7 PASS |
 | `python tools/phase99/p991_physical.py --suite close` | stable 播放中外部关闭口令、自然收尾、自身复述文本抑制；先预热音箱和一条音频链路 | 6/7 PASS + NCC 分支 NOT TESTED |
 

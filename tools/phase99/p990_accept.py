@@ -201,17 +201,17 @@ def session_suite(adb, serial):
     dbg(adb, serial, "voice followup 15")
     r = dbg(adb, serial, "voice mock", 20)
     check("S1 Mock会话启动", r.get("started") is True, r)
-    ready_seen = False
+    active_seen = False
     deadline = time.time() + 35
     st = {}
     while time.time() < deadline:
         st = state(adb, serial)
-        ready_seen = ready_seen or st.get("playback_close_ready") is True
+        active_seen = active_seen or (st.get("playing") is True and st.get("playback_close_active") is True)
         if st.get("state") == "FOLLOW_UP" and st.get("turns", 0) >= 2:
             break
         time.sleep(0.25)
     check("S2 无需重复唤醒完成多轮交流", st.get("turns", 0) >= 2, f"turns={st.get('turns')}")
-    check("S3 stable播放关闭KWS已就绪", ready_seen, f"ready={ready_seen}")
+    check("S3 stable关闭KWS仅在实际播放期启用", active_seen, f"active={active_seen}")
     st = wait_state(adb, serial, lambda x: not x.get("state", "").startswith(("CONNECT", "LISTEN", "THINK", "SPEAK", "FOLLOW")), 25)
     check("S4 15秒窗口超时恢复严格待机", st.get("state") in ("IDLE", "LOCAL_LISTENING") and
           st.get("wake_listening") is True and st.get("desktop_listening") is False,
@@ -232,6 +232,51 @@ def session_suite(adb, serial):
     st = wait_state(adb, serial, lambda x: x.get("quiet_mode") is True and x.get("quiet_listening") is True, 12)
     check("S7 QUIET进入持续安静且无语音确认", r.get("cmd") == "quiet" and st.get("quiet_mode") is True and
           st.get("quiet_listening") is True, f"state={st.get('state')} quiet={st.get('quiet_mode')}")
+
+
+def review_suite(adb, serial):
+    """Phase 9.9 Review：只验证播放期KWS门控与连续窗口实际起点。"""
+    dbg(adb, serial, "voice quiet off")
+    dbg(adb, serial, "voice stop")
+    dbg(adb, serial, "voice followup 15")
+    reply = synth(
+        "review_followup",
+        "这是一段用于检查连续交流窗口起点的本地测试回复，需要等实际声音全部播放完成以后，十五秒计时才能开始。",
+        0,
+    )
+    push(adb, serial, reply, reply.name)
+    r = dbg(adb, serial, f"voice diag natural_mic 35000 file p99/{reply.name}", 20)
+    st = wait_state(adb, serial, lambda x: x.get("playing") is True and
+                    x.get("playback_close_fed_ms", 0) >= 500, 12)
+    check("R1 实际播放期关闭KWS启用", r.get("ok") is True and
+          st.get("playback_close_ready") is True and st.get("playback_close_active") is True,
+          f"playing={st.get('playing')} active={st.get('playback_close_active')} fed={st.get('playback_close_fed_ms')}")
+    st = wait_state(adb, serial, lambda x: x.get("state") == "FOLLOW_UP" and
+                    x.get("turns", 0) >= 1 and x.get("playing") is True, 20)
+    check("R2 云端完成但音频未播完时窗口尚未计时", st.get("follow_up_awaiting_playback") is True and
+          st.get("follow_up_start", -1) == 0,
+          f"start={st.get('follow_up_start')} waiting={st.get('follow_up_awaiting_playback')}")
+    st = wait_state(adb, serial, lambda x: x.get("state") == "FOLLOW_UP" and
+                    x.get("turns", 0) >= 1 and x.get("playing") is False, 20)
+    check("R3 实际播放完成后开始15秒窗口", st.get("follow_up_start", 0) > 0 and
+          st.get("follow_up_awaiting_playback") is False and 0 <= st.get("follow_up_age_ms", 99999) < 2000,
+          f"start={st.get('follow_up_start')} age={st.get('follow_up_age_ms')}")
+    fed = st.get("playback_close_fed_ms", 0)
+    time.sleep(1.0)
+    st = state(adb, serial)
+    check("R4 非播放期关闭KWS停用且不遗留声学状态", st.get("playback_close_active") is False and
+          st.get("playback_close_fed_ms", 0) == fed,
+          f"fed_before={fed} fed_after={st.get('playback_close_fed_ms')} active={st.get('playback_close_active')}")
+    r = dbg(adb, serial, "voice usercmd 我不想再吃牛肉面了", 15)
+    check("R5 Debug执行复用分类结果且普通话语不进入安静", r.get("cmd") == "none" and not r.get("quiet"), r)
+    dbg(adb, serial, "voice stop")
+    wait_state(adb, serial, lambda x: x.get("state") in ("IDLE", "LOCAL_LISTENING"), 8)
+
+    dbg(adb, serial, "voice diag natural_mic 12000 silent", 20)
+    st = wait_state(adb, serial, lambda x: x.get("state") == "FOLLOW_UP" and x.get("turns", 0) >= 1, 15)
+    check("R6 无音频回复在回答完成时立即开始窗口", st.get("follow_up_start", 0) > 0 and
+          st.get("follow_up_awaiting_playback") is False and st.get("playing") is False,
+          f"start={st.get('follow_up_start')} waiting={st.get('follow_up_awaiting_playback')}")
 
 
 def quiet_suite(adb, serial):
@@ -300,7 +345,7 @@ def cleanup(adb, serial):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--suite", choices=["all", "config", "kws", "session", "quiet"], default="all")
+    ap.add_argument("--suite", choices=["all", "config", "kws", "session", "review", "quiet"], default="all")
     args = ap.parse_args()
     adb, serial = require_target("vivo", None)
     p5.ensure_app(adb, serial)
@@ -312,6 +357,8 @@ def main():
             kws_suite(adb, serial)
         if args.suite in ("all", "session"):
             session_suite(adb, serial)
+        if args.suite in ("all", "review"):
+            review_suite(adb, serial)
         if args.suite in ("all", "quiet"):
             quiet_suite(adb, serial)
     finally:

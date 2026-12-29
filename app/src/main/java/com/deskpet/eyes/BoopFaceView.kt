@@ -44,9 +44,11 @@ class BoopFaceView(context: Context) : WebView(context), EyeEngine.VisualListene
     private var voiceState = VoiceVisualState.NONE
     private var lastEmotion = Emotion.NEUTRAL
     private var sleeping = false
-    private var skin = 0
-    private var headShape = "original"
+    private var skin = 201
+    private var headShape = "bot"
     private var viewMode = "3d"
+    private var idleGaze = true
+    private var sizeScale = 1.25f
 
     private var downX = 0f
     private var downY = 0f
@@ -100,12 +102,14 @@ class BoopFaceView(context: Context) : WebView(context), EyeEngine.VisualListene
 
     fun applyConfiguration() {
         val prefs = context.getSharedPreferences("deskpet_visual", Context.MODE_PRIVATE)
-        skin = prefs.getInt("boop_skin", 0).coerceAtLeast(0)
-        headShape = prefs.getString("boop_shape", "original") ?: "original"
+        skin = prefs.getInt("boop_skin", 201).coerceAtLeast(0)
+        headShape = prefs.getString("boop_shape", "bot") ?: "bot"
         viewMode = if (prefs.getString("boop_view", "3d") == "2d") "2d" else "3d"
+        sizeScale = prefs.getFloat("boop_scale", 1.25f).coerceIn(1f, 1.35f)
         execute("window.DeskPetBoop.skin($skin)")
         execute("window.DeskPetBoop.shape(${JSONObject.quote(headShape)})")
         execute("window.DeskPetBoop.view('$viewMode')")
+        execute("window.DeskPetBoop.scale($sizeScale)")
     }
 
     fun setSkin(value: Int) {
@@ -132,10 +136,23 @@ class BoopFaceView(context: Context) : WebView(context), EyeEngine.VisualListene
         return true
     }
 
+    fun setIdleGaze(enabled: Boolean) {
+        idleGaze = enabled
+        execute("window.DeskPetBoop.gaze($enabled)")
+    }
+
+    fun setSizeScale(value: Float): Boolean {
+        if (!value.isFinite() || value < 1f || value > 1.35f) return false
+        sizeScale = value
+        context.getSharedPreferences("deskpet_visual", Context.MODE_PRIVATE).edit().putFloat("boop_scale", sizeScale).apply()
+        execute("window.DeskPetBoop.scale($sizeScale)")
+        return true
+    }
+
     fun statusJson(): String = JSONObject()
         .put("ok", true).put("component", "BoopFace").put("version", "0.10.3")
         .put("ready", pageReady).put("active", active).put("skin", skin)
-        .put("shape", headShape).put("view", viewMode)
+        .put("shape", headShape).put("view", viewMode).put("idleGaze", idleGaze).put("sizeScale", sizeScale)
         .put("voiceState", voiceState.name).put("sleeping", sleeping).toString()
 
     override fun onEmotion(emotion: Emotion) {

@@ -131,6 +131,41 @@ def scene_boop(adb, dev, dur):
     send("voice_state NONE")
 
 
+def scene_boop_201(adb, dev, dur):
+    """bot + 201 冰透蓝 3D：转头、表情、语音视觉状态与睡眠，不启动云端会话。"""
+    def send(command):
+        sh(adb, dev, f"am broadcast -a com.deskpet.eyes.CMD -p {PKG} --es cmd '{command}'", timeout=10)
+
+    t0 = time.time()
+    send("power toggle off")
+    try:
+        for command in ["wake", "voice_state NONE", "boop scale 1.25", "boop view 3d",
+                        "boop shape bot", "boop skin 201", "boop gaze on", "emotion neutral 1.0 0"]:
+            send(command)
+            time.sleep(0.25)
+        time.sleep(2.0)
+        # 真实触摸拖动官方角色，验证转头/回正；起止点均位于角色内，不触发空白语音开关。
+        sh(adb, dev, "input swipe 1200 540 1500 540 1600")
+        time.sleep(1.2)
+        sh(adb, dev, "input swipe 1500 540 1050 540 1600")
+        time.sleep(1.2)
+        for command, hold in [
+            ("emotion happy 1.0 0", 3.5), ("emotion neutral 1.0 0", 0.8),
+            ("voice_state CONNECTING", 2.0),
+            ("voice_state LISTENING", 4.0), ("voice_state THINKING", 5.2),
+            ("voice_state SPEAKING", 5.0), ("voice_state NONE", 0.8),
+            ("sleep", 5.0), ("wake", 2.0), ("emotion neutral 1.0 0", 0.8),
+        ]:
+            send(command)
+            time.sleep(hold)
+        time.sleep(max(0.0, dur - (time.time() - t0) - 1.0))
+    finally:
+        for command in ["voice_state NONE", "boop scale 1.25", "boop view 3d", "boop shape bot",
+                        "boop skin 201", "boop gaze on", "power toggle on", "power wake"]:
+            send(command)
+            time.sleep(0.2)
+
+
 def make_char_scene(kind):
     """角色演示：待机 → 歪头 → 跳一下 → 摇尾 → 抬爪 → 竖耳聆听 → 趴下 → 打哈欠 → 睡。"""
     def fn(serial, dur):
@@ -184,6 +219,7 @@ SCENES = {
     "touch": (30, scene_touch),
     "voice": (30, scene_voice),
     "boop": (48, scene_boop),
+    "boop_201": (45, scene_boop_201),
     "char_a": (22, make_char_scene("a")),
     "char_b": (22, make_char_scene("b")),
     "char_c": (22, make_char_scene("c")),
@@ -277,7 +313,7 @@ def main():
     time.sleep(1.0)
     try:
         # 场景动作（touch 需要 adb 句柄，直接注入真实触摸事件）
-        if args.scene == "boop":
+        if args.scene in ("boop", "boop_201"):
             fn(adb, dev, dur)
         elif args.scene == "touch":
             scene_touch(args.serial, dur, adb, dev)

@@ -13,10 +13,12 @@
   </style>
   <script>
     (() => {
+      let sizeScale = 1.25;
+      const fittedSize = () => Math.max(160, Math.floor(Math.min(innerWidth, innerHeight) * 0.94 * sizeScale));
       const ready = customElements.whenDefined('boop-face').then(() => {
         const face = document.getElementById('face');
         const fit = () => {
-          const size = Math.max(160, Math.floor(Math.min(innerWidth, innerHeight) * 0.94));
+          const size = fittedSize();
           if (face.getAttribute('size') !== String(size)) face.setAttribute('size', String(size));
         };
         fit();
@@ -35,12 +37,16 @@
         reset: () => enqueue(face => face.reset()),
         play: name => enqueue(face => face.play(name)),
         voice: state => enqueue(face => {
-          if (state === 'CONNECTING') return face.startWaiting({ variant: 'wrap' });
-          if (state === 'LISTENING') return face.startListening();
-          if (state === 'THINKING') return face.startWaiting({ variant: 'bloom' });
-          if (state === 'SPEAKING') return face.startSpeaking();
-          if (state === 'ERROR') return face.play('failure');
-          return face.reset();
+          console.log('BOOP_VOICE ' + state);
+          // 先结束旧动作；一次性 play/input 不阻塞队列，下一状态可立即打断。
+          face.setVoiceLevel(0);
+          face.reset();
+          if (state === 'CONNECTING') { face.play('affirm'); return; }
+          // input(true) 实测会向中央合并成光标，聆听改用 observe 保持双眼。
+          if (state === 'LISTENING') { face.play('observe'); return; }
+          if (state === 'THINKING') { face.play('think'); return; }
+          if (state === 'SPEAKING') { face.startSpeaking(); return; }
+          if (state === 'ERROR') { face.play('failure'); }
         }),
         level: value => { ready.then(face => face.setVoiceLevel(value)).catch(() => {}); },
         sleep: () => enqueue(face => face.sleep()),
@@ -48,6 +54,8 @@
         skin: value => enqueue(face => face.setSkin(value > 0 ? value : null)),
         shape: value => enqueue(face => face.setHeadShape(value)),
         view: value => enqueue(face => face.setView(value)),
+        gaze: enabled => enqueue(face => face.setIdleGaze(enabled)),
+        scale: value => enqueue(face => { sizeScale = value; face.setAttribute('size', String(fittedSize())); }),
         roundness: value => enqueue(face => face.setHeadRoundness(value)),
       });
     })();
@@ -56,7 +64,7 @@
 </head>
 <body>
   <boop-face id="face" view="3d" color="#08090b" eye-color="#BEE9FF"
-    eye-style="round" head-shape="original" auto-sleep="0" wake-on="interaction"
+    eye-style="round" head-shape="bot" skin="201" auto-sleep="0" wake-on="interaction"
     motion="full" idle-gaze="true" petting="true" press-squeeze="true"
     aria-label="朵朵"></boop-face>
 </body>

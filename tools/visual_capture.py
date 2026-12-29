@@ -27,7 +27,7 @@ ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
 import eyes  # noqa: E402
-from common import require_target, run  # noqa: E402
+from common import find_adb, require_target, run  # noqa: E402
 
 STYLES = [("A", "A 圆润竖向"), ("B", "B 柔和圆角"), ("C", "C 眼睑曲线"), ("D", "D 主视觉")]
 COLORS = [("ice_blue", "Ice Blue #83E8FF"), ("cyan", "Cyan #63E6F4"),
@@ -40,7 +40,7 @@ VOICE = [("CONNECTING", "连接中"), ("LISTENING", "聆听"), ("THINKING", "思
 
 
 def shot(out, target, serial=None):
-    adb, dev = require_target(target, serial)
+    adb, dev = (find_adb(), serial) if serial else require_target(target)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
         r = subprocess.run([adb, "-s", dev, "exec-out", "screencap", "-p"],
@@ -210,9 +210,131 @@ def capture_boop(outdir, target, serial):
     return result
 
 
+def capture_boop_bot(outdir, target, serial):
+    """bot 固定正视/NEUTRAL：六款皮肤的 3D、2D 与逐皮肤对照。"""
+    adb, dev = require_target(target, serial)
+    looks = [(0, "纯黑"), (201, "冰透蓝"), (301, "软糖蓝"),
+             (701, "海洋渐变"), (1001, "黑曜石"), (2301, "镜光黑")]
+
+    def send(line):
+        remote = f"am broadcast -a com.deskpet.eyes.CMD -p com.deskpet.eyes --es cmd '{line}'"
+        r = subprocess.run([adb, "-s", dev, "shell", remote], capture_output=True, timeout=15)
+        if r.returncode != 0:
+            raise RuntimeError(f"命令失败 {line}")
+
+    groups = {"3d": [], "2d": []}
+    send("power toggle off")
+    try:
+        for line in ["wake", "voice_state NONE", "emotion neutral 1.0 0",
+                     "boop shape bot", "boop gaze off"]:
+            send(line)
+            time.sleep(0.35)
+        for view in ("3d", "2d"):
+            for skin, label in looks:
+                # 先在当前视图清除上一款皮肤，再切视图，避免 3D 材质层残留进 2D 对照。
+                send("boop skin 0")
+                time.sleep(0.5)
+                send(f"boop view {view}")
+                time.sleep(0.6)
+                send(f"boop skin {skin}")
+                time.sleep(2.0)
+                # 官方皮肤/3D 图层异步构建；每款都重置到 NEUTRAL 并等待正视稳定。
+                send("emotion neutral 1.0 0")
+                send("boop gaze off")
+                time.sleep(3.0)
+                path = shot(outdir / f"bot_{view}_{skin}.png", target, dev)
+                groups[view].append((path, f"{view} · {label}"))
+    finally:
+        for line in ["boop gaze on", "boop view 3d", "boop skin 0",
+                     "boop shape original", "power toggle on", "power wake"]:
+            send(line)
+            time.sleep(0.25)
+
+    results = [
+        grid([p for p, _ in groups["3d"]], outdir / "bot_3d_compare.png", cols=2,
+             labels=[label for _, label in groups["3d"]], title="BoopFace bot · 3D · NEUTRAL 正视"),
+        grid([p for p, _ in groups["2d"]], outdir / "bot_2d_compare.png", cols=2,
+             labels=[label for _, label in groups["2d"]], title="BoopFace bot · 2D · NEUTRAL 正视"),
+    ]
+    paired, labels = [], []
+    for index in range(len(looks)):
+        for view in ("3d", "2d"):
+            path, label = groups[view][index]
+            paired.append(path)
+            labels.append(label)
+    results.append(grid(paired, outdir / "bot_3d_2d_compare.png", cols=2, labels=labels,
+                        title="BoopFace bot · 同皮肤 3D / 2D 对照"))
+    return results
+
+
+def capture_boop_scale(outdir, target, serial):
+    """bot 3D 四档等比例尺寸；201 额外截取拖动转头中的边界。"""
+    adb, dev = require_target(target, serial)
+    looks = [(201, "201 冰透蓝"), (701, "701 海洋渐变"), (1001, "1001 黑曜石")]
+    scales = [(1.0, "当前"), (1.15, "+15%"), (1.25, "+25%"), (1.35, "+35%")]
+
+    def send(line):
+        remote = f"am broadcast -a com.deskpet.eyes.CMD -p com.deskpet.eyes --es cmd '{line}'"
+        r = subprocess.run([adb, "-s", dev, "shell", remote], capture_output=True, timeout=15)
+        if r.returncode != 0:
+            raise RuntimeError(f"命令失败 {line}")
+
+    groups = {skin: [] for skin, _ in looks}
+    turns = []
+    send("power toggle off")
+    try:
+        for line in ["wake", "voice_state NONE", "boop view 3d", "boop shape bot",
+                     "boop scale 1.0", "boop skin 0", "emotion neutral 1.0 0", "boop gaze off"]:
+            send(line)
+            time.sleep(0.35)
+        time.sleep(3.0)
+        black = shot(outdir / "bot_black_3d_check.png", target, dev)
+
+        for skin, skin_label in looks:
+            for scale, scale_label in scales:
+                for line in ["boop skin 0", f"boop scale {scale}", "boop view 3d", f"boop skin {skin}"]:
+                    send(line)
+                    time.sleep(0.5)
+                time.sleep(2.0)
+                send("emotion neutral 1.0 0")
+                send("boop gaze off")
+                time.sleep(3.0)
+                path = shot(outdir / f"bot_3d_{skin}_scale_{int(scale * 100)}.png", target, dev)
+                groups[skin].append((path, f"{skin_label} · {scale_label}"))
+                if skin == 201:
+                    gesture = subprocess.Popen([adb, "-s", dev, "shell", "input", "swipe",
+                                                "1200", "540", "1500", "540", "1800"])
+                    time.sleep(0.8)
+                    turn = shot(outdir / f"bot_201_turn_{int(scale * 100)}.png", target, dev)
+                    gesture.wait(timeout=10)
+                    turns.append((turn, f"201 转头中 · {scale_label}"))
+                    send("emotion neutral 1.0 0")
+                    time.sleep(1.0)
+    finally:
+        for line in ["boop scale 1.25", "boop gaze on", "boop view 3d", "boop shape bot",
+                     "boop skin 201", "emotion neutral 1.0 0", "power toggle on", "power wake"]:
+            send(line)
+            time.sleep(0.3)
+
+    results = [black]
+    for skin, label in looks:
+        results.append(grid([p for p, _ in groups[skin]], outdir / f"scale_{skin}_compare.png", cols=2,
+                            labels=[text for _, text in groups[skin]], title=f"BoopFace bot 3D · {label} · 等比例尺寸"))
+    paired, labels = [], []
+    for skin, skin_label in looks:
+        for (path, _), (_, scale_label) in zip(groups[skin], scales):
+            paired.append(path)
+            labels.append(f"{skin_label} · {scale_label}")
+    results.append(grid(paired, outdir / "scale_matrix.png", cols=4, labels=labels,
+                        title="BoopFace bot 3D · 201 / 701 / 1001 · 当前 / +15% / +25% / +35%"))
+    results.append(grid([p for p, _ in turns], outdir / "scale_201_turn_check.png", cols=2,
+                        labels=[label for _, label in turns], title="BoopFace bot 201 · 转头/拖动中的天线与边界检查"))
+    return results
+
+
 def main():
     p = argparse.ArgumentParser(description="视觉截图")
-    p.add_argument("what", choices=["styles", "colors", "modes", "emotions", "voice", "boop", "single", "all"])
+    p.add_argument("what", choices=["styles", "colors", "modes", "emotions", "voice", "boop", "boop_bot", "boop_scale", "single", "all"])
     p.add_argument("--round", default="r1", help="输出子目录名（迭代轮次）")
     p.add_argument("--target", choices=["wsa", "vivo"], default="wsa")
     p.add_argument("-s", "--serial")
@@ -232,7 +354,8 @@ def main():
                 time.sleep(0.8)
             made.append(shot(outdir / f"{args.name}.png", args.target, args.serial))
         else:
-            prepare(args.target, args.serial)
+            if args.what not in ("boop_bot", "boop_scale"):
+                prepare(args.target, args.serial)
             if args.what in ("styles", "all"):
                 made.append(capture_styles(outdir, args.target, args.serial))
             if args.what in ("colors", "all"):
@@ -245,7 +368,12 @@ def main():
                 made.append(capture_voice(outdir, args.target, args.serial))
             if args.what == "boop":
                 made.append(capture_boop(outdir, args.target, args.serial))
-            restore(args.target, args.serial)
+            if args.what == "boop_bot":
+                made.extend(capture_boop_bot(outdir, args.target, args.serial))
+            if args.what == "boop_scale":
+                made.extend(capture_boop_scale(outdir, args.target, args.serial))
+            if args.what not in ("boop_bot", "boop_scale"):
+                restore(args.target, args.serial)
     except Exception as e:
         print(f"FAIL：{e}")
         sys.exit(4)

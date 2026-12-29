@@ -1,6 +1,31 @@
 # 项目进度
 
-更新时间：2026-12-29（Phase 10.0 BoopFace D 方案已完成真机验收，等待体验反馈；基线 8e258df）
+更新时间：2026-12-29（Phase 10.3 BoopFace 最终视觉与双眼状态映射已完成真机验收）
+
+## 2026-12-29 Phase 10.3 BoopFace 最终视觉与状态映射
+
+- 最终默认并持久化 **bot + 201 冰透蓝 + 3D + 125%（放大25%）**；只使用官方 size，未修改眼睛参数或上游源码，常驻提示继续隐藏。
+- 状态映射：CONNECTING=`affirm` 轻微点头；LISTENING=`observe` 双眼观察；THINKING=`think` 双眼与视线移动；SPEAKING 保留 `startSpeaking()` 和原音量联动；NONE/IDLE 回自然眨眼和视线移动。
+- 官方 `input(true)` 已真机试用，但其公开实现会把双眼移向中央形成单光标，因此未采用。每个语音视觉状态先 `setVoiceLevel(0) + reset()`；一次性 `play/input` 不再阻塞命令队列，下一状态可立即打断，避免动作叠加和残留。
+- 最终录屏 `artifacts/phase10/boop_201.mp4`：45.41 秒、2400x1080、29.71fps，解码 PASS；含待机、转头、开心、CONNECTING、LISTENING、THINKING、SPEAKING、睡眠/唤醒。`boop_201_frames.png` 全部关键帧保持双眼，无中央合并光标、无其他应用画面、无天线/头部裁剪。
+- 快速连续切换 CONNECTING→LISTENING→THINKING→SPEAKING→NONE 后，`artifacts/phase10/boop_201_rapid_reset.png` 恢复完整双眼待机。Mock 会话完成 2 轮，日志含 `SESSION_STOP`、`AUDIO_RELEASED`、`MEMORY_SKIP mock_or_test`；未调用付费语音。
+- 增量编译、安装、启动 PASS；最终设备保留上述选中配置。真机截图/视频仅本地留存，不入 Git。
+
+## 2026-12-29 Phase 10.2 bot 等比例尺寸试验（未提交）
+
+- 本轮基准采用 **bot + 201 冰透蓝 + 3D**；仅通过官方 `size` 做当前、+15%、+25%、+35% 四档等比例缩放。未拉伸组件，未修改官方眼睛参数或上游源码，常驻提示保持隐藏。
+- 201/701/1001 各四档横屏真机截图：`artifacts/phase1_5/phase10_scale/scale_201_compare.png`、`scale_701_compare.png`、`scale_1001_compare.png`；总矩阵 `scale_matrix.png`。201 四档拖动/转头中截图 `scale_201_turn_check.png`，逐图检查天线与头部均未裁剪；未对四档分别录制完整转头视频。
+- 纯黑 3D 核验图 `bot_black_3d_check.png` 明确为宽扁 bot；排除天线后图像轮廓约 **1.609:1**，与官方 1.61 几何预设一致，详见 `bot_black_check.json`。
+- 201 当前尺寸动态录屏 `artifacts/phase10/boop_201.mp4`：40.61 秒、2400x1080、29.03fps，解码 PASS；包含待机、真实触摸拖动转头/回正、开心、聆听、思考、说话、睡眠与唤醒。关键帧 `artifacts/phase10/boop_201_frames.png`。
+- 尺寸参数仅用于本轮试验，范围限制 1.0~1.35；结束后恢复 **bot + 201 + 3D + 当前尺寸**，等待用户确认最终比例。未创建 Git 提交。
+
+## 2026-12-29 Phase 10.1 BoopFace 比例试验（未提交）
+
+- 官方 `bot` 预设几何宽 200、高 124，宽高比约 **1.61:1**，满足 1.5~1.8 目标；直接使用官方头部、天线和眼部布局，没有横向拉伸组件，也没有修改上游源码。
+- 官方公开参数不支持独立设置眼睛缩放与眼距：`bot` 的 `eyeS=1 / eyeY=-5` 是内置预设，`setHeadShape()` 对外选项仅花朵瓣数和多边形边数。本轮未实现眼睛缩小 10%~20% 或眼距增加 20%~30%，等待是否允许做本地包装层扩展。
+- vivo 已增量编译部署 PASS。固定 `NEUTRAL`、关闭 idle gaze 后正对采集，六款皮肤各有 3D/2D：`artifacts/phase1_5/phase10_bot/bot_3d_compare.png`、`bot_2d_compare.png`、`bot_3d_2d_compare.png`。12 张原图同目录；异步材质已等待稳定，逐图核对无旧皮肤残留。
+- 常驻唤醒/状态文字默认 GONE，仅语音 ERROR、隐私模式、热限制保留提示；普通画面无文字重叠已由全部对照截图确认。真实异常分支未在本轮模拟。
+- 新增 `boop gaze on|off` 仅用于对照采集；采集结束恢复 original、纯黑、3D、idle gaze 开启及原电源设置，恢复图 `artifacts/phase1_5/phase10_bot/restored_idle.png`。等待用户选择最终造型/皮肤，未创建 Git 提交。
 
 ## 2026-12-29 Phase 10.0 BoopFace D 方案
 

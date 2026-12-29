@@ -88,6 +88,19 @@ object DebugCommands {
                             if (!view.setViewMode(mode)) return err("unknown_view")
                             view.statusJson()
                         }
+                        "gaze" -> {
+                            when (args.getOrNull(2)?.lowercase(Locale.US)) {
+                                "on" -> view.setIdleGaze(true)
+                                "off" -> view.setIdleGaze(false)
+                                else -> return err("unknown_gaze")
+                            }
+                            view.statusJson()
+                        }
+                        "scale" -> {
+                            val scale = args.getOrNull(2)?.toFloatOrNull() ?: return err("invalid_scale")
+                            if (!view.setSizeScale(scale)) return err("scale_range_1.0_1.35")
+                            view.statusJson()
+                        }
                         else -> err("unknown_boop_command")
                     }
                 }

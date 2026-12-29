@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private var boopView: BoopFaceView? = null
     private var visualMode = "d"
     private var blackout = false
+    private var powerStatusVisible = false
+    private var voiceStatusVisible = false
     private var voice: VoiceSession? = null
     private var presence: com.deskpet.eyes.platform.camera.PresenceController? = null
     private var presenceOverlay: com.deskpet.eyes.platform.camera.PresenceOverlayView? = null
@@ -73,6 +75,7 @@ class MainActivity : Activity() {
             setTextColor(0xFFBEE9FF.toInt())
             alpha = 0.9f
             text = "点一下屏幕，跟我说句话吧"
+            visibility = View.GONE
         }
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -156,12 +159,15 @@ class MainActivity : Activity() {
         pm.listener = object : com.deskpet.eyes.platform.power.PowerModeManager.Listener {
             override fun onModeChanged(mode: com.deskpet.eyes.platform.power.PowerModeManager.Mode, hint: String?) {
                 statusText.text = hint ?: stateHint(session.state)
+                powerStatusVisible = mode == com.deskpet.eyes.platform.power.PowerModeManager.Mode.PRIVACY ||
+                    mode == com.deskpet.eyes.platform.power.PowerModeManager.Mode.THERMAL_LIMIT
+                updateStatusVisibility()
             }
 
             override fun onBlackout(on: Boolean) {
                 // 模拟黑屏：隐藏画面并停止当前视觉的动画帧（不强制关闭系统显示屏）
                 blackout = on
-                statusText.visibility = if (on) View.INVISIBLE else View.VISIBLE
+                updateStatusVisibility()
                 applyVisualMode(visualMode, false)
             }
         }
@@ -173,6 +179,8 @@ class MainActivity : Activity() {
         eyeView.onInteraction = { power?.noteInteraction("touch") }
         session.onStateChanged = { st ->
             statusText.text = stateHint(st)
+            voiceStatusVisible = st == VoiceSession.State.ERROR
+            updateStatusVisibility()
             pm.noteVoiceState(st)
         }
         eyeView.onCornerLongPress = {
@@ -182,6 +190,10 @@ class MainActivity : Activity() {
 
         Log.i(EyeView.TAG, "APP_START version=2.0 style=${eyeView.engine.config.style.id} visual=$visualMode")
         requestOptionalPermissionsOnce()
+    }
+
+    private fun updateStatusVisibility() {
+        statusText.visibility = if (!blackout && (powerStatusVisible || voiceStatusVisible)) View.VISIBLE else View.GONE
     }
 
     private fun ensureBoopView(): BoopFaceView {

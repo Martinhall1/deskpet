@@ -125,13 +125,13 @@ class SettingsActivity : Activity() {
         }
         root.addView(visualSpinner)
         root.addView(hint("D 方案皮肤编号：0=纯色；可试 201/301/701/908/1001/2301"))
-        boopSkinField = field("皮肤编号", visualPrefs.getInt("boop_skin", 0).toString(), InputType.TYPE_CLASS_NUMBER)
+        boopSkinField = field("皮肤编号", visualPrefs.getInt("boop_skin", 201).toString(), InputType.TYPE_CLASS_NUMBER)
         root.addView(boopSkinField)
         root.addView(hint("D 方案头部造型"))
         val shapes = listOf("original", "circle", "pillow", "cloud", "ghost", "bot", "cat", "alien", "helmet", "retro-bot", "flower")
         boopShapeSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, shapes)
-            setSelection(shapes.indexOf(visualPrefs.getString("boop_shape", "original")).coerceAtLeast(0))
+            setSelection(shapes.indexOf(visualPrefs.getString("boop_shape", "bot")).coerceAtLeast(0))
         }
         root.addView(boopShapeSpinner)
         boopViewSpinner = Spinner(this).apply {

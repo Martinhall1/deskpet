@@ -28,6 +28,10 @@ class MainActivity : Activity() {
 
     private lateinit var eyeView: EyeView
     private lateinit var statusText: android.widget.TextView
+    private lateinit var root: android.widget.FrameLayout
+    private var boopView: BoopFaceView? = null
+    private var visualMode = "d"
+    private var blackout = false
     private var voice: VoiceSession? = null
     private var presence: com.deskpet.eyes.platform.camera.PresenceController? = null
     private var presenceOverlay: com.deskpet.eyes.platform.camera.PresenceOverlayView? = null
@@ -70,7 +74,7 @@ class MainActivity : Activity() {
             alpha = 0.9f
             text = "点一下屏幕，跟我说句话吧"
         }
-        val root = android.widget.FrameLayout(this).apply {
+        root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(eyeView, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -102,6 +106,10 @@ class MainActivity : Activity() {
 
         EngineHolder.engine = eyeView.engine
         EngineHolder.view = eyeView
+        EngineHolder.setVisualMode = { mode ->
+            runOnUiThread { applyVisualMode(mode, true) }
+        }
+        applyVisualMode(getSharedPreferences("deskpet_visual", MODE_PRIVATE).getString("mode", "d") ?: "d", false)
 
         val session = VoiceSession(this, eyeView.engine)
         session.onNotice = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
@@ -151,16 +159,10 @@ class MainActivity : Activity() {
             }
 
             override fun onBlackout(on: Boolean) {
-                // 模拟黑屏：隐藏画面并停止动画帧（不强制关闭系统显示屏）
-                if (on) {
-                    eyeView.visibility = View.INVISIBLE
-                    statusText.visibility = View.INVISIBLE
-                    eyeView.onPause()
-                } else {
-                    eyeView.visibility = View.VISIBLE
-                    statusText.visibility = View.VISIBLE
-                    eyeView.onResume()
-                }
+                // 模拟黑屏：隐藏画面并停止当前视觉的动画帧（不强制关闭系统显示屏）
+                blackout = on
+                statusText.visibility = if (on) View.INVISIBLE else View.VISIBLE
+                applyVisualMode(visualMode, false)
             }
         }
         power = pm
@@ -178,8 +180,50 @@ class MainActivity : Activity() {
             Toast.makeText(this, "设置", Toast.LENGTH_SHORT).show()
         }
 
-        Log.i(EyeView.TAG, "APP_START version=2.0 style=${eyeView.engine.config.style.id}")
+        Log.i(EyeView.TAG, "APP_START version=2.0 style=${eyeView.engine.config.style.id} visual=$visualMode")
         requestOptionalPermissionsOnce()
+    }
+
+    private fun ensureBoopView(): BoopFaceView {
+        boopView?.let { return it }
+        val view = BoopFaceView(this)
+        boopView = view
+        root.addView(view, 1, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        view.onTapEmpty = { toggleVoice() }
+        view.onInteraction = {
+            power?.noteInteraction("touch")
+            if (eyeView.engine.isSleeping) eyeView.engine.wakeUp()
+        }
+        view.onCornerLongPress = {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            Toast.makeText(this, "设置", Toast.LENGTH_SHORT).show()
+        }
+        view.bindEngine(eyeView.engine)
+        EngineHolder.boop = view
+        return view
+    }
+
+    private fun applyVisualMode(requested: String, persist: Boolean) {
+        val mode = requested.trim().lowercase().let { if (it in listOf("a", "b", "c", "d")) it else "d" }
+        visualMode = mode
+        EngineHolder.visualMode = mode
+        if (persist) getSharedPreferences("deskpet_visual", MODE_PRIVATE).edit().putString("mode", mode).apply()
+        if (mode == "d") {
+            val view = ensureBoopView()
+            view.applyConfiguration()
+            eyeView.onPause()
+            eyeView.visibility = View.INVISIBLE
+            view.visibility = if (blackout) View.INVISIBLE else View.VISIBLE
+            if (blackout) view.onPause() else view.onResume()
+        } else {
+            boopView?.onPause()
+            boopView?.visibility = View.GONE
+            com.deskpet.eyes.engine.character.CharacterKind.from(mode)?.let(eyeView.engine::setCharacter)
+            eyeView.visibility = if (blackout) View.INVISIBLE else View.VISIBLE
+            if (blackout) eyeView.onPause() else eyeView.onResume()
+        }
     }
 
     /** P4.6 一次性申请通知与大致位置权限（不申请后台定位；不阻塞启动与语音）。 */
@@ -386,7 +430,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        eyeView.onResume()
+        applyVisualMode(getSharedPreferences("deskpet_visual", MODE_PRIVATE).getString("mode", "d") ?: "d", false)
         hideSystemBars()
         // Phase 3：回到前台后按设置恢复本地唤醒 / 隐私模式 / 摄像头感知 / 低功耗管理
         voice?.onForeground()
@@ -413,6 +457,7 @@ class MainActivity : Activity() {
         proactive?.onBackground()
         voice?.onBackground()
         eyeView.onPause()
+        boopView?.onPause()
         // 回到后台前重申所有待触发提醒，避免刚创建就切后台时闹钟调度丢失（vivo 真机实测）
         try {
             com.deskpet.eyes.core.tasks.LocalTaskManager(this).rescheduleAll()
@@ -450,6 +495,11 @@ class MainActivity : Activity() {
         presence = null
         power = null
         voice = null
+        eyeView.engine.visualListener = null
+        boopView?.release()
+        boopView = null
+        EngineHolder.boop = null
+        EngineHolder.setVisualMode = null
         EngineHolder.presence = null
         EngineHolder.power = null
         EngineHolder.voice = null

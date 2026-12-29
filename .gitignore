@@ -2,6 +2,9 @@
 tools/output/
 *.log
 *.mp4
+# Phase 10 真机验收截图与指标仅本地留存，不入库
+artifacts/phase10/
+artifacts/phase1_5/phase10*/
 
 # Android 构建产物
 build/

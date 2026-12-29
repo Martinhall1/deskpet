@@ -188,9 +188,31 @@ def capture_voice(outdir, target, serial, tag=""):
                 labels=[l for _, l in shots], title="语音六状态视觉联动（Mock 验证）")
 
 
+def capture_boop(outdir, target, serial):
+    looks = [
+        (0, "original", "纯色原版"), (201, "original", "201 冰透蓝"),
+        (301, "original", "301 软糖蓝"), (701, "original", "701 海洋渐变"),
+        (1001, "original", "1001 黑曜石"), (2301, "original", "2301 镜光黑"),
+        (0, "cloud", "云朵造型"), (0, "cat", "猫咪造型"), (301, "bot", "软糖蓝 + 机器人"),
+    ]
+    cmd("wake", serial)
+    shots = []
+    for skin, shape, label in looks:
+        cmd(f"boop skin {skin}", serial, wait=0.8)
+        cmd(f"boop shape {shape}", serial, wait=0.8)
+        time.sleep(1.6)
+        p = shot(outdir / f"boop_{skin}_{shape}.png", target, serial)
+        shots.append((p, label))
+    result = grid([p for p, _ in shots], outdir / "boop_looks_compare.png", cols=3,
+                  labels=[label for _, label in shots], title="BoopFace 官方皮肤与造型（vivo 真机）")
+    cmd("boop skin 0", serial)
+    cmd("boop shape original", serial)
+    return result
+
+
 def main():
-    p = argparse.ArgumentParser(description="Phase 1.5 视觉截图")
-    p.add_argument("what", choices=["styles", "colors", "modes", "emotions", "voice", "single", "all"])
+    p = argparse.ArgumentParser(description="视觉截图")
+    p.add_argument("what", choices=["styles", "colors", "modes", "emotions", "voice", "boop", "single", "all"])
     p.add_argument("--round", default="r1", help="输出子目录名（迭代轮次）")
     p.add_argument("--target", choices=["wsa", "vivo"], default="wsa")
     p.add_argument("-s", "--serial")
@@ -221,6 +243,8 @@ def main():
                 made.append(capture_emotions(outdir, args.target, args.serial))
             if args.what in ("voice", "all"):
                 made.append(capture_voice(outdir, args.target, args.serial))
+            if args.what == "boop":
+                made.append(capture_boop(outdir, args.target, args.serial))
             restore(args.target, args.serial)
     except Exception as e:
         print(f"FAIL：{e}")

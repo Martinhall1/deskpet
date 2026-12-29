@@ -106,6 +106,17 @@ class EyeEngine {
 
     var logger: ((String) -> Unit)? = null
 
+    /** 额外视觉输出（如 BoopFace WebView）；只接收事件，不参与业务与原渲染。 */
+    interface VisualListener {
+        fun onEmotion(emotion: Emotion) {}
+        fun onVoiceState(state: VoiceVisualState) {}
+        fun onVoiceLevel(level: Float) {}
+        fun onSleepChanged(sleeping: Boolean) {}
+    }
+
+    @Volatile
+    var visualListener: VisualListener? = null
+
     /** 帧耗时分位统计提供者（由 View 注入，只在查询状态时调用）。 */
     var frameStatsProvider: (() -> String)? = null
 
@@ -147,6 +158,7 @@ class EyeEngine {
             sleepStartedAt = nowMs
         }
         log("EMOTION ${emotion.id} intensity=${fmt(intensity)} duration=${durationMs}ms")
+        visualListener?.onEmotion(emotion)
     }
 
     fun setStyle(style: EyeStyle) {
@@ -250,6 +262,7 @@ class EyeEngine {
     /** 语音状态：CONNECTING / LISTENING / THINKING / SPEAKING / ERROR / NONE */
     fun setVoiceState(state: VoiceVisualState) {
         voiceState = state
+        visualListener?.onVoiceState(state)
         attention = state != VoiceVisualState.NONE
         lastInteractionAt = nowMs
         when (state) {
@@ -297,6 +310,7 @@ class EyeEngine {
     /** 语音播放音量 0..1，用于 SPEAKING 时的轻微自然变化。 */
     fun setVoiceLevel(v: Float) {
         voiceLevel = v.coerceIn(0f, 1f)
+        visualListener?.onVoiceLevel(voiceLevel)
     }
 
     /** Debug：用合成能量包络模拟说话，验证口型联动（不依赖云端）。 */
@@ -315,11 +329,13 @@ class EyeEngine {
         expressions.setEmotion(Emotion.SLEEPING, 1f, 0L, nowMs, config.animSpeed)
         rig.setPose(PetPose.SLEEP, nowMs)
         log("SLEEP")
+        visualListener?.onSleepChanged(true)
     }
 
     fun wakeUp() {
         if (behavior != BehaviorState.SLEEPING) {
             behavior = BehaviorState.IDLE
+            visualListener?.onSleepChanged(false)
             return
         }
         behavior = BehaviorState.IDLE
@@ -330,6 +346,7 @@ class EyeEngine {
         director.reset(nowMs)
         lastInteractionAt = nowMs
         log("WAKE")
+        visualListener?.onSleepChanged(false)
     }
 
     /** 恢复全部默认参数与状态（调试面板 reset）。 */
@@ -356,6 +373,8 @@ class EyeEngine {
         nextBoredAt = nowMs + 55_000L
         compose()
         log("RESET")
+        visualListener?.onSleepChanged(false)
+        visualListener?.onVoiceState(VoiceVisualState.NONE)
     }
 
     // ---------------- 触摸交互 ----------------

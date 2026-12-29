@@ -72,7 +72,7 @@ class DebugReceiver : BroadcastReceiver() {
     private fun finish(context: Context, cmd: String, result: String) {
         // 命令可能把动画从停帧状态唤醒
         try {
-            EngineHolder.view?.ensureRunning()
+            if (EngineHolder.visualMode != "d") EngineHolder.view?.ensureRunning()
         } catch (_: Exception) {
         }
         Log.i(TAG, "DBG $result")

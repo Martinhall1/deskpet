@@ -1,6 +1,7 @@
 package com.deskpet.eyes.debug
 
 import android.util.Base64
+import com.deskpet.eyes.EngineHolder
 import com.deskpet.eyes.engine.BehaviorState
 import com.deskpet.eyes.engine.BlinkType
 import com.deskpet.eyes.engine.ColorPreset
@@ -23,7 +24,8 @@ import java.util.Locale
  *
  * 命令一览（Phase 1.5 扩充）：
  *   style A|B|C|D
- *   char a|b|c                                        角色方向（A 眼睛 / B 面部 / C 小狗）
+ *   char a|b|c|d                                      A 眼睛 / B 面部 / C 小狗 / D BoopFace
+ *   boop status | skin <id|0> | shape <name> | view <2d|3d>
  *   pose <idle|sit|listen|happy|tilt|wag|perk|lie|paw|hop|peek|lean|stretch|yawn|curl|startle|shy|approach|sleep>
  *   action <同上> [durationMs]                        一次性动作，到期回到基础姿态
  *   color ice_blue|cyan|mint|warm_white|#RRGGBB
@@ -54,10 +56,40 @@ object DebugCommands {
                 }
 
                 "char" -> {
-                    val kind = CharacterKind.from(args.getOrNull(1))
-                        ?: return err("unknown_character")
-                    engine.setCharacter(kind)
+                    val arg = args.getOrNull(1)
+                    if (arg.equals("d", true) || arg.equals("boop", true)) {
+                        val switch = EngineHolder.setVisualMode ?: return err("activity_not_ready")
+                        switch("d")
+                        return JSONObject().put("ok", true).put("character", "d").toString()
+                    }
+                    val kind = CharacterKind.from(arg) ?: return err("unknown_character")
+                    val switch = EngineHolder.setVisualMode
+                    if (switch != null) switch(kind.id) else engine.setCharacter(kind)
                     ok(engine)
+                }
+
+                "boop" -> {
+                    val view = EngineHolder.boop ?: return err("boop_not_active")
+                    when (args.getOrNull(1)?.lowercase(Locale.US)) {
+                        "status", null -> view.statusJson()
+                        "skin" -> {
+                            val id = args.getOrNull(2)?.toIntOrNull() ?: return err("invalid_skin")
+                            if (id < 0) return err("invalid_skin")
+                            view.setSkin(id)
+                            view.statusJson()
+                        }
+                        "shape" -> {
+                            val shape = args.getOrNull(2) ?: return err("missing_shape")
+                            if (!view.setHeadShape(shape)) return err("unknown_shape")
+                            view.statusJson()
+                        }
+                        "view" -> {
+                            val mode = args.getOrNull(2) ?: return err("missing_view")
+                            if (!view.setViewMode(mode)) return err("unknown_view")
+                            view.statusJson()
+                        }
+                        else -> err("unknown_boop_command")
+                    }
                 }
 
                 "pose" -> {

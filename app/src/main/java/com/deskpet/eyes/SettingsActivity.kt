@@ -30,6 +30,10 @@ import com.deskpet.eyes.voice.VoiceStore
 class SettingsActivity : Activity() {
 
     private lateinit var store: VoiceStore
+    private lateinit var visualSpinner: Spinner
+    private lateinit var boopSkinField: EditText
+    private lateinit var boopShapeSpinner: Spinner
+    private lateinit var boopViewSpinner: Spinner
     private lateinit var keyField: EditText
     private lateinit var modelSpinner: Spinner
     private lateinit var modelCustomField: EditText
@@ -106,7 +110,36 @@ class SettingsActivity : Activity() {
             setPadding(dp(20), dp(20), dp(20), dp(28))
             setBackgroundColor(bg)
         }
-        root.addView(title("朵朵 · 语音设置"))
+        root.addView(title("朵朵 · 设置"))
+        val visualPrefs = getSharedPreferences("deskpet_visual", MODE_PRIVATE)
+        root.addView(hint("外观方案（D 为默认；A/B/C 保留原视觉，保存后返回立即生效）"))
+        visualSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("D · BoopFace 官方 3D", "A · 极简眼睛", "B · 极简面部", "C · 极简小狗"))
+            setSelection(when (visualPrefs.getString("mode", "d")) {
+                "a" -> 1
+                "b" -> 2
+                "c" -> 3
+                else -> 0
+            })
+        }
+        root.addView(visualSpinner)
+        root.addView(hint("D 方案皮肤编号：0=纯色；可试 201/301/701/908/1001/2301"))
+        boopSkinField = field("皮肤编号", visualPrefs.getInt("boop_skin", 0).toString(), InputType.TYPE_CLASS_NUMBER)
+        root.addView(boopSkinField)
+        root.addView(hint("D 方案头部造型"))
+        val shapes = listOf("original", "circle", "pillow", "cloud", "ghost", "bot", "cat", "alien", "helmet", "retro-bot", "flower")
+        boopShapeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, shapes)
+            setSelection(shapes.indexOf(visualPrefs.getString("boop_shape", "original")).coerceAtLeast(0))
+        }
+        root.addView(boopShapeSpinner)
+        boopViewSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, listOf("3D（推荐）", "2D（轻量）"))
+            setSelection(if (visualPrefs.getString("boop_view", "3d") == "2d") 1 else 0)
+        }
+        root.addView(boopViewSpinner)
+        root.addView(hint("BoopFace v0.10.3 · Copyright (c) 2026 CX ART Lab · MIT License，完整声明随 APK 打包。"))
         root.addView(hint("API Key 只加密保存在本机，不会上传到任何服务器。"))
 
         keyField = field("API Key（留空表示不修改已保存的 Key）", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
@@ -715,6 +748,18 @@ class SettingsActivity : Activity() {
             semanticMemoryEnabled = semanticMemoryCheck.isChecked,
             semanticMemoryModel = semanticModelField.text.toString().trim().ifBlank { "qwen-flash" },
         )
+        getSharedPreferences("deskpet_visual", MODE_PRIVATE).edit()
+            .putString("mode", when (visualSpinner.selectedItemPosition) {
+                1 -> "a"
+                2 -> "b"
+                3 -> "c"
+                else -> "d"
+            })
+            .putInt("boop_skin", boopSkinField.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: 0)
+            .putString("boop_shape", listOf("original", "circle", "pillow", "cloud", "ghost", "bot", "cat", "alien", "helmet", "retro-bot", "flower")
+                .getOrElse(boopShapeSpinner.selectedItemPosition) { "original" })
+            .putString("boop_view", if (boopViewSpinner.selectedItemPosition == 1) "2d" else "3d")
+            .apply()
         store.save(settings)
         com.deskpet.eyes.core.persona.PersonaEngine.get(this).setEnabled(settings.personaEnabled)
         com.deskpet.eyes.core.memory.MemoryConsolidator(this).setEnabled(settings.memoryConsolidateEnabled)

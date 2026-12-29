@@ -15,6 +15,15 @@ object EngineHolder {
     var view: EyeView? = null
 
     @Volatile
+    var boop: BoopFaceView? = null
+
+    @Volatile
+    var setVisualMode: ((String) -> Unit)? = null
+
+    @Volatile
+    var visualMode: String = "d"
+
+    @Volatile
     var voice: VoiceSession? = null
 
     @Volatile

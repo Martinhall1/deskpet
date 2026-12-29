@@ -106,6 +106,31 @@ def scene_voice(serial, dur):
     time.sleep(max(0.0, dur - 23.0))
 
 
+def scene_boop(adb, dev, dur):
+    """BoopFace 连续演示：表情、零付费 Mock 会话、语音状态、睡眠唤醒与皮肤。"""
+    def send(command):
+        sh(adb, dev, f"am broadcast -a com.deskpet.eyes.CMD -p {PKG} --es cmd '{command}'", timeout=10)
+
+    steps = [
+        ("wake", 0.8), ("voice_state NONE", 0.8),
+        ("boop skin 0", 0.5), ("boop shape original", 0.8),
+        ("emotion happy 1.0 0", 3.0), ("emotion curious 1.0 0", 3.0),
+        ("emotion sad 1.0 0", 3.0), ("emotion neutral 1.0 0", 0.8),
+        ("voice mock", 12.0), ("voice stop", 1.0),
+        ("voice_state LISTENING", 2.5), ("voice_state THINKING", 2.5),
+        ("voice_state SPEAKING", 3.0), ("voice_state NONE", 1.0),
+        ("sleep", 4.0), ("wake", 2.0),
+        ("boop skin 201", 3.0), ("boop skin 301", 3.0),
+        ("boop skin 0", 0.8),
+    ]
+    t0 = time.time()
+    for command, hold in steps:
+        send(command)
+        time.sleep(hold)
+    time.sleep(max(0.0, dur - (time.time() - t0)))
+    send("voice_state NONE")
+
+
 def make_char_scene(kind):
     """角色演示：待机 → 歪头 → 跳一下 → 摇尾 → 抬爪 → 竖耳聆听 → 趴下 → 打哈欠 → 睡。"""
     def fn(serial, dur):
@@ -158,6 +183,7 @@ SCENES = {
     "emotions": (30, scene_emotions),
     "touch": (30, scene_touch),
     "voice": (30, scene_voice),
+    "boop": (48, scene_boop),
     "char_a": (22, make_char_scene("a")),
     "char_b": (22, make_char_scene("b")),
     "char_c": (22, make_char_scene("c")),
@@ -234,15 +260,26 @@ def main():
 
     sh(adb, dev, "am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(2.0)
-    sh(adb, dev, "rm", "-f", REMOTE)
     print(f"开始录制 {args.scene}（{dur}s）…")
-    rec = subprocess.Popen([adb, "-s", dev, "shell", "screenrecord",
-                            "--time-limit", str(dur), REMOTE],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if args.target == "vivo":
+        # OriginOS 的 screenrecord 会报 INVALID_LAYER_STACK，复用已验证的 scrcpy 录制入口。
+        if out_mp4.exists():
+            out_mp4.unlink()
+        rec = subprocess.Popen([
+            sys.executable, str(TOOLS / "record_screen.py"), "-s", dev,
+            "-d", str(dur), "-o", str(out_mp4), "--method", "scrcpy",
+        ])
+    else:
+        sh(adb, dev, "rm", "-f", REMOTE)
+        rec = subprocess.Popen([adb, "-s", dev, "shell", "screenrecord",
+                                "--time-limit", str(dur), REMOTE],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.0)
     try:
         # 场景动作（touch 需要 adb 句柄，直接注入真实触摸事件）
-        if args.scene == "touch":
+        if args.scene == "boop":
+            fn(adb, dev, dur)
+        elif args.scene == "touch":
             scene_touch(args.serial, dur, adb, dev)
         elif args.scene == "face_touch":
             face_switch(args.serial)
@@ -252,14 +289,16 @@ def main():
     except Exception as e:
         print(f"场景执行异常: {e}")
     try:
-        rec.wait(timeout=dur + 20)
+        rec.wait(timeout=dur + 90)
     except subprocess.TimeoutExpired:
         rec.kill()
-    r = subprocess.run([adb, "-s", dev, "pull", REMOTE, str(out_mp4)],
-                       capture_output=True, text=True, errors="replace", timeout=180)
-    sh(adb, dev, "rm", "-f", REMOTE)
+    if args.target != "vivo":
+        r = subprocess.run([adb, "-s", dev, "pull", REMOTE, str(out_mp4)],
+                           capture_output=True, text=True, errors="replace", timeout=180)
+        sh(adb, dev, "rm", "-f", REMOTE)
     if not out_mp4.exists() or out_mp4.stat().st_size < 20_000:
-        print(f"FAIL：录制文件异常 {r.stdout[-200:]} {r.stderr[-200:]}")
+        detail = "" if args.target == "vivo" else f"{r.stdout[-200:]} {r.stderr[-200:]}"
+        print(f"FAIL：录制文件异常 {detail}")
         sys.exit(4)
     print(f"PASS：{out_mp4} ({out_mp4.stat().st_size // 1024} KB)")
     grid = extract_frames(out_mp4, out_dir / f"{args.scene}_frames.png", count=args.frames)

@@ -1,6 +1,32 @@
 # 项目进度
 
-更新时间：2026-12-28（Phase 9.8.1 Review 收尾：54 条待归属只读排查、memoryTest 隔离加固、统一预算账本）
+更新时间：2026-12-29（Phase 10.0 BoopFace D 方案已完成真机验收，等待体验反馈；基线 8e258df）
+
+## 2026-12-29 Phase 10.0 BoopFace D 方案
+
+**实现与复用**
+- 直接打包官方 BoopFace v0.10.3，上游提交 `e365ad8f71093030ad7e365664ce2e6a57855aa4`；MIT，Copyright (c) 2026 CX ART Lab。`boopface.js`、`src/`、`LICENSE` 与上游逐文件无差异，许可随 APK 保留。
+- 新增 `BoopFaceView`：Android WebView 通过 `https://boopface.local/` 拦截映射 APK assets，其他主机 403，禁止 file/content access；本地包装页只承载官方组件，无网页控件、无云端 AI、无额外麦克风采集。
+- D 为默认视觉，设置页可切换 A/B/C/D、官方皮肤编号、头部造型及 3D/2D；D 使用横屏纯黑、冰蓝眼、94% 短边尺寸，保留左下角长按设置、空白点击/双击和官方角色手势。
+- `EyeEngine` 只增加 VisualListener 事件出口；映射待机/连接/聆听/思考/说话/错误及 16 种情绪、睡眠/唤醒，复用原 `setVoiceLevel` 音量并按约 33ms 合流。VoiceSession、记忆、声纹、唤醒和业务状态机未改。
+
+**vivo 真机证据（最终 APK 已部署）**
+- 最终增量构建、安装、启动 PASS；`boop status`：`ready=true active=true view=3d skin=0 shape=original`。默认首屏与五状态：`artifacts/phase1_5/phase10/final_idle.png`、`artifacts/phase1_5/phase10_awake/voice_LISTENING.png`、`voice_THINKING.png`、`voice_SPEAKING.png`、`sleep.png`；语音状态对比 `voice_states_compare.png`。
+- 连续录屏 `artifacts/phase10/boop.mp4`：48.50 秒、2400x1080、平均 26.53fps，解码 PASS；含表情、Mock 会话、聆听/思考/说话、睡眠/唤醒、皮肤切换；九帧摘要 `artifacts/phase10/boop_frames.png`。
+- 九组官方皮肤/造型对比 `artifacts/phase1_5/phase10_skins/boop_looks_compare.png`：纯色、201、301、701、1001、2301、cloud、cat、bot，3D 材质实际可见。
+- A→D、B、C→D 均真机切换成功；左下角长按设置页截图 `artifacts/phase10/settings.png`。双击日志断言修复后，在隐私保护下定向实测 `TAP_EMPTY → DOUBLE_TAP` PASS，随后恢复隐私设置。
+- 飞行模式冷启动 `artifacts/phase10/offline.png` 画面正常；logcat 记录 `ready=true active=true view=3d`，飞行模式下 Mock 会话完成 2 轮并到 FOLLOW_UP。辅助脚本因应用换 PID 后一次状态日志读取超时使汇总 `ok=false`，不是组件加载失败；飞行模式与 Wi-Fi 已恢复。
+- 完整 Mock 冒烟的语音事件链 PASS：LISTENING/THINKING/SPEAKING、流式音频、用户/模型转录、SQLite、SESSION_STOP/AUDIO_RELEASED 均通过。两轮总冒烟仅当时 `DOUBLE_TAP` 日志断言 FAIL；阈值修复后仅做了上述定向 PASS，**最终整套冒烟未重跑**。
+
+**性能与 APK**
+- 连续表情压力样本实际窗口 60.7 秒：PSS 391.0MB，进程 CPU 均值/峰值 75.0%（脚本单核口径），温度 23.0→23.0°C；`gfxinfo` 1181 帧，janky 56（4.74%），p50/p90/p95/p99=9/12/15/29ms。原生引擎帧统计 n=0 是 D 下原画布暂停的预期行为，不代表 WebView 无帧。原始结果 `artifacts/phase10/perf.json`。
+- 最终 arm64 APK 99,436,811 bytes（94.8MiB）；相对本轮开始现有 APK 记录 99,431,250 bytes 为 +5,561 bytes（该差值未重新干净构建基线，仅作记录对比）。APK 内 BoopFace 64 项，未压缩 1,066,690 bytes、ZIP 压缩 348,801 bytes，许可已核验。
+
+**边界 / NOT TESTED**
+- 不宣称 60fps 或无掉帧；长时间内存泄漏、功耗和发热趋势本轮未测。官方拖拽/抚摸手势未单独录屏验收。JVM `testDebugUnitTest` 构建成功但为 NO-SOURCE（无实际单测用例）。
+- 手势排障中一次空白点击启动了非 Mock Realtime，已立即 `voice stop`；后续手势验证使用隐私保护，语音回归均使用 Mock。真机截图、视频和指标含设备信息，仅本地留存，不入 Git。
+
+## 2026-12-28 Phase 9.8.1 Review 收尾（只读排查 + 零付费回归；基线 9b4e691）
 
 ## 2026-12-28 Phase 9.8.1 Review 收尾（只读排查 + 零付费回归；基线 9b4e691）
 

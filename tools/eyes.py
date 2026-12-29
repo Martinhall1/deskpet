@@ -88,8 +88,11 @@ def main():
     sp = sub.add_parser("render", help="渲染模式")
     sp.add_argument("mode", choices=["solid", "gradient", "glow"])
 
-    sp = sub.add_parser("char", help="角色方向：a 眼睛 / b 面部 / c 小狗")
-    sp.add_argument("kind", choices=["a", "b", "c", "A", "B", "C"])
+    sp = sub.add_parser("char", help="角色方向：a 眼睛 / b 面部 / c 小狗 / d BoopFace")
+    sp.add_argument("kind", choices=["a", "b", "c", "d", "A", "B", "C", "D"])
+
+    sp = sub.add_parser("boop", help="BoopFace：status / skin <id> / shape <name> / view <2d|3d>")
+    sp.add_argument("action", nargs="+", default=["status"])
 
     sp = sub.add_parser("pose", help="切换角色姿态（长期状态）")
     sp.add_argument("name")
@@ -172,6 +175,8 @@ def main():
         command = f"render {args.mode}"
     elif args.cmd == "char":
         command = f"char {args.kind}"
+    elif args.cmd == "boop":
+        command = "boop " + " ".join(args.action)
     elif args.cmd == "pose":
         command = f"pose {args.name}"
     elif args.cmd == "action":

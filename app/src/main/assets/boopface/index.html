@@ -14,9 +14,12 @@
   <script>
     (() => {
       let sizeScale = 1.25;
+      let pupilController = null;
       const fittedSize = () => Math.max(160, Math.floor(Math.min(innerWidth, innerHeight) * 0.94 * sizeScale));
       const ready = customElements.whenDefined('boop-face').then(() => {
         const face = document.getElementById('face');
+        try { pupilController = createPupilController(face); }
+        catch (error) { console.error('BOOP_PUPIL_INIT ' + error.message); }
         const fit = () => {
           const size = fittedSize();
           if (face.getAttribute('size') !== String(size)) face.setAttribute('size', String(size));
@@ -34,10 +37,11 @@
         return queue;
       };
       window.DeskPetBoop = Object.freeze({
-        reset: () => enqueue(face => face.reset()),
-        play: name => enqueue(face => face.play(name)),
+        reset: () => enqueue(face => { pupilController?.setVoiceState('NONE'); return face.reset(); }),
+        play: name => enqueue(face => { pupilController?.setVoiceState('EMOTION'); face.play(name); }),
         voice: state => enqueue(face => {
           console.log('BOOP_VOICE ' + state);
+          pupilController?.setVoiceState(state);
           // 先结束旧动作；一次性 play/input 不阻塞队列，下一状态可立即打断。
           face.setVoiceLevel(0);
           face.reset();
@@ -49,15 +53,197 @@
           if (state === 'ERROR') { face.play('failure'); }
         }),
         level: value => { ready.then(face => face.setVoiceLevel(value)).catch(() => {}); },
-        sleep: () => enqueue(face => face.sleep()),
-        wake: () => enqueue(face => face.wake()),
+        sleep: () => enqueue(face => { pupilController?.setVoiceState('SLEEP'); face.sleep(); }),
+        wake: () => enqueue(face => { pupilController?.setVoiceState('NONE'); face.wake(); }),
         skin: value => enqueue(face => face.setSkin(value > 0 ? value : null)),
         shape: value => enqueue(face => face.setHeadShape(value)),
         view: value => enqueue(face => face.setView(value)),
         gaze: enabled => enqueue(face => face.setIdleGaze(enabled)),
         scale: value => enqueue(face => { sizeScale = value; face.setAttribute('size', String(fittedSize())); }),
         roundness: value => enqueue(face => face.setHeadRoundness(value)),
+        pupilSize: value => enqueue(() => {
+          pupilController?.setSize(value);
+          console.log('BOOP_PUPIL_DEBUG ' + (pupilController?.debug() || 'null'));
+        }),
+        pupilHighlight: enabled => enqueue(() => pupilController?.setHighlight(enabled)),
+        pupilGaze: mode => enqueue(() => pupilController?.setGaze(mode)),
       });
+
+      function createPupilController(face) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+        const put = (el, name, value) => {
+          if (value == null) { if (el.hasAttribute(name)) el.removeAttribute(name); return; }
+          const text = String(value);
+          if (el.getAttribute(name) !== text) el.setAttribute(name, text);
+        };
+        const make = (tag, attrs = {}) => {
+          const el = document.createElementNS(NS, tag);
+          for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+          return el;
+        };
+        let serial = 0, size = 55, highlight = true, gaze = 'auto', voiceState = 'NONE';
+        let flatTargets = [], layerTargets = [], targets = [], patchedHost = null, lastPatchAttempt = 0;
+        let patchStats = { seen: 0, added: 0 };
+        let currentX = 0, currentY = 0, saccadeX = 0, saccadeY = 0, nextSaccade = 0;
+        let touchX = 0, touchY = 0, touchUntil = 0, lastFrame = performance.now(), frames = 0;
+
+        function addEye(svg, side, isFlat) {
+          const eye = [...svg.querySelectorAll('[id]')].find(n =>
+            (n.id === side + 'Eye' || n.id.endsWith('-' + side + 'Eye')) &&
+            [...n.querySelectorAll('[id]')].some(c => c.id.endsWith(side + 'Base')));
+          if (!eye || eye.querySelector('[data-deskpet-pupil]')) return null;
+          const child = suffix => [...eye.querySelectorAll('[id]')].find(n =>
+            n.id === side + suffix || n.id.endsWith('-' + side + suffix));
+          const base = child('Base'), input = child('InputBase'), defs = svg.querySelector('defs');
+          if (!base || !defs) return null;
+          const id = 'dp-' + (++serial), clipId = id + '-clip', inkId = id + '-ink', lightId = id + '-light';
+          const clip = make('clipPath', { id: clipId, clipPathUnits: 'userSpaceOnUse' });
+          const clipEllipse = make('ellipse');
+          clip.append(clipEllipse);
+          const ink = make('radialGradient', { id: inkId, cx: '.38', cy: '.30', r: '.74' });
+          for (const [offset, color] of [['0', '#101d26'], ['.68', '#04090d'], ['1', '#010204']])
+            ink.append(make('stop', { offset, 'stop-color': color }));
+          const light = make('radialGradient', { id: lightId, cx: '.38', cy: '.34', r: '.66' });
+          for (const [offset, opacity] of [['0', '.94'], ['.45', '.64'], ['1', '0']])
+            light.append(make('stop', { offset, 'stop-color': '#ffffff', 'stop-opacity': opacity }));
+          defs.append(clip, ink, light);
+
+          const outer = make('g'); outer.setAttribute('data-deskpet-pupil', '');
+          const inner = make('g', { 'clip-path': `url(#${clipId})` });
+          const pupil = make('circle', { fill: `url(#${inkId})` });
+          const shine = make('circle', { fill: `url(#${lightId})` });
+          inner.append(pupil, shine); outer.append(inner); base.after(outer);
+          return { base, input, outer, clipEllipse, pupil, shine, phase: side === 'left' ? 0 : 1.7,
+            layer: isFlat ? null : svg.closest('.layer'), isFlat };
+        }
+
+        function ensureTargets() {
+          if (!flatTargets.length || !flatTargets[0].base.isConnected) {
+            flatTargets = [];
+            const svg = face.shadowRoot.querySelector('svg');
+            if (svg) for (const side of ['left', 'right']) {
+              const target = addEye(svg, side, true); if (target) flatTargets.push(target);
+            }
+            patchedHost = null;
+          }
+          const host = face._view3dState?.host || null;
+          const now = performance.now();
+          if (host !== patchedHost || (host && !layerTargets.length && now - lastPatchAttempt > 500)) {
+            patchedHost = host; layerTargets = []; lastPatchAttempt = now;
+            const root = host?.shadowRoot;
+            if (root) {
+              const svgs = [...root.querySelectorAll('.layer.eyes svg')];
+              for (const svg of svgs)
+                for (const side of ['left', 'right']) {
+                  const target = addEye(svg, side, false); if (target) layerTargets.push(target);
+                }
+              patchStats = { seen: svgs.length, added: layerTargets.length };
+              if (layerTargets.length) console.log('BOOP_PUPIL_3D targets=' + layerTargets.length);
+            }
+          }
+          targets = flatTargets.concat(layerTargets);
+        }
+
+        function updateTarget(target, gx, gy) {
+          if (target.isFlat && face.dataset.view === '3d') return;
+          if (target.layer && target.layer.style.display === 'none') return;
+          const { base, input, outer, clipEllipse, pupil, shine } = target;
+          const baseOpacity = base.hasAttribute('opacity') ? +base.getAttribute('opacity') : 1;
+          const inputOpacity = input?.hasAttribute('opacity') ? +input.getAttribute('opacity') : 0;
+          const voiceShape = !!input && voiceState === 'SPEAKING' && baseOpacity < .05 && inputOpacity > .05;
+          const source = voiceShape ? input : base;
+          let rx, ry, bx, by;
+          if (voiceShape) {
+            const width = +input.getAttribute('width') || 0, height = +input.getAttribute('height') || 0;
+            rx = width / 2; ry = height / 2;
+            bx = (+input.getAttribute('x') || 0) + rx; by = (+input.getAttribute('y') || 0) + ry;
+            if (outer.previousElementSibling !== input) input.after(outer);
+          } else {
+            rx = +base.getAttribute('rx') || 0; ry = +base.getAttribute('ry') || 0;
+            bx = +base.getAttribute('cx') || 0; by = +base.getAttribute('cy') || 0;
+            if (outer.previousElementSibling !== base) base.after(outer);
+          }
+          const hidden = rx < 1 || ry < 1 || (voiceShape ? false : baseOpacity < .05 || inputOpacity > .01);
+          put(outer, 'opacity', hidden ? '0' : String(voiceShape ? inputOpacity : baseOpacity));
+          put(outer, 'mask', source.getAttribute('mask'));
+          put(outer, 'clip-path', source.getAttribute('clip-path'));
+          for (const [name, value] of Object.entries({ cx: bx, cy: by, rx, ry })) put(clipEllipse, name, value);
+          const radius = Math.max(0, rx * size / 100), reachX = Math.max(0, rx - radius - .8);
+          const reachY = Math.max(0, ry - radius - .8);
+          const cx = bx + gx * reachX, cy = by + gy * reachY;
+          put(pupil, 'r', radius.toFixed(2)); put(pupil, 'cx', cx.toFixed(2)); put(pupil, 'cy', cy.toFixed(2));
+          put(shine, 'display', highlight ? null : 'none');
+          if (highlight) {
+            const lightTime = performance.now() * .001, phase = target.phase;
+            const driftX = Math.sin(lightTime * .55 + phase) * .055 + Math.sin(lightTime * 1.13 + phase) * .018;
+            const driftY = Math.cos(lightTime * .47 + phase) * .045;
+            put(shine, 'r', Math.max(.7, radius * .23).toFixed(2));
+            put(shine, 'cx', (cx - radius * (.29 + driftX)).toFixed(2));
+            put(shine, 'cy', (cy - radius * (.32 + driftY)).toFixed(2));
+          }
+        }
+
+        const touch = event => {
+          const rect = face.getBoundingClientRect();
+          touchX = clamp(((event.clientX - rect.left) / Math.max(1, rect.width) - .5) * 2, -1, 1);
+          touchY = clamp(((event.clientY - rect.top) / Math.max(1, rect.height) - .5) * 2, -1, 1);
+          touchUntil = performance.now() + 1200;
+        };
+        face.addEventListener('pointerdown', touch, { passive: true });
+        face.addEventListener('pointermove', event => {
+          if (event.buttons || event.pointerType === 'touch') touch(event);
+        }, { passive: true });
+
+        function frame(now) {
+          requestAnimationFrame(frame);
+          frames++;
+          const dt = Math.min(50, Math.max(1, now - lastFrame)); lastFrame = now;
+          ensureTargets();
+          let tx = 0, ty = 0, micro = true;
+          if (gaze !== 'auto') {
+            tx = gaze === 'left' ? -.82 : gaze === 'right' ? .82 : 0;
+            ty = gaze === 'up' ? -.82 : 0; micro = false;
+          } else if (now < touchUntil) {
+            tx = touchX; ty = touchY; micro = false;
+          } else if (voiceState === 'THINKING') {
+            tx = .10; ty = -.78;
+          } else if (voiceState === 'LISTENING' || voiceState === 'CONNECTING' || voiceState === 'SLEEP') {
+            micro = false;
+          } else {
+            if (now >= nextSaccade) {
+              saccadeX = (Math.random() * 2 - 1) * .76;
+              saccadeY = (Math.random() * 2 - 1) * .48;
+              nextSaccade = now + 1500 + Math.random() * 2400;
+            }
+            tx = saccadeX; ty = saccadeY;
+          }
+          const smooth = 1 - Math.exp(-dt / 115);
+          currentX += (tx - currentX) * smooth; currentY += (ty - currentY) * smooth;
+          const mx = micro ? (Math.sin(now * .0017) * .022 + Math.sin(now * .0041) * .010) : 0;
+          const my = micro ? Math.cos(now * .0013) * .018 : 0;
+          const gx = clamp(currentX + mx, -1, 1), gy = clamp(currentY + my, -1, 1);
+          for (const target of targets) updateTarget(target, gx, gy);
+        }
+        requestAnimationFrame(frame);
+        console.log('BOOP_PUPIL_READY size=55 highlight=true');
+        return {
+          setSize(value) { if ([40, 55, 70].includes(value)) size = value; },
+          setHighlight(value) { highlight = !!value; },
+          setGaze(value) { if (['auto', 'center', 'left', 'right', 'up'].includes(value)) gaze = value; },
+          setVoiceState(value) { voiceState = value; },
+          debug() {
+            const root = patchedHost?.shadowRoot;
+            const ids = root ? [...root.querySelectorAll('[id]')].map(n => n.id)
+              .filter(id => /leftEye|leftBase/.test(id)).slice(0, 16) : [];
+            return JSON.stringify({ size, highlight, gaze, voiceState, frames,
+              flat: flatTargets.length, layers: layerTargets.length, host: !!patchedHost,
+              root: !!root, svgs: root?.querySelectorAll('svg').length || 0,
+              eyeSvgs: root?.querySelectorAll('.layer.eyes svg').length || 0, ids, patchStats,
+              frameAge: Math.round(performance.now() - lastFrame) });
+          },
+        };
+      }
     })();
   </script>
   <script type="module" src="./boopface.js"></script>

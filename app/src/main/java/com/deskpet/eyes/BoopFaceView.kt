@@ -49,6 +49,9 @@ class BoopFaceView(context: Context) : WebView(context), EyeEngine.VisualListene
     private var viewMode = "3d"
     private var idleGaze = true
     private var sizeScale = 1.25f
+    private var pupilSize = 55
+    private var pupilHighlight = true
+    private var pupilGaze = "auto"
 
     private var downX = 0f
     private var downY = 0f
@@ -149,10 +152,31 @@ class BoopFaceView(context: Context) : WebView(context), EyeEngine.VisualListene
         return true
     }
 
+    fun setPupilSize(value: Int): Boolean {
+        if (value !in intArrayOf(40, 55, 70)) return false
+        pupilSize = value
+        execute("window.DeskPetBoop.pupilSize($value)")
+        return true
+    }
+
+    fun setPupilHighlight(enabled: Boolean) {
+        pupilHighlight = enabled
+        execute("window.DeskPetBoop.pupilHighlight($enabled)")
+    }
+
+    fun setPupilGaze(value: String): Boolean {
+        val mode = value.trim().lowercase(Locale.US)
+        if (mode !in setOf("auto", "center", "left", "right", "up")) return false
+        pupilGaze = mode
+        execute("window.DeskPetBoop.pupilGaze(${JSONObject.quote(mode)})")
+        return true
+    }
+
     fun statusJson(): String = JSONObject()
         .put("ok", true).put("component", "BoopFace").put("version", "0.10.3")
         .put("ready", pageReady).put("active", active).put("skin", skin)
         .put("shape", headShape).put("view", viewMode).put("idleGaze", idleGaze).put("sizeScale", sizeScale)
+        .put("pupilSize", pupilSize).put("pupilHighlight", pupilHighlight).put("pupilGaze", pupilGaze)
         .put("voiceState", voiceState.name).put("sleeping", sleeping).toString()
 
     override fun onEmotion(emotion: Emotion) {

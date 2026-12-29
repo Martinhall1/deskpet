@@ -101,6 +101,22 @@ object DebugCommands {
                             if (!view.setSizeScale(scale)) return err("scale_range_1.0_1.35")
                             view.statusJson()
                         }
+                        "pupil" -> {
+                            when (args.getOrNull(2)?.lowercase(Locale.US)) {
+                                "size" -> {
+                                    val size = args.getOrNull(3)?.toIntOrNull() ?: return err("invalid_pupil_size")
+                                    if (!view.setPupilSize(size)) return err("pupil_sizes_40_55_70")
+                                }
+                                "highlight" -> when (args.getOrNull(3)?.lowercase(Locale.US)) {
+                                    "on" -> view.setPupilHighlight(true)
+                                    "off" -> view.setPupilHighlight(false)
+                                    else -> return err("unknown_highlight")
+                                }
+                                "gaze" -> if (!view.setPupilGaze(args.getOrNull(3) ?: "auto")) return err("unknown_pupil_gaze")
+                                else -> return err("unknown_pupil_command")
+                            }
+                            view.statusJson()
+                        }
                         else -> err("unknown_boop_command")
                     }
                 }

@@ -140,7 +140,8 @@ def scene_boop_201(adb, dev, dur):
     send("power toggle off")
     try:
         for command in ["wake", "voice_state NONE", "boop scale 1.25", "boop view 3d",
-                        "boop shape bot", "boop skin 201", "boop gaze on", "emotion neutral 1.0 0"]:
+                        "boop shape bot", "boop skin 201", "boop gaze on", "emotion neutral 1.0 0",
+                        "boop pupil size 55", "boop pupil highlight on", "boop pupil gaze auto"]:
             send(command)
             time.sleep(0.25)
         time.sleep(2.0)
@@ -161,7 +162,7 @@ def scene_boop_201(adb, dev, dur):
         time.sleep(max(0.0, dur - (time.time() - t0) - 1.0))
     finally:
         for command in ["voice_state NONE", "boop scale 1.25", "boop view 3d", "boop shape bot",
-                        "boop skin 201", "boop gaze on", "power toggle on", "power wake"]:
+                        "boop skin 201", "boop gaze on", "boop pupil gaze auto", "power toggle on", "power wake"]:
             send(command)
             time.sleep(0.2)
 
@@ -220,6 +221,7 @@ SCENES = {
     "voice": (30, scene_voice),
     "boop": (48, scene_boop),
     "boop_201": (45, scene_boop_201),
+    "pupil_demo": (45, scene_boop_201),
     "char_a": (22, make_char_scene("a")),
     "char_b": (22, make_char_scene("b")),
     "char_c": (22, make_char_scene("c")),
@@ -313,7 +315,7 @@ def main():
     time.sleep(1.0)
     try:
         # 场景动作（touch 需要 adb 句柄，直接注入真实触摸事件）
-        if args.scene in ("boop", "boop_201"):
+        if args.scene in ("boop", "boop_201", "pupil_demo"):
             fn(adb, dev, dur)
         elif args.scene == "touch":
             scene_touch(args.serial, dur, adb, dev)

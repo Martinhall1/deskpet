@@ -1,6 +1,16 @@
 # 项目进度
 
-更新时间：2026-12-29（Phase 10.3 BoopFace 最终视觉与双眼状态映射已完成真机验收）
+更新时间：2026-12-29（Phase 10.4 动态瞳孔已完成真机验证并提交相关代码）
+
+## 2026-12-29 Phase 10.4 动态瞳孔
+
+- 基于 bot + 201 冰透蓝 + 3D + 125%，仅在本地 `index.html` 包装层加入 SVG 瞳孔；官方 `src/` 无修改。深虹膜保留，内部为近黑圆形瞳孔和左上方柔和白色高光。
+- 瞳孔插入官方眼组及运行时 3D 眼片，同步原眼睛 clip-path、眼睑 mask 和透明度；眨眼/眯眼/睡眠及特殊合并表情使用原轮廓裁剪或隐藏。说话状态跟随官方 `InputBase` 的眼形和音量变化，避免被语音眼片覆盖。
+- 双眼协调平滑移动，含随机小注视和微运动；触摸看向触点，聆听正视、思考向上。支持试验命令 `boop pupil size 40|55|70`、`highlight on|off`、`gaze auto|center|left|right|up`。
+- 真机同一 NEUTRAL 正视对比：`artifacts/phase1_5/phase10_pupil/pupil_sizes.png`、`pupil_sizes_close.png`；六组有无高光全屏及近景：`pupil_highlights.png`、`pupil_highlights_close.png`。
+- 根据体验反馈保留高光，并将原先固定的左上高光改为小幅度、缓慢漂移，双眼带少量相位差；不闪烁、不改变瞳孔尺寸。补充验证 `artifacts/phase10/pupil_highlight_drift.mp4`（9.69 秒）及 `pupil_highlight_drift_frames.png`。
+- 动态录屏 `artifacts/phase10/pupil_demo.mp4`：45.48 秒、2400x1080、52.13fps，解码 PASS；含自然观察、触摸转头、开心、聆听、思考、说话、睡眠/唤醒。关键帧 `pupil_demo_frames.png`，说话段瞳孔已核验可见；完全睡眠裁剪图 `pupil_sleep_closed.png`。
+- 当前采用 **55% + 有高光 + 高光缓慢漂移**；其他造型、皮肤、尺寸和业务功能不变。瞳孔尺寸与高光参数仍可通过调试命令调整，相关实现与真机验证代码随本轮提交。
 
 ## 2026-12-29 Phase 10.3 BoopFace 最终视觉与状态映射
 

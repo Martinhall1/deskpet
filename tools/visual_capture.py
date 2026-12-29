@@ -332,9 +332,64 @@ def capture_boop_scale(outdir, target, serial):
     return results
 
 
+def capture_pupil(outdir, target, serial):
+    """55% 基准的瞳孔三尺寸及高光开关，全屏原图 + 眼部近景。"""
+    from PIL import Image
+    adb, dev = require_target(target, serial)
+
+    def send(line):
+        remote = f"am broadcast -a com.deskpet.eyes.CMD -p com.deskpet.eyes --es cmd '{line}'"
+        r = subprocess.run([adb, "-s", dev, "shell", remote], capture_output=True, timeout=15)
+        if r.returncode != 0:
+            raise RuntimeError(f"命令失败 {line}")
+
+    shots = {}
+    send("power toggle off")
+    try:
+        for line in ["wake", "voice_state NONE", "boop view 3d", "boop shape bot", "boop skin 201",
+                     "boop scale 1.25", "boop gaze off", "boop pupil gaze center", "emotion neutral 1.0 0"]:
+            send(line)
+            time.sleep(0.35)
+        for size in (40, 55, 70):
+            for enabled in (False, True):
+                send(f"boop pupil size {size}")
+                send(f"boop pupil highlight {'on' if enabled else 'off'}")
+                send("boop pupil gaze center")
+                time.sleep(1.6)
+                tag = f"{size}_{'on' if enabled else 'off'}"
+                full = shot(outdir / f"pupil_{tag}.png", target, dev)
+                im = Image.open(full)
+                w, h = im.size
+                close = outdir / f"pupil_{tag}_close.png"
+                im.crop((int(w * .28), int(h * .20), int(w * .72), int(h * .82))).save(close)
+                shots[(size, enabled)] = (full, close)
+    finally:
+        for line in ["boop pupil size 55", "boop pupil highlight on", "boop pupil gaze auto",
+                     "boop gaze on", "boop view 3d", "boop shape bot", "boop skin 201", "boop scale 1.25",
+                     "power toggle on", "power wake"]:
+            send(line)
+            time.sleep(0.25)
+
+    size_labels = [f"{size}% · 有高光" for size in (40, 55, 70)]
+    sizes_full = grid([shots[(s, True)][0] for s in (40, 55, 70)], outdir / "pupil_sizes.png", cols=3,
+                      labels=size_labels, title="动态瞳孔 · 40% / 55% / 70% · 同一正视表情")
+    sizes_close = grid([shots[(s, True)][1] for s in (40, 55, 70)], outdir / "pupil_sizes_close.png", cols=3,
+                       labels=size_labels, title="动态瞳孔尺寸 · 眼部近景")
+    paired_full, paired_close, labels = [], [], []
+    for size in (40, 55, 70):
+        for enabled in (False, True):
+            paired_full.append(shots[(size, enabled)][0]); paired_close.append(shots[(size, enabled)][1])
+            labels.append(f"{size}% · {'有高光' if enabled else '无高光'}")
+    highlights_full = grid(paired_full, outdir / "pupil_highlights.png", cols=2, labels=labels,
+                           title="动态瞳孔 · 有无高光 · 全屏真机截图")
+    highlights_close = grid(paired_close, outdir / "pupil_highlights_close.png", cols=2, labels=labels,
+                            title="动态瞳孔 · 有无高光 · 眼部近景")
+    return [sizes_full, sizes_close, highlights_full, highlights_close]
+
+
 def main():
     p = argparse.ArgumentParser(description="视觉截图")
-    p.add_argument("what", choices=["styles", "colors", "modes", "emotions", "voice", "boop", "boop_bot", "boop_scale", "single", "all"])
+    p.add_argument("what", choices=["styles", "colors", "modes", "emotions", "voice", "boop", "boop_bot", "boop_scale", "pupil", "single", "all"])
     p.add_argument("--round", default="r1", help="输出子目录名（迭代轮次）")
     p.add_argument("--target", choices=["wsa", "vivo"], default="wsa")
     p.add_argument("-s", "--serial")
@@ -354,7 +409,7 @@ def main():
                 time.sleep(0.8)
             made.append(shot(outdir / f"{args.name}.png", args.target, args.serial))
         else:
-            if args.what not in ("boop_bot", "boop_scale"):
+            if args.what not in ("boop_bot", "boop_scale", "pupil"):
                 prepare(args.target, args.serial)
             if args.what in ("styles", "all"):
                 made.append(capture_styles(outdir, args.target, args.serial))
@@ -372,7 +427,9 @@ def main():
                 made.extend(capture_boop_bot(outdir, args.target, args.serial))
             if args.what == "boop_scale":
                 made.extend(capture_boop_scale(outdir, args.target, args.serial))
-            if args.what not in ("boop_bot", "boop_scale"):
+            if args.what == "pupil":
+                made.extend(capture_pupil(outdir, args.target, args.serial))
+            if args.what not in ("boop_bot", "boop_scale", "pupil"):
                 restore(args.target, args.serial)
     except Exception as e:
         print(f"FAIL：{e}")

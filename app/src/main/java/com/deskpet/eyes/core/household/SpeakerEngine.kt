@@ -130,12 +130,12 @@ class SpeakerEngine(private val ctx: Context) {
      * @param pcm16k 16kHz 单声道 PCM16
      * @return 注册后总段数；-1 表示提取失败
      */
-    fun enroll(speakerId: SpeakerId, pcm16k: ShortArray): Int {
+    fun enroll(speakerId: SpeakerId, pcm16k: ShortArray, src: String = "core", ref: String = ""): Int {
         if (speakerId == SpeakerId.UNKNOWN) return -1
         if (!ensureLoaded()) return -1
         val emb = extract(pcm16k) ?: return -1
         return try {
-            store.appendEmbedding(speakerId, emb, src = "core")
+            store.appendEmbedding(speakerId, emb, src = src, ref = ref)
         } catch (e: Exception) {
             Log.w(TAG, "SPEAKER_ENROLL_FAIL ${e.javaClass.simpleName}")
             -1
@@ -155,7 +155,24 @@ class SpeakerEngine(private val ctx: Context) {
     fun identifyAsync(turnId: Int, pcm16k: ShortArray, speechMs: Long, startedAtWall: Long, stoppedAtWall: Long,
                       callback: (SpeakerTurn) -> Unit) {
         exec.execute {
-            callback(identifySync(turnId, pcm16k, speechMs, startedAtWall, stoppedAtWall))
+            val turn = try {
+                identifySync(turnId, pcm16k, speechMs, startedAtWall, stoppedAtWall)
+            } catch (e: Exception) {
+                Log.w(TAG, "SPEAKER_IDENTIFY_CALLBACK_FAIL ${e.javaClass.simpleName}: ${e.message}")
+                val stopped = stoppedAtWall.takeIf { it > 0 } ?: System.currentTimeMillis()
+                val fallback = SpeakerTurn(
+                    turnId, SpeakerId.UNKNOWN, 0f, 0f, 0f, speechMs, 0L,
+                    startedAtWall.takeIf { it > 0 } ?: (stopped - speechMs), stopped,
+                    "ERROR", identifiedAt = System.currentTimeMillis(),
+                )
+                try { recordTurnObservation(fallback, assessQuality(pcm16k), null) } catch (_: Exception) {}
+                fallback
+            }
+            try {
+                callback(turn)
+            } catch (e: Exception) {
+                Log.w(TAG, "SPEAKER_RESULT_CALLBACK_FAIL ${e.javaClass.simpleName}: ${e.message}")
+            }
         }
     }
 
@@ -167,12 +184,19 @@ class SpeakerEngine(private val ctx: Context) {
             SpeakerTurn(turnId, speaker, sim, runner, sim - runner, speechMs, infer, started, stopped, decision, scores,
                 identifiedAt = if (infer > 0) System.currentTimeMillis() else 0L)
 
-        if (!ensureLoaded()) return result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", 0)
-        if (speechMs < minSpeechMs) return result(SpeakerId.UNKNOWN, 0f, 0f, "UNKNOWN_SHORT", 0)
+        fun early(turn: SpeakerTurn): SpeakerTurn {
+            try {
+                recordTurnObservation(turn, assessQuality(pcm16k), null)
+            } catch (_: Exception) {
+            }
+            return turn
+        }
+        if (!ensureLoaded()) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", 0))
+        if (speechMs < minSpeechMs) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "UNKNOWN_SHORT", 0))
         val t0 = System.currentTimeMillis()
         val emb = extract(pcm16k)
         val inferMs = System.currentTimeMillis() - t0
-        if (emb == null || emb.isEmpty()) return result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", inferMs)
+        if (emb == null || emb.isEmpty()) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", inferMs))
 
         // 对每个成员取所有注册段的最高余弦相似度；两边都有段才判分差
         var best: Pair<SpeakerId, Float>? = null
@@ -200,7 +224,7 @@ class SpeakerEngine(private val ctx: Context) {
             if (speechMs >= 2000L && DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)) {
                 pendingBootstrap = emb to System.currentTimeMillis()
             }
-            return result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs, scores)
+            return early(result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs, scores))
         }
         val (spk, sim) = best!!
         val decision = when {
@@ -217,8 +241,10 @@ class SpeakerEngine(private val ctx: Context) {
         recordTurnObservation(turn, quality, savedName)
         // Phase 9.4/9.5：Mock/评测/注入音频（测试）会话禁止自动学习，防止测试语音污染声纹注册库；
         // 以会话级测试标志 + 数据类统一判定，inject 切换分类后防护仍然生效
-        if (decision == "MATCH" && !com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) autoLearn(spk, emb, sim, runner, speechMs, quality)
-        else if (speechMs >= 2000L) pendingBootstrap = emb to System.currentTimeMillis()
+        if (!com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) {
+            autoLearn(spk, decision, emb, sim, runner, speechMs, quality)
+        }
+        if (decision != "MATCH" && speechMs >= 2000L) pendingBootstrap = emb to System.currentTimeMillis()
         return turn
     }
 
@@ -226,18 +252,22 @@ class SpeakerEngine(private val ctx: Context) {
      * P5.7 高置信自动学习。只接收已通过阈值+分差判定的段；
      * 与已有段相似度过高（重复样本）不重复学习；低置信/重叠/电视声/朵朵播报一律不学。
      */
-    private fun autoLearn(spk: SpeakerId, emb: FloatArray, sim: Float, runner: Float, speechMs: Long, quality: SpeechQuality) {
+    private fun autoLearn(spk: SpeakerId, decision: String, emb: FloatArray, sim: Float, runner: Float, speechMs: Long, quality: SpeechQuality) {
         try {
             if (!DevConfig.bool(ctx, "speaker_autolearn_enabled", true)) return
-            if (!quality.ok) return // 质量不合格（静音/噪声/削波/低 SNR）样本绝不进入注册库
-            // 声明锚定窗口内放宽门槛（硬底线 sim≥0.55 / margin≥0.08 / ≥2.5s），把日常远场样本补进库；
-            // 普通自动学习保持原高门槛，避免低置信样本导致身份漂移
-            val anchored = anchorOwner == spk.id && anchorCount < 2 && System.currentTimeMillis() < anchorUntil
-            val simFloor = if (anchored) 0.55f else threshold + 0.05f
-            val marginFloor = if (anchored) 0.08f else margin + 0.02f
-            val minMs = if (anchored) 2500L else 2000L
-            if (speechMs < minMs) return // 太短的段特征不稳，不参与学习
-            if (sim < simFloor || sim - runner < marginFloor) return // 只学显著高置信样本
+            // 普通路径只学已过识别门限的高质量 MATCH，不再额外要求 threshold+0.05；
+            // UNKNOWN 仅在可信自我介绍锚定窗口内按独立辅助门控学习，绝不降低全局识别阈值。
+            val gate = SpeakerLearningPolicy.shouldLearn(
+                decision = decision, candidate = spk.id, anchorOwner = anchorOwner,
+                anchorActive = anchorCount < 2 && System.currentTimeMillis() < anchorUntil,
+                similarity = sim, runner = runner, threshold = threshold, margin = margin,
+                qualityOk = quality.ok, speechMs = speechMs,
+            )
+            if (!gate.allowed) {
+                Log.d(TAG, "SPEAKER_LEARN_SKIP reason=${gate.reason} decision=$decision sim=$sim")
+                return
+            }
+            val anchored = gate.anchored
             val pm = try {
                 com.deskpet.eyes.EngineHolder.proactive
             } catch (_: Exception) {

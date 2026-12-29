@@ -65,6 +65,7 @@ def save_manifest(archive, m):
 
 def parse_index(archive):
     sessions, turns, ends, segments, marks, snapshots = {}, {}, {}, [], [], []
+    speaker_updates = {}
     idx_dir = os.path.join(archive, "index")
     if not os.path.isdir(idx_dir):
         return sessions, turns, ends, segments, marks, snapshots
@@ -88,12 +89,19 @@ def parse_index(archive):
                     sessions.setdefault(o.get('id'), {}).setdefault('audio', o['meta']['audio'])
             elif t == 'turn':
                 turns[o.get('id')] = o
+            elif t == 'turn_speaker':
+                speaker_updates[o.get('turn_id')] = o.get('speaker') or {}
             elif t == 'segment':
                 segments.append(o)
             elif t == 'mark':
                 marks.append(o)
             elif t == 'snapshot':
                 snapshots.append(o)
+    for turn_id, speaker in speaker_updates.items():
+        if turn_id in turns:
+            payload = turns[turn_id].setdefault('payload', {})
+            payload['speaker'] = speaker
+            payload['identity_result'] = speaker.get('speaker', 'unknown')
     return sessions, turns, ends, segments, marks, snapshots
 
 

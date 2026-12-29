@@ -1,5 +1,7 @@
 package com.deskpet.eyes.voice
 
+import org.json.JSONObject
+
 /**
  * 实时语音供应商抽象：本阶段只实现阿里云百炼 Qwen-Omni-Realtime，
  * 后续接 Gemini Live / OpenAI Realtime 时只需再加一个实现。
@@ -47,6 +49,8 @@ interface RealtimeProvider {
 
         /** Phase 7.1 语义门控：模型判断当前话语不是在和朵朵说，调用 stay_quiet 保持安静。 */
         fun onStayQuiet(reason: String) {}
+        /** response/工具等结构化诊断；实现方异步落盘，不得阻塞供应商回调线程。 */
+        fun onDiagnostic(name: String, data: JSONObject) {}
     }
 
     fun connect(listener: Listener, settings: VoiceSettings)
@@ -56,6 +60,7 @@ interface RealtimeProvider {
 
     /** 取消正在生成的回答（用户打断）。 */
     fun cancelResponse()
+    fun cancelResponse(reason: String) { cancelResponse() }
 
     fun close()
 }

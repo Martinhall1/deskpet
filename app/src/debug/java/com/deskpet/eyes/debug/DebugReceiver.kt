@@ -2531,6 +2531,17 @@ class DebugReceiver : BroadcastReceiver() {
                     cmd == "speaker dump" -> dumpEmbeddings(context)
                     cmd.startsWith("speaker probe") -> probeFile(context, engine, tail)
                     cmd.startsWith("speaker feed") -> feedIdentify(context, engine, tail)
+                    cmd.startsWith("speaker enroll_natural ") || cmd.startsWith("speaker enroll_learn ") -> {
+                        val natural = cmd.startsWith("speaker enroll_natural ")
+                        val args = tail.removePrefix(if (natural) "enroll_natural" else "enroll_learn").trim()
+                        val sid = speakerFrom(args.substringBefore(' ', ""))
+                        if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                            """{"ok":false,"error":"bad_member","hint":"speaker enroll_natural|enroll_learn male|female <path>"}"""
+                        } else {
+                            enrollFile(context, engine, sid, args.substringAfter(' ', "").trim(),
+                                src = if (natural) "natural" else "learn", ref = if (natural) "recorder_p0" else "real_match_p0")
+                        }
+                    }
                     cmd.startsWith("speaker enroll") -> {
                         val sid = speakerFrom(tail.substringBefore(' ', ""))
                         if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
@@ -2875,13 +2886,14 @@ class DebugReceiver : BroadcastReceiver() {
         return r.toJson().put("ok", true).toString()
     }
 
-    private fun enrollFile(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, sid: com.deskpet.eyes.core.household.SpeakerId, path: String): String {
+    private fun enrollFile(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, sid: com.deskpet.eyes.core.household.SpeakerId, path: String, src: String = "core", ref: String = ""): String {
         val f = java.io.File(path).let { if (it.isAbsolute) it else java.io.File(context.filesDir, path) }
         if (!f.exists() || !f.canRead()) return """{"ok":false,"error":"file_not_found","path":${org.json.JSONObject.quote(path)}}"""
         val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes())
             ?: return """{"ok":false,"error":"format_unsupported"}"""
-        val segs = engine.enroll(sid, bytesToShorts(bytes))
-        return org.json.JSONObject().put("ok", segs >= 0).put("member", sid.id).put("segments", segs).toString()
+        val segs = engine.enroll(sid, bytesToShorts(bytes), src = src, ref = ref)
+        return org.json.JSONObject().put("ok", segs >= 0).put("member", sid.id).put("segments", segs)
+            .put("src", src).put("ref", ref).toString()
     }
 
     private fun bytesToShorts(b: ByteArray): ShortArray {

@@ -1,6 +1,66 @@
 # 项目进度
 
-更新时间：2026-12-29（Phase 10.4 动态瞳孔已完成真机验证并提交相关代码）
+更新时间：2026-12-30（语音交互全链路 P0 专项；Phase 10.4 动态瞳孔此前已完成真机验证）
+
+## 2026-12-30 语音交互全链路 P0 专项（本轮）
+
+基线：`3cd2d70`；现场在安装/重启前保存于仓库外 `22-手机宠物-data/voice_p0/20261229_233807`。真实录音、声纹、数据库与导出报告均未放入 Git。
+
+### 根因与修复
+
+1. **唤醒后主线程被关闭词模型准备阻塞**：stable 每次唤醒在 `VoiceSession` 调 `wake.prepareShared`，配置切换会 stop/join/release/load，实测完整准备 **713ms**（模型加载 680ms），且会提前停止 handoff。现改为会话 ready、麦克风交接后后台准备；正常 KWS 路径不再做最长 300ms 首帧等待。拒绝词不再占用正式唤醒冷却。
+2. **真正听到声音晚于首帧写入约 1 秒**：旧 AudioTrack 请求 1 秒缓冲，vivo 的 `T15 首次写入 → T16 播放头推进` 为 **983/1005/1012ms**。改为最小 200ms 流式缓冲后，同链路两轮为 **105/114ms**（另一次首轮 93ms），L3 回归通过。T16 是首次观察到播放头推进，不等同人工听音验收。
+3. **response 弹窗是真实重复创建**：完整 72 小时 115 个真实轮次中有 **6 次** `Cannot create response while another response is in progress.`。现统一 `ResponseLifecycle`：活动/在途/多工具时合并排队，`response.done` 后续答；按服务端 response_id 拒绝迟到 done、过滤旧 socket；取消时清排队并禁止旧工具重新触发回答；3 秒内不重复 cancel。保留完整 error/status/source/callId 诊断，未隐藏弹窗。
+4. **男主人声纹学习死锁**：旧自动学习即使已 MATCH，仍要求 `similarity >= threshold+0.05`，真实 0.56–0.61 样本无法进入。现保持识别阈值 **0.56** 不变，高质量 MATCH 可学习；UNKNOWN 只在可信自我介绍锚定窗口按独立门控学习，低质量/测试数据仍拒绝。
+5. **声纹空结果不是单一原因**：72 小时 62 个空结果中，**46 轮引擎有结果但采集快照为空，16 轮无引擎观察记录**。已增加按原 turnKey 的迟到/早到双向回写、短语音明确结果、异常兜底回调、空 PCM 跳过原因；旧结果不会应用到新会话。
+
+### 男主人新录音与离线算法证据
+
+- 原录音 `man_1229.m4a`：**242.681s / 7,757,842 bytes**，SHA-256 `084e105fa91e9eb3b135521a24bd82c422346c91206769e72677e9e3d420a1`；手机原文件未修改。
+- 16k 单声道 PCM16 + Android Silero VAD：26 段 3–8 秒不重叠片段，25 段声学质量合格；**18 reference / 4 validation / 4 guard**，按连续时间 70/30，边界两侧各 8 秒隔离。CAM++ 192 维，设备批量推理单段 P50 78ms。
+- 原库 max：新录音独立验证 **0/4**；增加 4 个参考代表段后的 max：**4/4**，13 条陌生人/回放均 **0 误接受**。Top2、加权、多中心没有带来独立集收益，故不增加运行时算法复杂度。历史跨链路男主人仍为 **5/13**，不能宣称日常 90%。
+- 真实近期 15 条 PCM（无可靠身份标签，仅分布分析）：新增录音器样本没有提升；一条真实 0.605 高置信样本模拟学习并排除自身后，`MATCH` 分布 **1/15 → 9/15**。独立负样本仍 0 误接受。
+- 最终设备库：男主人 **8 core + 3 natural + 1 learn = 12**；女主人 **7 段（含隔离 2 段）不变**。备份 `vp_backup_1798567560382.json`，失败可恢复。最终 APK 的 Android `probeSegments` 实测：独立新录音 **4/4**，负样本 **0/13 误接受**。
+
+### 诊断与前后实测
+
+- 所有新 CaptureStore 事件同时记录墙钟、`event_mono_ms` 与 `recorded_mono_ms`；覆盖 T0–T16、response 来源/id/cancel 原因/tool callId、声纹提交/结果/回写。T0/T1/T5 等无法直接测量处明确标估算或系统接受，不冒充实测。
+- 最终唤醒入口 Mock：主线程反馈 **20ms**、下一帧回调 **77ms**、90ms 本地确认音系统接受；此前另一轮为 27/96ms。真实唤醒词声学成功率与真人连续讲话漏音 **NOT TESTED**。
+- 最终播放头指标见上；真实云端 T11→T16 单调样本当前为 **0**，不得用 Mock 的固定事件流冒充云端 P50/P95。
+- `tools/p0_voice.py` 支持现场、索引、录音、VAD、特征、算法评估、备份导入与设备验证；`report` 支持最近 24/72h、指定故障前后窗口、错误前 30s/后 15s、真实/Mock/注入分类、声纹覆盖及延迟分位数。现场 SQLite 旧页损坏时优先从完整归档索引进内存视图。
+
+### 验证、配置、费用与未达标项
+
+- 编译：arm64-v8a Debug PASS，APK **97,106KB（约 94MB）**。
+- JVM：**11 项** ResponseLifecycle/SpeakerLearningPolicy 测试 PASS。Gradle worker 在本项目中文路径下有 ClassNotFound 问题，测试类由 Gradle 编译后使用同一 JDK 直接运行，非伪造测试。
+- vivo：最终 L3 `smoke + speaker + household` **PASS**；声纹清空/注册、留言写入等破坏性步骤按真实数据保护规则 **SKIP**。Android 声纹独立正负样本 PASS。
+- 已恢复：`LOCAL_LISTENING / wake_listening=true / natural_mic / stable / vad_silence=600 / follow-up=15s / model=auto / soft_agc=true`，无注入、无 Mock 会话。电量 100%，采样 CPU 25%，传感器 `max_temp_c=71.6`（不是体表温度）；初始高内存现场保留，未声称本轮已降低内存。
+- 本轮新增付费 API 费用 **0 元**；未调用真实云端计费测试。
+- **NOT TESTED / 未达标**：真人唤醒成功率、唤醒词结束至命中 ≤300ms、真人连续说话漏音与确认音回采、真实云端 response 弹窗是否完全消失、真实云端热/冷会话 P50/P95、真人日常男主人识别率 ≥90% 与跨成员误认、真实轮次声纹覆盖率接近 100%、长时功耗/温度。需要后续正常使用数据或真人验收，不能用本轮 Mock/离线数据代替。
+
+排查命令（路径按当次现场替换）：
+
+```bash
+python tools/p0_voice.py index <scene> --target vivo
+python tools/p0_voice.py report <scene> --hours 24 --vp <vp_dir>
+python tools/p0_voice.py report <scene> --around-ms <wall_ms> --window-minutes 15 --include-text --vp <vp_dir>
+python tools/p0_voice.py evaluate <dataset> --enrolled <emb_dump.json> --recent <vp_dir> --scene <scene>
+python tools/p0_voice.py speaker-verify <dataset> --target vivo
+```
+
+## 2026-12-29 项目长期授权规则
+
+- 已在 `.trae/rules/project_rules.md` 增加仅限本项目的长期授权：项目脚本/工具/Skills/DevExec MCP、ADB 设备操作、APK 构建部署与自动化测试、项目相关设备及服务、可恢复的临时测试配置、Git 提交及双仓库同步。
+- 授权范围内失败可自主分析、修复和重试；真实家庭数据删除、清库/恢复出厂、超预算付费、项目外设备操作及重大不可逆操作仍需单独确认。保留禁止 force push 及既有安全约束。
+- 已核查 TRAE 官方权限文档：可在“设置 > 权限审批”配置模式，并在用户级 `~/.trae-cn/permission/global.json` 配置命令与 MCP 规则；未查到项目级权限白名单文件。本次未修改全局权限配置。
+- 仅规则与进度文档变更，无代码改动，编译和设备测试不适用。
+
+## 2026-12-29 声音识别变慢只读排查
+
+- 未改业务代码、未发起新云端/付费调用；读取 vivo 当前配置、唤醒统计及既有 capture 数据（导出 1000 轮，其中真实 75 轮）拆分唤醒、转录、声纹、建连和首音耗时。
+- **唤醒变慢的确定变化**：Phase 9.9 将 41 种口语唤醒（含短「朵朵」）收紧为仅「你好朵朵 / 朵朵你好」，旧说法不再命中；必须听完整四音节短语才回调，体感会更慢或需要重说。当前本地 KWS 每 100ms 帧推理 avg=13.77ms、P95=49ms、max=103ms，6715 帧/671.6s 跟得上实时，未发现本地推理或采集积压。
+- **最终转录有轻度尾延迟**：有效样本中，speech_stopped→最终转录的中位数 12-28 为 340ms（n=24）、12-29 为 473ms（n=9）；今天 20:23 左右 3 轮为 1.208/1.374/1.448s。相同时段 speech_stopped→首音中位数仍约 13ms（12-28 为 12ms），且多轮 response_created 早于最终转录，说明回答未被最终 ASR 收尾阻塞。当前仍使用 qwen-audio-3.1-realtime-flash，近期未改 QwenOmniProvider/ASR 配置；云端 ASR 与网络波动的具体占比 INCONCLUSIVE，未盲目调参。
+- 声纹推理近期真实轮约 205–453ms，处于既有正常范围；最近真实唤醒会话云端 ready=643ms，未见建连异常。BoopFace 增加 CPU 占用，但 KWS 帧率与推理分位未支持其为本次主因。未重新做真人定向复测（NOT TESTED）。
 
 ## 2026-12-29 Phase 10.4 动态瞳孔
 

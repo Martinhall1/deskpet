@@ -3,10 +3,13 @@ package com.deskpet.eyes.voice
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import com.deskpet.eyes.EngineHolder
 import com.deskpet.eyes.core.conversation.ConversationManager
 import com.deskpet.eyes.core.data.SqliteRepositories
@@ -67,6 +70,8 @@ class VoiceSession(
     private val appCtx = ctx.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val audio = AudioEngine(ctx)
+    // 唤醒确认音在会话初始化前已就绪，首次呼叫我方无需等待音频设备或网络。
+    private val wakeTone = try { ToneGenerator(AudioManager.STREAM_MUSIC, 12) } catch (_: Exception) { null }
     private val store = ChatStore(ctx)
     private val wake = WakeWordEngine(ctx)
     /** P4.0 DESKTOP 模式：本地轻量 VAD，检测开口后自动开云端会话（待机音频不上传）。 */
@@ -187,6 +192,7 @@ class VoiceSession(
     private val uplinkLock = Any()
     /** 已交给 provider（或其发送队列）的总字节；uplinkBytes 保持原语义（ provider.sendAudio 调用计数）。 */
     @Volatile private var uplinkSentBytes = 0L
+    @Volatile private var firstUplinkReported = false
     @Volatile private var uplinkPrerollBytes = 0L
     @Volatile private var uplinkHandoffBytes = 0L
     @Volatile private var uplinkRealtimeBytes = 0L
@@ -261,6 +267,7 @@ class VoiceSession(
     private var captureTurnRepeat = false
     private var captureTurnAssistant = StringBuilder()
     private var captureTurnUuid = ""
+    private var captureSpeakerTurnId = 0
     private var captureTurnUserText = ""
     private var captureSessionClass = "real"
     private var captureMemResult = ""
@@ -322,6 +329,9 @@ class VoiceSession(
     private val turnLog = ArrayDeque<com.deskpet.eyes.core.household.SpeakerTurn>()
     /** 异步识别未完成时的转录归属：turnId → (消息 uuid, 挂起时间)。 */
     private val pendingAttribution = HashMap<Int, Pair<String, Long>>()
+    private data class SpeakerTurnBinding(val sessionKey: String, val turnKey: String, val createdAt: Long)
+    /** 最终转录已绑定采集 turn，但声纹尚未返回时的迟到回写坐标。 */
+    private val speakerTurnBindings = HashMap<String, SpeakerTurnBinding>()
     /** P5.7.1：当前轮用户消息 uuid（工具保存记忆时绑定来源；声纹迟到后按它自动归属）。 */
     @Volatile private var lastUserMsgUuid = ""
     /** 等待播放完成的留言投递（打断/完成时回执）。 */
@@ -507,6 +517,13 @@ class VoiceSession(
         }
         // P4.11 实际开始播放时刻（AudioTrack 写入第一帧），用于统计真实播放延迟
         audio.onPlayStart = { at ->
+            try {
+                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                    appCtx, "T15_AUDIO_TRACK_WRITE", JSONObject().put("event_mono_ms", at)
+                        .put("response_seq", responseSeq).put("measurement", "first_write_returned"), captureKey, captureTurnKey,
+                )
+            } catch (_: Exception) {
+            }
             playbackClosePlayStarts++
             playbackCloseLatched = false
             wake.resetShared()
@@ -519,6 +536,15 @@ class VoiceSession(
                     Log.i(TAG, "TURN_PLAY play_ms=${latPlay.last()}")
                     com.deskpet.eyes.core.metrics.RuntimeStats.event("lat_play_start", at - tSpeechStopped)
                 }
+            }
+        }
+        audio.onPlaybackHead = { at ->
+            try {
+                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                    appCtx, "T16_PLAYBACK_HEAD", JSONObject().put("event_mono_ms", at)
+                        .put("response_seq", responseSeq).put("measurement", "first_observed_head_advance"), captureKey, captureTurnKey,
+                )
+            } catch (_: Exception) {
             }
         }
         // Phase 7.2：真实播放结束（队列播空+静音）→ 记录服务端首帧/写入/实际播放三段耗时
@@ -598,6 +624,16 @@ class VoiceSession(
                 return true
             }
             val accepted = try { p.sendAudio(pcm, len) } catch (_: Exception) { false }
+            if (accepted && !firstUplinkReported) {
+                firstUplinkReported = true
+                try {
+                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                        appCtx, "T9_FIRST_UPLINK", JSONObject().put("source", source).put("bytes", len),
+                        captureKey, captureTurnKey,
+                    )
+                } catch (_: Exception) {
+                }
+            }
             uplinkSentBytes += len
             uplinkBytes += len
             if (!accepted) uplinkRejected += len
@@ -660,6 +696,7 @@ class VoiceSession(
             uplinkRing.clear()
             uplinkRingBytes = 0
             uplinkSentBytes = 0
+            firstUplinkReported = false
             uplinkPrerollBytes = 0
             uplinkHandoffBytes = 0
             uplinkRealtimeBytes = 0
@@ -737,7 +774,15 @@ class VoiceSession(
         val merged: ShortArray
         synchronized(turnPcm) {
             turnCollecting = false
-            if (turnPcm.isEmpty()) return
+            if (turnPcm.isEmpty()) {
+                try {
+                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                        appCtx, "speaker_skipped", JSONObject().put("reason", "empty_pcm"), captureKey, "",
+                    )
+                } catch (_: Exception) {
+                }
+                return
+            }
             merged = ShortArray(turnBytes / 2)
             var off = 0
             for (b in turnPcm) {
@@ -749,14 +794,38 @@ class VoiceSession(
             }
             turnPcm.clear()
         }
-        if (turnBytes < 16000 / 5) return // <200ms 不识别
+        // 短语音也提交给 SpeakerEngine 记录 UNKNOWN_SHORT，避免有效轮次没有明确结果。
         val id = ++turnSeq
         currentTurnId = id
         val speechMs = turnBytes / 32L
         val startedAt = turnStartWall
         val stoppedAt = System.currentTimeMillis()
+        val submittedSessionId = sessionId
+        val submittedGeneration = generation
+        try {
+            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                appCtx, "speaker_submitted",
+                JSONObject().put("turn_seq", id).put("speech_ms", speechMs).put("pcm_samples", merged.size)
+                    .put("started_at", startedAt).put("stopped_at", stoppedAt),
+                captureKey, "",
+            )
+        } catch (_: Exception) {
+        }
         speakerEngine.identifyAsync(id, merged, speechMs, startedAt, stoppedAt) { turn ->
             main.post {
+                speakerTurnBindings.remove("$submittedSessionId:$id")?.let { binding ->
+                    try {
+                        com.deskpet.eyes.core.capture.CaptureStore.backfillTurnSpeaker(
+                            appCtx, binding.sessionKey, binding.turnKey, turn.toJson(),
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                speakerTurnBindings.entries.removeAll { System.currentTimeMillis() - it.value.createdAt > 60_000L }
+                if (submittedGeneration != generation || sessionId != submittedSessionId) {
+                    Log.i(TAG, "SPEAKER_RESULT_ARCHIVED_STALE turn=$id session=$submittedSessionId")
+                    return@post
+                }
                 turnLog.add(turn)
                 while (turnLog.size > 10) turnLog.removeFirst()
                 // Phase 7.0：声纹识别与身份切换统计（UNKNOWN 不计为切换）
@@ -1074,6 +1143,7 @@ class VoiceSession(
         captureTurnKey = cap.beginTurn(captureTurnIndex, captureTurnStartedAt)
         captureTurnUserText = text
         captureTurnUuid = uuid
+        captureSpeakerTurnId = if (turnCollecting) turnSeq + 1 else turnSeq
         captureTurnRepeat = false
         captureTurnInterrupted = false
         captureTurnError = ""
@@ -1108,7 +1178,7 @@ class VoiceSession(
             val now = System.currentTimeMillis()
             val model = activeModel.ifBlank { settings.model }
             val spk = try {
-                turnLog.firstOrNull { it.turnId == currentTurnId }?.toJson()
+                turnLog.firstOrNull { it.turnId == captureSpeakerTurnId }?.toJson()
             } catch (_: Exception) {
                 null
             }
@@ -1166,6 +1236,7 @@ class VoiceSession(
             captureTurnAudioDoneAt = 0L
             captureTurnSpeechStartAt = 0L
             captureTurnSpeechStopAt = 0L
+            captureSpeakerTurnId = 0
         } catch (e: Exception) {
             Log.w(TAG, "CAPTURE_TURN_SAVE_FAIL ${e.javaClass.simpleName}")
         }
@@ -1301,6 +1372,9 @@ class VoiceSession(
             return done.speakerId.id.takeIf { it != "unknown" } ?: ""
         }
         pendingAttribution[tid] = msgUuid to System.currentTimeMillis()
+        if (captureKey.isNotBlank() && captureTurnKey.isNotBlank()) {
+            speakerTurnBindings["$sessionId:$tid"] = SpeakerTurnBinding(captureKey, captureTurnKey, System.currentTimeMillis())
+        }
         return ""
     }
 
@@ -1391,11 +1465,38 @@ class VoiceSession(
         }
         bargeWhilePlaying++
         if (source == "server") bargeSrvCount++ else bargeLocalCount++
-        p.cancelResponse()
+        p.cancelResponse("barge_$source")
         persona.onEvent(PersonaEvent.INTERRUPT)
         engine.setEmotion(Emotion.SURPRISED, 0.35f, 600L)
         setState(State.LISTENING)
         Log.i(TAG, "TURN_BARGE source=$source stop_ms=$stopMs peak=$peak echo=$echo count=$bargeWhilePlaying")
+    }
+
+    /** ready 且交接完成后后台准备关闭词，避免 stop/join/load 阻塞唤醒反馈与首句采集。 */
+    private fun preparePlaybackCloseAsync() {
+        if (settings.interruptMode != "stable" || playbackCloseReady || closing) return
+        val g = generation
+        val startedAt = SystemClock.elapsedRealtime()
+        Log.i(TAG, "PLAYBACK_CLOSE_KWS_PREPARE_START")
+        Thread({
+            val ready = try {
+                wake.prepareShared(
+                    WakeWordEngine.PLAYBACK_CLOSE_KEYWORDS_PINYIN,
+                    WakeWordEngine.PLAYBACK_CLOSE_THRESHOLD,
+                    WakeWordEngine.PLAYBACK_CLOSE_SCORE,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "PLAYBACK_CLOSE_KWS_INIT_FAIL ${e.message}")
+                false
+            }
+            val costMs = SystemClock.elapsedRealtime() - startedAt
+            main.post {
+                if (g == generation && !closing && isActive && settings.interruptMode == "stable") {
+                    playbackCloseReady = ready
+                }
+                Log.i(TAG, "PLAYBACK_CLOSE_KWS_READY ready=$ready applied=${playbackCloseReady} cost_ms=$costMs")
+            }
+        }, "deskpet-close-kws").apply { isDaemon = true; start() }
     }
 
     private fun playbackCloseActive(): Boolean =
@@ -1481,7 +1582,7 @@ class VoiceSession(
             responseActive = false
             quietResponse = true
             try {
-                provider?.cancelResponse()
+                provider?.cancelResponse("quiet_mode")
             } catch (_: Exception) {
             }
             finishDeliveries(interrupted = true)
@@ -1682,7 +1783,7 @@ class VoiceSession(
         // 避免服务端返回「Conversation has no active response」。
         if (provider != null && provider !is QwenOmniProvider) {
             try {
-                provider?.cancelResponse()
+                provider?.cancelResponse("stay_quiet")
             } catch (_: Exception) {
             }
         }
@@ -1797,7 +1898,7 @@ class VoiceSession(
                     audio.suppressOutput()
                     interruptedResponse = true
                     responseActive = false
-                    provider?.cancelResponse()
+                    provider?.cancelResponse("end_phrase")
                 }
                 endRequested = true
                 main.removeCallbacks(pendingStop)
@@ -1846,7 +1947,7 @@ class VoiceSession(
         muteNextResponseOnce = true
         stopCommandCount++
         finishDeliveries(interrupted = true)
-        provider?.cancelResponse()
+        provider?.cancelResponse("stop_command")
         persona.onEvent(PersonaEvent.INTERRUPT)
         setState(State.LISTENING)
         Log.i(TAG, "STOP_COMMAND len=${text.length} stop_ms=$stopMs")
@@ -2093,6 +2194,7 @@ class VoiceSession(
         stop("destroy")
         AsyncTaskCenter.onResult = null
         wake.release()
+        try { wakeTone?.release() } catch (_: Exception) {}
         desktop.stop()
     }
 
@@ -2142,6 +2244,13 @@ class VoiceSession(
         wake.score = settings.wakeScore
         val ok = wake.start(object : WakeWordEngine.Callback {
             override fun onWake(keyword: String) = handleWake(keyword, useMock = false)
+
+            override fun onDiagnostic(name: String, data: JSONObject) {
+                try {
+                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(appCtx, name, data, "", "")
+                } catch (_: Exception) {
+                }
+            }
 
             override fun onError(message: String) {
                 Log.w(TAG, "WAKE_ERROR $message")
@@ -2870,6 +2979,7 @@ class VoiceSession(
     }
 
     private fun handleWake(keyword: String, useMock: Boolean) {
+        val callbackAt = SystemClock.elapsedRealtime()
         main.post {
             if (state != State.LOCAL_LISTENING && state != State.IDLE) return@post
             if (alarmRinging) return@post
@@ -2886,6 +2996,36 @@ class VoiceSession(
             EventBus.emit(EventBus.Types.VOICE_WAKE_DETECTED, JSONObject().put("keyword", keyword))
             setState(State.WAKE_DETECTED)
             engine.setEmotion(Emotion.CURIOUS, 0.8f, 900)
+            val mainDelayMs = SystemClock.elapsedRealtime() - callbackAt
+            val toneAccepted = try {
+                wakeTone?.startTone(ToneGenerator.TONE_CDMA_PIP, 90) ?: false
+            } catch (_: Exception) { false }
+            Log.i(TAG, "WAKE_FEEDBACK main_delay_ms=$mainDelayMs tone_accepted=$toneAccepted")
+            try {
+                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                    appCtx, "T3_WAKE_MAIN",
+                    JSONObject().put("event_mono_ms", callbackAt + mainDelayMs)
+                        .put("main_delay_ms", mainDelayMs).put("visual", "state_requested"), "", "",
+                )
+                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                    appCtx, "T5_WAKE_TONE",
+                    JSONObject().put("event_mono_ms", callbackAt + mainDelayMs).put("accepted", toneAccepted)
+                        .put("duration_ms", 90).put("measurement", "system_accepted_not_playback_head"), "", "",
+                )
+            } catch (_: Exception) {}
+            Choreographer.getInstance().postFrameCallback {
+                val frameAt = SystemClock.elapsedRealtime()
+                val frameDelayMs = frameAt - callbackAt
+                wake.noteUiResponse(frameDelayMs)
+                Log.i(TAG, "WAKE_FRAME_CALLBACK delay_ms=$frameDelayMs")
+                try {
+                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                        appCtx, "T4_WAKE_FRAME", JSONObject().put("event_mono_ms", frameAt)
+                            .put("delay_ms", frameDelayMs).put("measurement", "frame_callback_not_pixel"), "", "",
+                    )
+                } catch (_: Exception) {
+                }
+            }
             wake.beginHandoff()
             if (useMock) {
                 startWith({ MockRealtimeProvider() }, "mock-provider", fromWake = true)
@@ -3104,17 +3244,10 @@ class VoiceSession(
         playbackCloseEchoRejected = 0
         playbackCloseTextRejected = 0
         lastPlaybackCloseNcc = 0f
-        playbackCloseReady = settings.interruptMode == "stable" && try {
-            wake.prepareShared(
-                WakeWordEngine.PLAYBACK_CLOSE_KEYWORDS_PINYIN,
-                WakeWordEngine.PLAYBACK_CLOSE_THRESHOLD,
-                WakeWordEngine.PLAYBACK_CLOSE_SCORE,
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "PLAYBACK_CLOSE_KWS_INIT_FAIL ${e.message}")
-            false
-        }
-        Log.i(TAG, "PLAYBACK_CLOSE_KWS ready=$playbackCloseReady mode=${settings.interruptMode}")
+        // Phase 9.9 旧实现会在这里同步 stop/join/release/load KWS，既阻塞主线程又提前停止 handoff。
+        // 关闭词只在播放期需要，延后到 onReady 完成麦克风交接后后台准备。
+        playbackCloseReady = false
+        Log.i(TAG, "PLAYBACK_CLOSE_KWS deferred mode=${settings.interruptMode}")
         audio.onInput = { buf, len ->
             // Phase 9.1：统一上行入口（发送 + proc 录音 + 统计 + 声纹回溯环形缓存，顺序串行化）
             sendUplink(buf, len, "realtime")
@@ -3618,15 +3751,38 @@ class VoiceSession(
         val listener = object : RealtimeProvider.Listener {
             private fun alive() = g == generation && !closing
 
+            override fun onDiagnostic(name: String, data: JSONObject) {
+                if (!alive()) return
+                try {
+                    data.put("session_id", sessionId).put("turn_seq", currentTurnId)
+                        .put("response_seq", responseSeq)
+                        .put("event_id", java.util.UUID.randomUUID().toString())
+                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(appCtx, name, data, captureKey, captureTurnKey)
+                } catch (_: Exception) {
+                }
+            }
+
             override fun onOpen() {
                 if (!alive()) return
                 Log.i(TAG, "CONNECT_OPEN")
+                try {
+                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                        appCtx, "T7_WS_OPEN", JSONObject().put("session_id", sessionId), captureKey, "",
+                    )
+                } catch (_: Exception) {
+                }
             }
 
             override fun onReady() {
                 if (!alive()) return
                 main.post {
                     if (!alive()) return@post
+                    try {
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "T8_SESSION_READY", JSONObject().put("session_id", sessionId), captureKey, "",
+                        )
+                    } catch (_: Exception) {
+                    }
                     val firstReady = connectedAt == 0L
                     // 唤醒 / DESKTOP 开口衔接：先启动会话采集、再按会话首帧时间戳截断交接音频，双麦切换无缺口也不重复上传
                     var pre: ByteArray = ByteArray(0)
@@ -3652,10 +3808,13 @@ class VoiceSession(
                             applyUserVolume()
                         }
                         audio.buffered = true
-                        // 等待会话首帧（通常 <100ms）确定双麦切换切点；超时则全量交接（宁可少量重叠也不丢句首）
-                        val waitUntil = SystemClock.elapsedRealtime() + 300
-                        while (audio.firstFrameAtElapsed == 0L && SystemClock.elapsedRealtime() < waitUntil) {
-                            try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                        // 严格 KWS 交接按先后顺序 drain 即可，不在主线程等待首帧。
+                        // 仅旧 DESKTOP 双缓冲路径需要去重切点；该路径由既有配置兼容保留。
+                        if (desktopListening) {
+                            val waitUntil = SystemClock.elapsedRealtime() + 300
+                            while (audio.firstFrameAtElapsed == 0L && SystemClock.elapsedRealtime() < waitUntil) {
+                                try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                            }
                         }
                         firstAudioFrameAt = audio.firstFrameAtElapsed
                         lastDesktopFrameAt = desktop.lastFrameElapsed
@@ -3704,6 +3863,7 @@ class VoiceSession(
                     audio.buffered = false
                     audio.setUploading(true)
                     setState(State.LISTENING)
+                    if (firstReady) preparePlaybackCloseAsync()
                     if (fromWake && firstReady) {
                         try {
                             com.deskpet.eyes.core.capture.CaptureStore.addEvent(
@@ -3747,6 +3907,10 @@ class VoiceSession(
                             JSONObject().put("turn_seq", turnSeq).put("speaking_state", state.name),
                             captureKey, "",
                         )
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "T0_SPEECH_STARTED", JSONObject().put("turn_seq", turnSeq)
+                                .put("estimated", true).put("measurement", "server_callback_not_acoustic_onset"), captureKey, "",
+                        )
                     } catch (_: Exception) {
                     }
                     // P4.11 对话事件即时驱动：用户开始说话 → 眼神专注、轻微微动
@@ -3784,6 +3948,17 @@ class VoiceSession(
                     captureTurnSpeechStopAt = System.currentTimeMillis()
                     tFirstAudio = 0L
                     tPlayStart = 0L
+                    try {
+                        val now = tSpeechStopped
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "T10_LOCAL_LAST_SPEECH", JSONObject().put("event_mono_ms", now)
+                                .put("estimated", true).put("measurement", "server_stopped_callback_proxy"), captureKey, "",
+                        )
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "T11_SPEECH_STOPPED", JSONObject().put("event_mono_ms", now), captureKey, "",
+                        )
+                    } catch (_: Exception) {
+                    }
                     finishTurnCollection()
                     setState(State.THINKING)
                     EventBus.emit(EventBus.Types.VOICE_SPEECH_ENDED)
@@ -3949,7 +4124,7 @@ class VoiceSession(
                             audio.suppressOutput()
                             interruptedResponse = true
                             responseActive = false
-                            p.cancelResponse()
+                            p.cancelResponse("user_end_during_speech")
                             endRequested = true
                             setState(State.LISTENING)
                             Log.i(TAG, "USER_END_DURING_SPEAK len=${text.length}")
@@ -4012,6 +4187,10 @@ class VoiceSession(
                         // Phase 7.10：开始本轮采集（文本/耗时/声纹/工具/记忆/门控等，结束时写入采集库）
                         try {
                             captureBeginTurn(text, msgUuid)
+                            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                                appCtx, "T12_ASR_FINAL", JSONObject().put("turn_seq", captureSpeakerTurnId)
+                                    .put("message_id", msgUuid).put("chars", text.length), captureKey, captureTurnKey,
+                            )
                         } catch (_: Exception) {
                         }
                         // Phase 7.10：语义门控会话的首轮用户话语先延迟记忆写入：若判断为旁聊/电视则丢弃（不形成用户事实）；
@@ -4077,7 +4256,7 @@ class VoiceSession(
                     // Phase 9.6：已识别「闭嘴」后迟到的回答不再开始播报（防 smart_turn_v2 竞态漏音）
                     if (quietNow()) {
                         try {
-                            p.cancelResponse()
+                            p.cancelResponse("quiet_before_response")
                         } catch (_: Exception) {
                         }
                         responseActive = false
@@ -4092,7 +4271,7 @@ class VoiceSession(
                         interruptedResponse = true
                         responseActive = false
                         audio.suppressOutput()
-                        p.cancelResponse()
+                        p.cancelResponse("mute_next_response")
                         setState(State.LISTENING)
                         Log.i(TAG, "STOP_COMMAND_MUTE_RESPONSE")
                         return@post
@@ -4137,6 +4316,13 @@ class VoiceSession(
                 if (tFirstAudio == 0L) {
                     tFirstAudio = now
                     captureTurnFirstAudioAt = System.currentTimeMillis()
+                    try {
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "T14_FIRST_CLOUD_AUDIO", JSONObject().put("event_mono_ms", now)
+                                .put("bytes", pcm.size), captureKey, captureTurnKey,
+                        )
+                    } catch (_: Exception) {
+                    }
                     if (tSpeechStopped > 0) {
                         latFirstAudio.add(now - tSpeechStopped)
                         Log.i(TAG, "TURN_LAT first_audio_ms=${latFirstAudio.last()}")
@@ -4310,6 +4496,13 @@ class VoiceSession(
                     }
                 }
             }
+        }
+        try {
+            com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                appCtx, "T6_WS_CONNECT_START", JSONObject().put("session_id", sessionId)
+                    .put("model", effective.model), captureKey, "",
+            )
+        } catch (_: Exception) {
         }
         p.connect(listener, effective)
     }

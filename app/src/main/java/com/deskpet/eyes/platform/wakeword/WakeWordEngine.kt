@@ -13,6 +13,7 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.io.File
+import org.json.JSONObject
 import kotlin.math.abs
 
 /**
@@ -39,6 +40,7 @@ class WakeWordEngine(private val ctx: Context) {
     interface Callback {
         fun onWake(keyword: String)
         fun onError(message: String)
+        fun onDiagnostic(name: String, data: JSONObject) {}
     }
 
     @Volatile var running = false
@@ -205,6 +207,15 @@ class WakeWordEngine(private val ctx: Context) {
                 "WAKE_TEST_HIT keyword=$keyword idx=${hits.size} latency_ms=$latency raw_peak=$rawPeak " +
                     "gain=${"%.2f".format(g)} clip_pct=${"%.2f".format(clipPct)} kw_dur_ms=$kwDurMs matched=$matched",
             )
+            try {
+                callback?.onDiagnostic("T1_WAKEWORD_END", JSONObject().put("event_mono_ms", now - kwDurMs)
+                    .put("estimated", true).put("estimate", "keyword_timestamps"))
+                callback?.onDiagnostic("T2_KWS_HIT", JSONObject().put("event_mono_ms", now)
+                    .put("keyword", keyword).put("acoustic_latency_ms", latency)
+                    .put("keyword_duration_ms", kwDurMs).put("threshold", threshold).put("score", score)
+                    .put("infer_ms", inferMs.lastOrNull() ?: -1L))
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -360,6 +371,7 @@ class WakeWordEngine(private val ctx: Context) {
 
     fun stop() {
         if (!running && thread == null) return
+        val stopStartedAt = SystemClock.elapsedRealtime()
         if (running) {
             // 先冻结统计快照，避免停止/重启监听后调用方读到空统计
             frozenStats = buildStatsJson(false)
@@ -374,6 +386,7 @@ class WakeWordEngine(private val ctx: Context) {
         }
         val t = thread
         thread = null
+        val joinStartedAt = SystemClock.elapsedRealtime()
         try {
             t?.join(2000)
         } catch (_: InterruptedException) {
@@ -398,7 +411,8 @@ class WakeWordEngine(private val ctx: Context) {
             }
         }
         stream = null
-        Log.i(TAG, "WAKE_STOP")
+        val now = SystemClock.elapsedRealtime()
+        Log.i(TAG, "WAKE_STOP join_ms=${now - joinStartedAt} total_ms=${now - stopStartedAt} stuck=$stillAlive")
     }
 
     /** 释放模型（退出 APP 时调用）。 */
@@ -441,9 +455,10 @@ class WakeWordEngine(private val ctx: Context) {
             numTrailingBlanks = 1,
         )
         return try {
+            val loadStartedAt = SystemClock.elapsedRealtime()
             KeywordSpotter(assetManager = appCtx.assets, config = config).also {
                 spotter = it
-                Log.i(TAG, "WAKE_MODEL_LOADED")
+                Log.i(TAG, "WAKE_MODEL_LOADED cost_ms=${SystemClock.elapsedRealtime() - loadStartedAt}")
             }
         } catch (e: Throwable) {
             Log.e(TAG, "WAKE_MODEL_LOAD_FAIL ${e.javaClass.simpleName}: ${e.message}")
@@ -571,8 +586,7 @@ class WakeWordEngine(private val ctx: Context) {
                         if (keyword.isNotBlank()) {
                             kws.reset(st)
                             if (keyword.startsWith(REJECT_PREFIX)) {
-                                // 近音旧词命中负样本：只抑制本次及紧随的重复声学尾，不产生唤醒回调。
-                                lastWakeAt = SystemClock.elapsedRealtime()
+                                // 负样本只丢弃本次结果，不占用正式唤醒冷却，避免紧接着的正确呼叫被屏蔽。
                                 Log.i(TAG, "WAKE_GUARD_REJECT label=$keyword")
                             } else {
                                 val ts = res.timestamps
@@ -596,7 +610,7 @@ class WakeWordEngine(private val ctx: Context) {
                         val now = SystemClock.elapsedRealtime()
                         val cooldown = if (testMode) TEST_COOLDOWN_MS else COOLDOWN_MS
                         if (now - lastWakeAt < cooldown) {
-                            // 冷却期内忽略重复命中
+                            Log.i(TAG, "WAKE_COOLDOWN_SKIP keyword=$hitKeyword left_ms=${cooldown - (now - lastWakeAt)}")
                         } else {
                             lastWakeAt = now
                             recordHit(hitKeyword, now, peak, g, hitKwDurMs)
@@ -733,7 +747,7 @@ class WakeWordEngine(private val ctx: Context) {
                     if (kw.isNotBlank()) {
                         kws.reset(st)
                         if (kw.startsWith(REJECT_PREFIX)) {
-                            sharedLastHitAt = SystemClock.elapsedRealtime()
+                            Log.i(TAG, "WAKE_SHARED_GUARD_REJECT label=$kw")
                         } else {
                             hit = kw
                         }

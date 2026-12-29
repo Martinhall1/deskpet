@@ -22,7 +22,7 @@ import common  # noqa: E402
 BENCH_DIR = os.path.join(ROOT, "bench")
 MODELS_DIR = os.path.join(BENCH_DIR, "models")
 RESULTS_DIR = os.path.join(ROOT, "artifacts", "phase4_12", "results")
-VIVO_HINT = "10AD141NKB0011G"
+TARGET = "vivo"
 
 PKG = {"ort": "com.deskpet.bench.ort", "sherpa": "com.deskpet.bench.sherpa"}
 APK = {
@@ -32,15 +32,8 @@ APK = {
 
 
 def adb_serial():
-    adb = common.find_adb()
-    devices, _ = common.list_devices(adb)
-    for s, st in devices:
-        if s == VIVO_HINT and st == "device":
-            return adb, s
-    for s, st in devices:
-        if not common.is_wsa_serial(s) and st == "device":
-            return adb, s
-    raise SystemExit("vivo 设备不在线")
+    # 本脚本仅用于 vivo 真机 benchmark；显式解析当前目标，禁止自动切换到 WSA/其他设备。
+    return common.require_target(TARGET, None)
 
 
 def adb_run(adb, serial, args, timeout=120, check=False):

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.SystemClock
 import android.util.Log
 import com.deskpet.eyes.core.domain.Ids
 import org.json.JSONArray
@@ -324,6 +325,10 @@ object CaptureStore {
         worker.execute {
             try {
                 val db = helper?.writableDatabase ?: return@execute
+                pendingSpeakerBackfill.remove(turnKey)?.let { (_, speaker) ->
+                    payload.put("speaker", speaker)
+                    payload.put("identity_result", speaker.optString("speaker", "unknown"))
+                }
                 db.insertWithOnConflict("turns", null, ContentValues().apply {
                     put("id", turnKey); put("session_id", sessionKey); put("idx", turnIndex)
                     put("started_at", startedAt); put("ended_at", now); put("data_class", cls)
@@ -336,6 +341,46 @@ object CaptureStore {
             } catch (e: Exception) {
                 writeErrors++
                 Log.w(TAG, "CAPTURE_TURN_FAIL ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** 声纹迟到时只回写原 turn，不改 status/正文/时序，不借用当前轮身份。 */
+    fun backfillTurnSpeaker(ctx: Context, sessionKey: String, turnKey: String, speaker: JSONObject) {
+        val c = appCtx ?: ctx.applicationContext
+        if (turnKey.isBlank() || !isEnabled(c) || helper == null) return
+        val now = System.currentTimeMillis()
+        val copy = JSONObject(speaker.toString())
+        worker.execute {
+            try {
+                if (pendingSpeakerBackfill.size >= 64) {
+                    val oldest = pendingSpeakerBackfill.entries.minByOrNull { it.value.first }?.key
+                    if (oldest != null) pendingSpeakerBackfill.remove(oldest)
+                }
+                pendingSpeakerBackfill[turnKey] = now to copy
+                val db = helper?.writableDatabase ?: return@execute
+                db.rawQuery("SELECT payload FROM turns WHERE id=?", arrayOf(turnKey)).use { cur ->
+                    if (cur.moveToFirst()) {
+                        val payload = JSONObject(cur.getString(0) ?: "{}")
+                        payload.put("speaker", copy)
+                        payload.put("identity_result", copy.optString("speaker", "unknown"))
+                        db.update("turns", ContentValues().apply { put("payload", payload.toString()) },
+                            "id=?", arrayOf(turnKey))
+                        pendingSpeakerBackfill.remove(turnKey)
+                    }
+                }
+                val event = JSONObject().put("session", sessionKey).put("turn", turnKey).put("speaker", copy)
+                db.insert("events", null, ContentValues().apply {
+                    put("ts", now); put("session_id", sessionKey); put("turn_id", turnKey)
+                    put("name", "speaker_result"); put("data", event.toString())
+                })
+                appendIndexLine(c, dayKey(now), JSONObject().put("type", "turn_speaker")
+                    .put("ts", now).put("session_id", sessionKey).put("turn_id", turnKey)
+                    .put("data_class", if (injectMode) CLS_AUDIO_INJECT else dataClass)
+                    .put("speaker", copy).toString())
+            } catch (e: Exception) {
+                writeErrors++
+                Log.w(TAG, "CAPTURE_SPEAKER_BACKFILL_FAIL ${e.javaClass.simpleName}")
             }
         }
     }
@@ -381,6 +426,9 @@ object CaptureStore {
         val c = appCtx ?: ctx.applicationContext
         if (!isEnabled(c) || helper == null) return
         val ts = System.currentTimeMillis()
+        val mono = SystemClock.elapsedRealtime()
+        data.put("wall_ms", ts).put("recorded_mono_ms", mono)
+        if (!data.has("event_mono_ms")) data.put("event_mono_ms", mono)
         val cls = if (injectMode) CLS_AUDIO_INJECT else dataClass
         worker.execute {
             try {
@@ -449,6 +497,8 @@ object CaptureStore {
     }
 
     private val writers = HashMap<String, WavWriter>() // key: sessionKey|kind
+    /** 声纹先于 turn 落盘时暂存，worker 单线程内合并；避免迟到/早到结果再次形成空快照。 */
+    private val pendingSpeakerBackfill = HashMap<String, Pair<Long, JSONObject>>()
 
     private fun writer(ctx: Context, sessionKey: String, kind: String, sampleRate: Int): WavWriter? {
         val key = "$sessionKey|$kind"

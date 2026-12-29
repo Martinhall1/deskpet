@@ -47,6 +47,8 @@ class AudioEngine(private val ctx: Context) {
     @Volatile var onLocalBargeIn: ((Int, Int) -> Unit)? = null
     /** 真正开始向 AudioTrack 写入第一帧的时刻（elapsedRealtime），用于统计「实际开始播放」延迟。 */
     @Volatile var onPlayStart: ((Long) -> Unit)? = null
+    /** 首次观察到 AudioTrack playbackHeadPosition 推进；回调时机略晚于硬件实际出声。 */
+    @Volatile var onPlaybackHead: ((Long) -> Unit)? = null
     /** Phase 7.2 实际播放结束回调：队列播空且电平衰减到静音（约等于扬声器播完）。 */
     @Volatile var onPlayEnd: ((Long) -> Unit)? = null
     /** 本次会话写入 AudioTrack 的总字节数（PCM16/24k：48 字节 = 1ms）。 */
@@ -120,6 +122,7 @@ class AudioEngine(private val ctx: Context) {
         private set
     @Volatile private var uploading = false
     @Volatile private var running = false
+    @Volatile private var playbackHeadPending = true
     /** Phase 9.1：会话建连期间为 true——帧照常回调给 VoiceSession 做有界缓存，避免连接期丢帧。 */
     @Volatile var buffered = false
     /** Phase 9.1：上行软件增益总开关（Debug 参数 input_soft_agc，默认开，行为不变）。 */
@@ -263,8 +266,10 @@ class AudioEngine(private val ctx: Context) {
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .build()
+        // vivo 实测 1s 请求缓冲会让 playbackHead 首帧写入后约 1s 才推进；流式播放 200ms 足够抗抖动。
+        val trackBufferBytes = maxOf(minOut, SAMPLE_RATE_OUT * 2 / 5)
         val trk = try {
-            AudioTrack(attrs, format, maxOf(minOut, SAMPLE_RATE_OUT * 2), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE)
+            AudioTrack(attrs, format, trackBufferBytes, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE)
         } catch (e: Exception) {
             Log.e(TAG, "TRACK_CREATE_FAIL ${e.javaClass.simpleName}")
             null
@@ -275,6 +280,7 @@ class AudioEngine(private val ctx: Context) {
             releaseRecord(am)
             return false
         }
+        Log.i(TAG, "AUDIO_TRACK buffer_ms=${trackBufferBytes / 48} min_ms=${minOut / 48}")
         track = trk
         trk.play()
 
@@ -295,6 +301,7 @@ class AudioEngine(private val ctx: Context) {
         staleDropped = 0
         localBargeCount = 0
         writtenBytes = 0L
+        playbackHeadPending = true
         upRawFloor = 0.0
         agcGain = 1f
         startCapture(rec, frameBytes)
@@ -357,6 +364,7 @@ class AudioEngine(private val ctx: Context) {
     /** 新一轮回答开始：解除输出抑制，允许后续音频入队。 */
     fun allowOutput() {
         outputMuted = false
+        playbackHeadPending = true
         responseStartedAt = SystemClock.elapsedRealtime()
     }
 
@@ -690,6 +698,13 @@ class AudioEngine(private val ctx: Context) {
                         val now = SystemClock.elapsedRealtime()
                         try {
                             onPlayStart?.invoke(now)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    if (playbackHeadPending && trk.playbackHeadPosition > 0) {
+                        playbackHeadPending = false
+                        try {
+                            onPlaybackHead?.invoke(SystemClock.elapsedRealtime())
                         } catch (_: Exception) {
                         }
                     }

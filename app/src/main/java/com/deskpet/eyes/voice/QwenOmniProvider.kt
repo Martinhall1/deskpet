@@ -29,7 +29,9 @@ class QwenOmniProvider : RealtimeProvider {
     @Volatile private var cancelRequested = false
     /** 主动取消后的宽限期：服务端可能先回 response.done 再回「no active response」错误 */
     @Volatile private var cancelGraceUntil = 0L
-    @Volatile private var responseActive = false
+    private val responseLifecycle = ResponseLifecycle()
+    @Volatile private var connectionGeneration = 0
+    @Volatile private var cancelGeneration = 0
     @Volatile private var debug = false
     @Volatile private var firstDeltaLogged = false
     /** 单轮内最多执行的工具调用次数，防止模型循环调用导致重复回答/卡顿。 */
@@ -42,10 +44,12 @@ class QwenOmniProvider : RealtimeProvider {
     private val userBuf = StringBuilder()
     private val lock = Any()
 
-    override fun connect(l: RealtimeProvider.Listener, settings: VoiceSettings) {
-        listener = l
+    override fun connect(listener: RealtimeProvider.Listener, settings: VoiceSettings) {
+        this.listener = listener
         debug = settings.audioDebug
         closedReported = false
+        connectionGeneration++
+        responseLifecycle.reset()
         val url = settings.webSocketUrl()
         Log.i(TAG, "WS_CONNECT url=${url.substringBefore("?")} model=${settings.model} region=${settings.region}")
         try {
@@ -71,10 +75,20 @@ class QwenOmniProvider : RealtimeProvider {
         return socket.send("""{"type":"input_audio_buffer.append","audio":"$b64"}""")
     }
 
-    override fun cancelResponse() {
+    override fun cancelResponse() = cancelResponse("unspecified")
+
+    override fun cancelResponse(reason: String) {
+        if (cancelRequested && SystemClock.elapsedRealtime() < cancelGraceUntil) {
+            Log.i(TAG, "CANCEL_SKIP duplicate reason=$reason")
+            diagnostic("RESPONSE_CANCEL_SKIP", JSONObject().put("reason", reason).put("duplicate", true))
+            return
+        }
+        cancelGeneration++
+        responseLifecycle.cancelPendingResponse()
         // 服务端已无进行中的回答时不发送 cancel（否则返回 invalid_value 错误）
-        if (!responseActive) {
-            Log.i(TAG, "CANCEL_SKIP active=false")
+        if (!responseLifecycle.isActive) {
+            Log.i(TAG, "CANCEL_SKIP active=false reason=$reason")
+            diagnostic("RESPONSE_CANCEL_SKIP", JSONObject().put("reason", reason))
             return
         }
         cancelRequested = true
@@ -84,7 +98,8 @@ class QwenOmniProvider : RealtimeProvider {
         } catch (_: Exception) {
             false
         }
-        Log.i(TAG, "CANCEL_SENT ok=$ok active=$responseActive")
+        Log.i(TAG, "CANCEL_SENT ok=$ok active=${responseLifecycle.isActive} reason=$reason")
+        diagnostic("RESPONSE_CANCEL", JSONObject().put("ok", ok).put("reason", reason))
     }
 
     override fun close() {
@@ -186,6 +201,10 @@ class QwenOmniProvider : RealtimeProvider {
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (webSocket !== ws) {
+                Log.i(TAG, "EVT_STALE_SOCKET_IGNORED")
+                return
+            }
             try {
                 handleEvent(JSONObject(text))
             } catch (e: Exception) {
@@ -197,6 +216,10 @@ class QwenOmniProvider : RealtimeProvider {
             val code = response?.code ?: -1
             val msg = (t.message ?: t.javaClass.simpleName) + " (http=$code)"
             Log.e(TAG, "WS_FAIL $msg")
+            if (webSocket !== ws) {
+                Log.i(TAG, "WS_STALE_FAILURE_IGNORED")
+                return
+            }
             listener?.onError(msg)
             ws = null
             reportClosed("network_error")
@@ -204,6 +227,10 @@ class QwenOmniProvider : RealtimeProvider {
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             Log.i(TAG, "WS_CLOSED code=$code reason=$reason")
+            if (webSocket !== ws) {
+                Log.i(TAG, "WS_STALE_CLOSED_IGNORED")
+                return
+            }
             ws = null
             reportClosed("closed:$code")
         }
@@ -236,6 +263,35 @@ class QwenOmniProvider : RealtimeProvider {
         }
     }
 
+    private fun diagnostic(name: String, data: JSONObject) {
+        try {
+            listener?.onDiagnostic(name, data)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 所有 response.create 统一经过生命周期门控；排队请求在 response.done 后发送。 */
+    private fun requestResponse(source: String): Boolean {
+        if (!responseLifecycle.requestResponse(source)) {
+            Log.i(TAG, "RESPONSE_CREATE_DEFER source=$source active=${responseLifecycle.isActive}")
+            diagnostic("RESPONSE_CREATE_DEFER", JSONObject().put("source", source).put("active", responseLifecycle.isActive))
+            return true
+        }
+        return sendResponseCreate(source)
+    }
+
+    private fun sendResponseCreate(source: String): Boolean {
+        val ok = try {
+            ws?.send(JSONObject().put("type", "response.create").toString()) ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (!ok) responseLifecycle.responseCreateFailed(source)
+        Log.i(TAG, "RESPONSE_CREATE_SENT source=$source ok=$ok")
+        diagnostic("RESPONSE_CREATE_SENT", JSONObject().put("source", source).put("ok", ok))
+        return ok
+    }
+
     /**
      * P4.9 把异步结果 / 主动提醒注入当前会话：作为一条文本消息送进去并请求模型回应。
      * 返回 false 表示当前没有可用连接（调用方改走语音播报或留待下次）。
@@ -256,9 +312,9 @@ class QwenOmniProvider : RealtimeProvider {
                     ),
                 )
             socket.send(payload.toString())
-            socket.send(JSONObject().put("type", "response.create").toString())
-            Log.i(TAG, "INJECT_NOTICE len=${text.length}")
-            true
+            val accepted = requestResponse("inject_notice")
+            Log.i(TAG, "INJECT_NOTICE len=${text.length} accepted=$accepted")
+            accepted
         } catch (e: Exception) {
             Log.w(TAG, "INJECT_NOTICE_FAIL ${e.javaClass.simpleName}")
             false
@@ -338,7 +394,7 @@ class QwenOmniProvider : RealtimeProvider {
             } catch (_: Exception) {
                 "other"
             }
-            Log.i(TAG, "STAY_QUIET reason=$reason active=$responseActive call_id=$callId")
+            Log.i(TAG, "STAY_QUIET reason=$reason active=${responseLifecycle.isActive} call_id=$callId")
             // 回传工具结果保持会话记录完整（不再触发 response.create）
             try {
                 ws?.send(
@@ -351,7 +407,7 @@ class QwenOmniProvider : RealtimeProvider {
                 )
             } catch (_: Exception) {
             }
-            if (responseActive) cancelResponse()
+            if (responseLifecycle.isActive) cancelResponse("stay_quiet")
             try {
                 listener?.onStayQuiet(reason)
             } catch (_: Exception) {
@@ -367,6 +423,9 @@ class QwenOmniProvider : RealtimeProvider {
         }
         toolCallCount++
         lastToolCallAt = nowCall
+        responseLifecycle.onToolStarted(callId)
+        val generation = connectionGeneration
+        val toolCancelGeneration = cancelGeneration
         val callAt = SystemClock.elapsedRealtime()
         val args = try {
             if (argsText.isBlank()) org.json.JSONObject() else org.json.JSONObject(argsText)
@@ -381,7 +440,12 @@ class QwenOmniProvider : RealtimeProvider {
             }
             val execMs = SystemClock.elapsedRealtime() - callAt
             Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} exec_ms=$execMs call_id=$callId -> ${result.toString().take(120)}")
+            responseLifecycle.onToolFinished(callId)
             onToolExec?.invoke(name, execMs, result.optBoolean("ok"))
+            if (generation != connectionGeneration) {
+                Log.i(TAG, "TOOL_STALE_IGNORED call_id=$callId")
+                return@execute
+            }
             val socket = ws ?: return@execute
             try {
                 // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
@@ -393,8 +457,12 @@ class QwenOmniProvider : RealtimeProvider {
                             .put("call_id", callId).put("output", result.toString()),
                     )
                 socket.send(payload.toString())
-                socket.send(org.json.JSONObject().put("type", "response.create").toString())
-                Log.i(TAG, "TOOL_OUTPUT call_id=$callId total_ms=${SystemClock.elapsedRealtime() - callAt}")
+                val cancelled = toolCancelGeneration != cancelGeneration
+                val accepted = if (cancelled) false else requestResponse("tool:$callId")
+                Log.i(TAG, "TOOL_OUTPUT call_id=$callId accepted=$accepted cancelled=$cancelled total_ms=${SystemClock.elapsedRealtime() - callAt}")
+                diagnostic("TOOL_OUTPUT", JSONObject().put("call_id", callId).put("name", name)
+                    .put("accepted", accepted).put("cancelled", cancelled)
+                    .put("total_ms", SystemClock.elapsedRealtime() - callAt))
             } catch (e: Exception) {
                 Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName}")
             }
@@ -445,9 +513,11 @@ class QwenOmniProvider : RealtimeProvider {
             }
 
             "response.created" -> {
-                responseActive = true
+                val responseId = o.optJSONObject("response")?.optString("id") ?: ""
+                responseLifecycle.onResponseCreated(responseId)
                 firstDeltaLogged = false
-                Log.i(TAG, "SRV_RESPONSE_CREATED")
+                Log.i(TAG, "SRV_RESPONSE_CREATED id=$responseId")
+                diagnostic("T13_RESPONSE_CREATED", JSONObject().put("response_id", responseId))
                 listener?.onResponseStarted()
             }
 
@@ -489,9 +559,28 @@ class QwenOmniProvider : RealtimeProvider {
             }
 
             "response.done" -> {
-                responseActive = false
-                cancelRequested = false
                 val resp = o.optJSONObject("response")
+                val responseId = resp?.optString("id") ?: ""
+                val decision = responseLifecycle.onResponseDone(responseId)
+                if (!decision.accept) {
+                    Log.i(TAG, "SRV_RESPONSE_DONE_STALE id=$responseId")
+                    diagnostic("SRV_RESPONSE_DONE_STALE", JSONObject().put("response_id", responseId))
+                    return
+                }
+                cancelRequested = false
+                val status = resp?.optString("status") ?: ""
+                val statusDetails = resp?.optJSONObject("status_details")
+                Log.i(TAG, "SRV_RESPONSE_DONE id=$responseId status=$status details=${statusDetails?.toString() ?: "{}"}")
+                diagnostic("SRV_RESPONSE_DONE", JSONObject().put("response_id", responseId).put("status", status)
+                    .put("status_details", statusDetails ?: JSONObject()))
+                decision.createSource?.let { sendResponseCreate(it) }
+                if (status.equals("failed", ignoreCase = true)) {
+                    val detailError = statusDetails?.optJSONObject("error")
+                    val detailMessage = detailError?.optString("message").orEmpty()
+                        .ifBlank { statusDetails?.optString("reason").orEmpty() }
+                        .ifBlank { "response_failed" }
+                    listener?.onError(detailMessage)
+                }
                 val usageObj = resp?.optJSONObject("usage")
                 // 若模型原生联网搜索生效，记录搜索来源数量与搜索次数（不把来源数当搜索次数）
                 try {
@@ -519,7 +608,9 @@ class QwenOmniProvider : RealtimeProvider {
                     Log.i(TAG, "CANCEL_ACK $code")
                     return
                 }
-                Log.e(TAG, "SERVER_ERROR $code $msg")
+                Log.e(TAG, "SERVER_ERROR $code $msg json=${err?.toString() ?: "{}"}")
+                diagnostic("SERVER_ERROR", JSONObject().put("code", code).put("message", msg)
+                    .put("error", err ?: JSONObject()))
                 listener?.onError(msg)
             }
 

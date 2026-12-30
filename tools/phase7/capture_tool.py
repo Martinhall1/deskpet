@@ -307,6 +307,61 @@ def cmd_snapshot(args):
     return 0
 
 
+def cmd_diag(args):
+    adb, serial = require_target('vivo', None)
+    p5.ensure_app(adb, serial)
+    result = p5.debug_cmd(adb, serial, 'capture diag ' + args.state, wait=8)
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    return 0 if result.get('ok') else 1
+
+
+def cmd_latest(args):
+    """一键保存最近会话的事件、轮次和各阶段PCM，不修改设备原数据。"""
+    adb, serial = require_target('vivo', None)
+    p5.ensure_app(adb, serial)
+    result = p5.debug_cmd(adb, serial, 'capture latest', wait=15)
+    if not result.get('ok'):
+        print(json.dumps(result, ensure_ascii=False))
+        return 1
+    session = result['session_id']
+    out_dir = os.path.join(args.archive, 'diagnostics', session)
+    os.makedirs(out_dir, exist_ok=True)
+    remote_json = result['path']
+    def pull_checked(remote, local, expected_bytes=None, wav=False):
+        rc, stdout, stderr = run([adb, '-s', serial, 'pull', remote, local], timeout=120)
+        if rc != 0 or not os.path.isfile(local) or os.path.getsize(local) == 0:
+            raise RuntimeError('adb pull失败: ' + remote + ' ' + (stderr or stdout).strip())
+        if expected_bytes is not None and os.path.getsize(local) != int(expected_bytes):
+            raise RuntimeError('拉取字节数不一致: ' + remote)
+        if wav:
+            with open(local, 'rb') as handle:
+                header = handle.read(44)
+            if len(header) != 44 or header[:4] != b'RIFF' or header[8:12] != b'WAVE':
+                raise RuntimeError('WAV头无效: ' + local)
+            import struct
+            if struct.unpack('<I', header[40:44])[0] + 44 != os.path.getsize(local):
+                raise RuntimeError('WAV data长度与文件不一致: ' + local)
+
+    audio = {}
+    try:
+        pull_checked(remote_json, os.path.join(out_dir, 'diagnostic.json'))
+        device_root = result.get('root') or DEV_ROOT
+        for kind, item in (result.get('audio') or {}).items():
+            if not item.get('exists'):
+                continue
+            rel = item['relative_path']
+            local = os.path.join(out_dir, kind + '.wav')
+            pull_checked(device_root + '/' + rel, local, item.get('bytes'), wav=True)
+            audio[kind] = local
+    except Exception as exc:
+        print(json.dumps({'ok': False, 'session_id': session, 'error': str(exc), 'audio': audio}, ensure_ascii=False))
+        return 1
+    summary = {'ok': True, 'session_id': session, 'turn_count': result.get('turn_count'),
+               'event_count': result.get('event_count'), 'directory': out_dir, 'audio': audio}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    return 0
+
+
 def cmd_stats(args):
     adb, serial = require_target('vivo', None)
     archive = args.archive
@@ -336,10 +391,14 @@ def main():
     pm = sub.add_parser('mark'); pm.add_argument('turn'); pm.add_argument('label'); pm.add_argument('note', nargs='?', default='')
     pn = sub.add_parser('snapshot'); pn.add_argument('hash')
     sub.add_parser('stats')
+    sub.add_parser('latest')
+    diag = sub.add_parser('diag')
+    diag.add_argument('state', choices=['on', 'off'])
     args = ap.parse_args()
     os.makedirs(args.archive, exist_ok=True)
     return {'export': cmd_export, 'list': cmd_list, 'show': cmd_show, 'play': cmd_play,
-            'mark': cmd_mark, 'snapshot': cmd_snapshot, 'stats': cmd_stats}[args.cmd](args) or 0
+            'mark': cmd_mark, 'snapshot': cmd_snapshot, 'stats': cmd_stats, 'latest': cmd_latest,
+            'diag': cmd_diag}[args.cmd](args) or 0
 
 
 if __name__ == '__main__':

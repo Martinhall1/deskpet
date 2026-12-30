@@ -47,3 +47,18 @@ __pycache__/
 # 小爱接入验收结果（含真实对话回复样本，仅本地留存，不入库）
 tools/xiaoai/results/
 tools/phase8/results/
+
+# Phase 10.6 本地语音分析环境、模型与真实数据产物
+voice-analysis/.venv/
+voice-analysis/.cache/
+voice-analysis/.pytest_cache/
+voice-analysis/models/
+voice-analysis/outputs/
+voice-analysis/**/__pycache__/
+voice-analysis/src/*.egg-info/
+voice-analysis/.coverage
+voice-analysis/**/*.onnx
+voice-analysis/**/*.pt
+voice-analysis/**/*.pth
+voice-analysis/**/*.bin
+voice-analysis/**/*.safetensors

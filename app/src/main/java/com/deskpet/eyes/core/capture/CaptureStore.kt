@@ -17,6 +17,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Phase 7.10 真实交互数据采集（本地持久化，异步写入，不阻塞语音/动画）。
@@ -47,7 +48,7 @@ object CaptureStore {
         Thread(r, "deskpet-capture").apply { isDaemon = true }
     }
     private val lock = Any()
-    @Volatile private var queued = 0
+    private val queued = AtomicInteger(0)
     @Volatile private var writeErrors = 0
     @Volatile private var writeMsTotal = 0L
     @Volatile private var writeFrames = 0
@@ -156,11 +157,25 @@ object CaptureStore {
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun isEnabled(ctx: Context): Boolean = try { prefs(ctx).getBoolean("enabled", true) } catch (_: Exception) { true }
+    fun isEnabled(ctx: Context): Boolean = try {
+        com.deskpet.eyes.BuildConfig.DEBUG && prefs(ctx).getBoolean("enabled", false)
+    } catch (_: Exception) { false }
 
     fun setEnabled(ctx: Context, on: Boolean) {
-        prefs(ctx).edit().putBoolean("enabled", on).apply()
-        Log.i(TAG, "CAPTURE_ENABLED $on")
+        val effective = com.deskpet.eyes.BuildConfig.DEBUG && on
+        prefs(ctx).edit().putBoolean("enabled", effective).apply()
+        Log.i(TAG, "CAPTURE_ENABLED $effective")
+    }
+
+    /** 额外播放PCM诊断：必须同时满足Debug、采集开启和显式full_diagnostics开关。 */
+    fun fullDiagnosticsEnabled(ctx: Context): Boolean = try {
+        isEnabled(ctx) && prefs(ctx).getBoolean("full_diagnostics", false)
+    } catch (_: Exception) { false }
+
+    fun setFullDiagnostics(ctx: Context, on: Boolean) {
+        val effective = com.deskpet.eyes.BuildConfig.DEBUG && on
+        prefs(ctx).edit().putBoolean("full_diagnostics", effective).apply()
+        Log.i(TAG, "CAPTURE_FULL_DIAGNOSTICS $effective")
     }
 
     fun retentionDays(ctx: Context): Int = prefs(ctx).getInt("retention_days", 30).coerceIn(1, 365)
@@ -293,12 +308,16 @@ object CaptureStore {
             } catch (_: Exception) {
             }
             try {
+                val started = helper?.writableDatabase?.rawQuery("SELECT started_at FROM sessions WHERE id=?", arrayOf(key))?.use { cur ->
+                    if (cur.moveToFirst()) cur.getLong(0) else now
+                } ?: now
                 val metaOut = JSONObject(meta.toString())
                 metaOut.put(
                     "audio",
-                    JSONObject().put("raw", audioPathFor(ctx, key, "raw"))
-                        .put("proc", audioPathFor(ctx, key, "proc"))
-                        .put("assistant", audioPathFor(ctx, key, "assistant")),
+                    JSONObject().put("raw", audioPathFor(ctx, key, "raw", started))
+                        .put("proc", audioPathFor(ctx, key, "proc", started))
+                        .put("assistant", audioPathFor(ctx, key, "assistant", started))
+                        .put("played", audioPathFor(ctx, key, "played", started)),
                 )
                 appendIndexLine(ctx, dayKey(now), JSONObject().put("type", "session_end").put("id", key)
                     .put("ended_at", now).put("meta", metaOut).toString())
@@ -518,16 +537,48 @@ object CaptureStore {
             val dir = audioDir(ctx, dayKey())
             val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
             val f = File(dir, "${safe}_$kind.wav")
-            WavWriter(f, sampleRate).also { writers[key] = it }
+            WavWriter(f, sampleRate).also {
+                writers[key] = it
+                persistAudioPaths(ctx, sessionKey)
+            }
         } catch (e: Exception) {
             writeErrors++
             null
         }
     }
 
-    private fun audioPathFor(ctx: Context, sessionKey: String, kind: String): String {
+    private fun persistAudioPaths(ctx: Context, sessionKey: String) {
+        try {
+            val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            val paths = JSONObject()
+            var indexDir: File? = null
+            for ((composite, wav) in writers) {
+                if (!composite.startsWith("$sessionKey|")) continue
+                val kind = composite.substringAfterLast('|')
+                paths.put(kind, wav.file.relativeTo(rootDir(ctx)).path.replace(File.separatorChar, '/'))
+                indexDir = wav.file.parentFile
+            }
+            indexDir?.let { File(it, "${safe}_paths.json").writeText(paths.toString()) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun audioPathFor(ctx: Context, sessionKey: String, kind: String, startedAt: Long): String {
         val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
-        return "audio/${dayKey()}/${safe}_$kind.wav"
+        writers["$sessionKey|$kind"]?.file?.let {
+            return it.relativeTo(rootDir(ctx)).path.replace(File.separatorChar, '/')
+        }
+        val indexes = File(rootDir(ctx), "audio").listFiles()?.mapNotNull { day ->
+            File(day, "${safe}_paths.json").takeIf { it.isFile }
+        }.orEmpty().sortedByDescending { it.lastModified() }
+        for (index in indexes) {
+            try {
+                val path = JSONObject(index.readText()).optString(kind)
+                if (path.isNotBlank()) return path
+            } catch (_: Exception) {
+            }
+        }
+        return "audio/${dayKey(startedAt)}/${safe}_$kind.wav"
     }
 
     private fun closeWriters(sessionKey: String) {
@@ -540,7 +591,7 @@ object CaptureStore {
     fun audioRaw(ctx: Context, sessionKey: String, bytes: ByteArray, len: Int) {
         if (!isEnabled(ctx) || sessionKey.isBlank()) return
         val copy = bytes.copyOf(len)
-        queued++
+        queued.incrementAndGet()
         worker.execute {
             val t0 = System.currentTimeMillis()
             try {
@@ -548,7 +599,7 @@ object CaptureStore {
             } catch (e: Exception) {
                 writeErrors++
             } finally {
-                queued--
+                queued.decrementAndGet()
                 writeMsTotal += System.currentTimeMillis() - t0
                 writeFrames++
             }
@@ -558,7 +609,7 @@ object CaptureStore {
     fun audioProcessed(ctx: Context, sessionKey: String, bytes: ByteArray, len: Int) {
         if (!isEnabled(ctx) || sessionKey.isBlank()) return
         val copy = bytes.copyOf(len)
-        queued++
+        queued.incrementAndGet()
         worker.execute {
             val t0 = System.currentTimeMillis()
             try {
@@ -566,7 +617,7 @@ object CaptureStore {
             } catch (e: Exception) {
                 writeErrors++
             } finally {
-                queued--
+                queued.decrementAndGet()
                 writeMsTotal += System.currentTimeMillis() - t0
                 writeFrames++
             }
@@ -576,7 +627,7 @@ object CaptureStore {
     fun audioAssistant(ctx: Context, sessionKey: String, bytes: ByteArray) {
         if (!isEnabled(ctx) || sessionKey.isBlank()) return
         val copy = bytes.copyOf(bytes.size)
-        queued++
+        queued.incrementAndGet()
         worker.execute {
             val t0 = System.currentTimeMillis()
             try {
@@ -584,7 +635,26 @@ object CaptureStore {
             } catch (e: Exception) {
                 writeErrors++
             } finally {
-                queued--
+                queued.decrementAndGet()
+                writeMsTotal += System.currentTimeMillis() - t0
+                writeFrames++
+            }
+        }
+    }
+
+    /** 实际写入AudioTrack的PCM，仅显式完整诊断开启时保存；不是云端接收的assistant.wav副本。 */
+    fun audioPlayed(ctx: Context, sessionKey: String, bytes: ByteArray, len: Int) {
+        if (!fullDiagnosticsEnabled(ctx) || sessionKey.isBlank() || len <= 0) return
+        val copy = bytes.copyOf(len)
+        queued.incrementAndGet()
+        worker.execute {
+            val t0 = System.currentTimeMillis()
+            try {
+                writer(ctx, sessionKey, "played", 24000)?.append(copy, copy.size)
+            } catch (e: Exception) {
+                writeErrors++
+            } finally {
+                queued.decrementAndGet()
                 writeMsTotal += System.currentTimeMillis() - t0
                 writeFrames++
             }
@@ -701,10 +771,12 @@ object CaptureStore {
     }
 
     /** 强制刷新写入队列（测试/导出前）。 */
-    fun flush() {
-        try {
+    fun flush(): Boolean {
+        return try {
             worker.submit { }.get(3, TimeUnit.SECONDS)
+            queued.get() == 0
         } catch (_: Exception) {
+            false
         }
     }
 
@@ -713,6 +785,57 @@ object CaptureStore {
         try {
             for (id in ids) db.update("sessions", ContentValues().apply { put("exported", 1) }, "id=?", arrayOf(id))
         } catch (_: Exception) {
+        }
+    }
+
+    /** 一键导出最近一次交流：完整轮次、事件时间轴与各阶段PCM清单元数据写入私有JSON，避免Binder大包。 */
+    fun exportLatestDiagnostic(ctx: Context): JSONObject {
+        if (!flush()) return JSONObject().put("ok", false).put("error", "flush_timeout")
+        val db = helper?.readableDatabase ?: return JSONObject().put("ok", false).put("error", "unavailable")
+        return try {
+            val session = db.rawQuery(
+                "SELECT id,started_at,ended_at,data_class,meta FROM sessions WHERE ended_at>0 ORDER BY started_at DESC LIMIT 1", null,
+            ).use { c ->
+                if (!c.moveToFirst()) return JSONObject().put("ok", false).put("error", "no_session")
+                JSONObject().put("id", c.getString(0)).put("started_at", c.getLong(1)).put("ended_at", c.getLong(2))
+                    .put("data_class", c.getString(3) ?: "").put("meta", c.getString(4) ?: "")
+            }
+            val key = session.getString("id")
+            val turns = JSONArray()
+            db.rawQuery(
+                "SELECT id,idx,started_at,ended_at,data_class,status,payload FROM turns WHERE session_id=? ORDER BY idx",
+                arrayOf(key),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val payload = try { JSONObject(c.getString(6) ?: "{}") } catch (_: Exception) { JSONObject() }
+                    turns.put(JSONObject().put("id", c.getString(0)).put("idx", c.getInt(1))
+                        .put("started_at", c.getLong(2)).put("ended_at", c.getLong(3))
+                        .put("data_class", c.getString(4) ?: "").put("status", c.getString(5) ?: "").put("payload", payload))
+                }
+            }
+            val audio = JSONObject()
+            for (kind in listOf("raw", "proc", "assistant", "played")) {
+                val relative = audioPathFor(ctx, key, kind, session.getLong("started_at"))
+                val file = File(rootDir(ctx), relative)
+                audio.put(kind, JSONObject().put("relative_path", relative).put("exists", file.exists())
+                    .put("bytes", if (file.exists()) file.length() else 0L)
+                    .put("sample_rate", if (kind == "assistant" || kind == "played") 24000 else 16000))
+            }
+            val payload = JSONObject().put("ok", true).put("schema", "deskpet.diagnostic.v1")
+                .put("session", session).put("turns", turns).put("events_desc", exportEvents(key, 5000))
+                .put("audio", audio).put("exported_at", System.currentTimeMillis())
+            val dir = File(rootDir(ctx), "diagnostics").apply { mkdirs() }
+            // 诊断正文只保留最新一份，且随所属会话一起进入保留期/容量回收。
+            dir.listFiles()?.filter { it.name.startsWith("latest_") && it.name.endsWith(".json") }?.forEach { it.delete() }
+            val file = File(dir, "latest.json")
+            file.writeText(payload.toString())
+            File(dir, "latest_session").writeText(key)
+            JSONObject().put("ok", true).put("path", file.absolutePath).put("session_id", key)
+                .put("root", rootDir(ctx).absolutePath)
+                .put("turn_count", turns.length()).put("event_count", payload.getJSONArray("events_desc").length())
+                .put("audio", audio)
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
         }
     }
 
@@ -798,11 +921,13 @@ object CaptureStore {
         val out = JSONObject()
             .put("ok", true)
             .put("enabled", isEnabled(c))
+            .put("full_diagnostics", fullDiagnosticsEnabled(c))
+            .put("debug_only", true)
             .put("retention_days", retentionDays(c))
             .put("max_gb", maxBytes(c) / (1024L * 1024 * 1024))
             .put("data_class", dataClass)
             .put("session", currentSessionKey)
-            .put("queued", queued)
+            .put("queued", queued.get())
             .put("write_errors", writeErrors)
             .put("avg_write_ms", if (writeFrames > 0) (writeMsTotal.toDouble() / writeFrames) else 0.0)
             .put("root", rootDir(c).absolutePath)
@@ -903,6 +1028,17 @@ object CaptureStore {
             day.listFiles()?.forEach { f ->
                 if (f.name.startsWith("${safe}_")) out.add(f)
             }
+        }
+        val diagnostics = File(rootDir(ctx), "diagnostics")
+        diagnostics.listFiles()?.forEach { file ->
+            if (file.name.startsWith("latest_${safe}_") && file.name.endsWith(".json")) out.add(file)
+        }
+        try {
+            if (File(diagnostics, "latest_session").takeIf { it.isFile }?.readText() == id) {
+                out.add(File(diagnostics, "latest.json"))
+                out.add(File(diagnostics, "latest_session"))
+            }
+        } catch (_: Exception) {
         }
         return out
     }

@@ -451,6 +451,9 @@ class DebugReceiver : BroadcastReceiver() {
                 rest.isEmpty() || rest == "state" || rest == "status" -> cs.statusJson(context).toString()
                 rest == "on" -> cs.setEnabled(context, true).let { cs.statusJson(context).toString() }
                 rest == "off" -> cs.setEnabled(context, false).let { cs.statusJson(context).toString() }
+                rest == "diag on" -> cs.setFullDiagnostics(context, true).let { cs.statusJson(context).toString() }
+                rest == "diag off" -> cs.setFullDiagnostics(context, false).let { cs.statusJson(context).toString() }
+                rest == "latest" -> cs.exportLatestDiagnostic(context).toString()
                 rest == "export" || rest.startsWith("export ") -> {
                     val n = rest.removePrefix("export").trim().toIntOrNull() ?: 30
                     cs.flush()

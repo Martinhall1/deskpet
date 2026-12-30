@@ -488,6 +488,10 @@ class VoiceSession(
             val k = captureKey
             if (k.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioRaw(appCtx, k, b, n)
         }
+        audio.onPlayedFrame = { b, n ->
+            val k = captureKey
+            if (k.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioPlayed(appCtx, k, b, n)
+        }
         // Phase 9.9 Review：仅实际播放帧进入关闭 KWS；聆听/连续交流期不运行，也不上传播放期 PCM。
         audio.onMicFrame = { b, n ->
             if (playbackCloseActive() && !playbackCloseLatched) {
@@ -614,7 +618,21 @@ class VoiceSession(
                 return true
             }
             val accepted = try { p.sendAudio(pcm, len) } catch (_: Exception) { false }
-            if (accepted && !firstUplinkReported) {
+            if (!accepted) {
+                uplinkRejected += len
+                if (uplinkRejected == len.toLong()) {
+                    Log.w(TAG, "UPLINK_REJECT source=$source bytes=$len")
+                    try {
+                        com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                            appCtx, "uplink_rejected", JSONObject().put("source", source).put("bytes", len),
+                            captureKey, captureTurnKey,
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                return false
+            }
+            if (!firstUplinkReported) {
                 firstUplinkReported = true
                 try {
                     com.deskpet.eyes.core.capture.CaptureStore.addEvent(
@@ -626,7 +644,6 @@ class VoiceSession(
             }
             uplinkSentBytes += len
             uplinkBytes += len
-            if (!accepted) uplinkRejected += len
             when (source) {
                 "preroll" -> uplinkPrerollBytes += len
                 "handoff" -> uplinkHandoffBytes += len
@@ -644,10 +661,10 @@ class VoiceSession(
                     uplinkRingBytes -= uplinkRing.removeFirst().second.size
                 }
             }
-            // 统一 proc 录音：唯一反映「实际提交给 provider」的顺序与内容
+            // proc 只记录 WebSocket 本地队列已接受的 PCM；拒绝帧只进入 rejected 统计，不伪装成已上传。
             val ck = captureKey
             if (ck.isNotEmpty()) com.deskpet.eyes.core.capture.CaptureStore.audioProcessed(appCtx, ck, pcm, len)
-            return accepted
+            return true
         }
     }
 
@@ -1184,8 +1201,8 @@ class VoiceSession(
         // Phase 9.5：回复先于转录完成（smart_turn_v2 竞态）——转录到达即补完成本轮，
         // 否则该轮永远无法落盘（服务器不再补发 response），会话被误空闲超时杀死
         val pending = pendingAnsweredUsage
-        if (pending != null) {
-            val pseq = pendingAnsweredSeq
+        val pseq = pendingAnsweredSeq
+        if (pseq >= 0) {
             pendingAnsweredUsage = null
             pendingAnsweredSeq = -1
             responseDoneRetries = 0
@@ -1853,7 +1870,7 @@ class VoiceSession(
         // 没有产生过任何有效对话的 VAD 触发（旁聊/电视/背景声）：尽快结束会话，停止上传与计费
         if (!hadTurns && fromWake) {
             main.postDelayed({
-                if (!closing && turns == 0 && (state == State.LISTENING || state == State.FOLLOW_UP)) {
+                if (!closing && turns == 0 && !userSpeaking && (state == State.LISTENING || state == State.FOLLOW_UP)) {
                     stop("stay_quiet")
                 }
             }, 500L)
@@ -3238,14 +3255,22 @@ class VoiceSession(
         }
         val prof = AudioProfile.from(pendingDiagProfile ?: settings.audioProfile)
         audio.profile = prof
+        // 必须先装好回调并初始化上行缓冲，再启动采集线程；否则非唤醒启动的首帧可永久丢失。
+        resetUplinkState()
+        uplinkBuffering = true
+        audio.onInput = { buf, len ->
+            // Phase 9.1：统一上行入口（发送 + proc 录音 + 统计 + 声纹回溯环形缓存，顺序串行化）
+            sendUplink(buf, len, "realtime")
+            // P5.0 说话人轮次采集（复用上行帧，不阻塞）
+            collectTurnPcm(buf, len)
+        }
         if (!fromWake) {
-            if (!audio.start()) {
+            if (!audio.start(bufferInitially = true)) {
                 onNotice?.invoke("麦克风初始化失败")
                 setState(State.IDLE)
                 return false
             }
             audioStarted = true
-            audio.buffered = true
             applyUserVolume()
         } else {
             audioStarted = false
@@ -3266,12 +3291,6 @@ class VoiceSession(
         // 关闭词只在播放期需要，延后到 onReady 完成麦克风交接后后台准备。
         playbackCloseReady = false
         Log.i(TAG, "PLAYBACK_CLOSE_KWS deferred mode=${settings.interruptMode}")
-        audio.onInput = { buf, len ->
-            // Phase 9.1：统一上行入口（发送 + proc 录音 + 统计 + 声纹回溯环形缓存，顺序串行化）
-            sendUplink(buf, len, "realtime")
-            // P5.0 说话人轮次采集（复用上行帧，不阻塞）
-            collectTurnPcm(buf, len)
-        }
         audio.onLocalBargeIn = { peak, echo -> main.post { handleLocalBargeIn(peak, echo) } }
 
         conversationId = conversationManager.currentId()
@@ -3303,9 +3322,7 @@ class VoiceSession(
         connectStartedAt = SystemClock.elapsedRealtime()
         connectedAt = 0L
         connectReadyMs = 0L
-        // Phase 9.1：统一上行状态重置；建连期间帧进入有界缓存，就绪后按序补发
-        resetUplinkState()
-        uplinkBuffering = true
+        // 上行状态已在采集线程启动前初始化；建连期间帧进入有界缓存。
         uplinkBytes = 0
         downlinkBytes = 0
         turns = 0
@@ -3815,7 +3832,7 @@ class VoiceSession(
                         if (!audioStarted) {
                             val prof = AudioProfile.from(pendingDiagProfile ?: settings.audioProfile)
                             audio.profile = prof
-                            if (!audio.start()) {
+                            if (!audio.start(bufferInitially = true)) {
                                 onNotice?.invoke("麦克风初始化失败")
                                 stop("audio_init_failed")
                                 return@post
@@ -3824,7 +3841,6 @@ class VoiceSession(
                             applyAudioMode(prof)
                             applyUserVolume()
                         }
-                        audio.buffered = true
                         // 严格 KWS 交接按先后顺序 drain 即可，不在主线程等待首帧。
                         // 仅旧 DESKTOP 双缓冲路径需要去重切点；该路径由既有配置兼容保留。
                         if (desktopListening) {
@@ -3859,7 +3875,7 @@ class VoiceSession(
                     } else if (!audioStarted) {
                         val prof = AudioProfile.from(pendingDiagProfile ?: settings.audioProfile)
                         audio.profile = prof
-                        if (!audio.start()) {
+                        if (!audio.start(bufferInitially = true)) {
                             onNotice?.invoke("麦克风初始化失败")
                             stop("audio_init_failed")
                             return@post
@@ -3867,7 +3883,6 @@ class VoiceSession(
                         audioStarted = true
                         applyAudioMode(prof)
                         applyUserVolume()
-                        audio.buffered = true
                     }
                     connectedAt = SystemClock.elapsedRealtime()
                     connectReadyMs = if (connectStartedAt > 0L) connectedAt - connectStartedAt else 0L

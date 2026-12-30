@@ -1,0 +1,15 @@
+torch==2.6.0
+torchaudio==2.6.0
+funasr>=1.2,<2
+modelscope>=1.23,<2
+numpy>=1.24,<2.3
+scipy>=1.10,<2
+soundfile>=0.13,<1
+librosa>=0.10,<1
+silero-vad>=5.1,<7
+deepfilternet>=0.5,<1
+matplotlib>=3.7,<4
+pandas>=2,<3
+imageio-ffmpeg>=0.5,<1
+faster-whisper>=1.1,<2
+pytest>=8,<10

@@ -186,6 +186,33 @@ class ResponseLifecycleTest {
     }
 
     @Test
+    fun `同id迟到done允许补用量但不创建新回答`() {
+        val state = ResponseLifecycle()
+        state.onResponseCreated("r1")
+        assertTrue(state.onResponseDone("r1").accept)
+
+        val duplicate = state.onResponseDone("r1")
+
+        assertTrue(duplicate.accept)
+        assertEquals(null, duplicate.createSource)
+        assertFalse(state.isActive)
+    }
+
+    @Test
+    fun `续答在途时旧id重复done只补用量`() {
+        val state = ResponseLifecycle()
+        state.onResponseCreated("r1")
+        assertFalse(state.requestResponse("follow_up"))
+        assertEquals("follow_up", state.onResponseDone("r1").createSource)
+
+        val duplicate = state.onResponseDone("r1")
+
+        assertFalse(duplicate.accept)
+        assertTrue(duplicate.metadataOnly)
+        assertEquals(null, duplicate.createSource)
+    }
+
+    @Test
     fun `重复done不能在创建发送失败后偷偷重试`() {
         val state = ResponseLifecycle()
         state.onResponseCreated("r1")

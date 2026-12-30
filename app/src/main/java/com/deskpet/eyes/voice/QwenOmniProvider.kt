@@ -577,6 +577,12 @@ class QwenOmniProvider : RealtimeProvider {
                 val resp = o.optJSONObject("response")
                 val responseId = resp?.optString("id") ?: ""
                 val decision = responseLifecycle.onResponseDone(responseId)
+                val usageObj = resp?.optJSONObject("usage")
+                if (decision.metadataOnly) {
+                    // 只补旧response的usage；不改变续答在途状态、计数、播放或新create。
+                    listener?.onResponseDone(usageObj?.toString())
+                    return
+                }
                 if (!decision.accept) {
                     Log.i(TAG, "SRV_RESPONSE_DONE_STALE id=$responseId")
                     diagnostic("SRV_RESPONSE_DONE_STALE", JSONObject().put("response_id", responseId))
@@ -596,7 +602,6 @@ class QwenOmniProvider : RealtimeProvider {
                         .ifBlank { "response_failed" }
                     listener?.onError(detailMessage)
                 }
-                val usageObj = resp?.optJSONObject("usage")
                 // 若模型原生联网搜索生效，记录搜索来源数量与搜索次数（不把来源数当搜索次数）
                 try {
                     val searchInfo = resp?.optJSONObject("search_info")

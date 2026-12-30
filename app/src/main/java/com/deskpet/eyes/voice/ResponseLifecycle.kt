@@ -5,7 +5,7 @@ package com.deskpet.eyes.voice
  * 所有判断与状态变更原子执行，调用方只在 requestResponse 或工具完成决策允许时发送 response.create。
  */
 internal class ResponseLifecycle {
-    data class DoneDecision(val accept: Boolean, val createSource: String?)
+    data class DoneDecision(val accept: Boolean, val createSource: String?, val metadataOnly: Boolean = false)
     data class ToolDecision(val accept: Boolean, val createSource: String?)
 
     private var active = false
@@ -60,12 +60,15 @@ internal class ResponseLifecycle {
 
     @Synchronized
     fun onResponseDone(responseId: String): DoneDecision {
-        // 新 create 尚未收到 created 时，done 只能属于旧回答，不能释放在途请求。
+        // 新 create 尚未收到 created 时，旧重复done只能补自己的usage，不能释放在途请求。
         if (!active && createInFlight) {
-            return DoneDecision(accept = false, createSource = null)
+            val lateUsage = responseId.isNotBlank() && responseId == lastDoneResponseId
+            return DoneDecision(accept = false, createSource = null, metadataOnly = lateUsage)
         }
         if (!active && responseId.isNotBlank() && responseId == lastDoneResponseId) {
-            return DoneDecision(accept = false, createSource = null)
+            // create 失败后必须等待显式重试，不能用重复 done 绕过；其他迟到 done 仅补 usage。
+            val createRetryPending = pendingCreateSource.isNotBlank()
+            return DoneDecision(accept = !createRetryPending, createSource = null)
         }
         if (activeResponseId.isNotBlank() && responseId.isNotBlank() && responseId != activeResponseId) {
             return DoneDecision(accept = false, createSource = null)

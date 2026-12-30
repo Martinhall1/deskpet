@@ -1,6 +1,38 @@
 # 项目进度
 
-更新时间：2026-12-30（Phase 10.5 历史真实录音全量回放、声纹学习与异步时序修复）
+更新时间：2026-12-30（Phase 10.6 独立开发、真机部署与分析交付完成；真人验收 NOT TESTED）
+
+## 2026-12-30 Phase 10.6 听觉系统专项优化与GPU本地语音分析平台
+
+基线：`c766a9c`。保留用户既有 `.trae/rules/project_rules.md` 未提交修改；真实音频、转录、模型权重及私人报告仅保存到仓库外 `22-手机宠物-data/voice-analysis/run/`。
+
+| 任务 | 状态 | 实测结果 |
+|---|---|---|
+| 资产与环境盘点 | 完成 | 19,549条文件记录、10,214个唯一内容；真实独立原始录音3,247条/177.20分钟；Silero估计有效人声25.74分钟 |
+| GPU分析平台 | 完成 | `setup.ps1`实跑PASS；SenseVoiceSmall与Paraformer各6,532个唯一结果、错误0；真实CUDA推理、缓存、重试和断点续跑可用 |
+| 全量质量与识别对照 | 完成 | 3,244对真实raw/proc；质量分析19,546成功/3个空测试音频失败；6,514行多模型对照及100条专项回归候选 |
+| 音频链路审查 | 完成 | `docs/VOICE_AUDIO_CHAIN_PHASE106.md`覆盖采集、AGC、KWS交接、WebSocket、Realtime、播放与诊断，并区分实测和证据边界 |
+| A/B与代码修复 | 完成 | 100条×8变体及5条物理TTS对照；无可靠统一增益收益，正式配置保持`natural_mic + stable`；仅落地确定性时序/生命周期/诊断修复 |
+| 分轮诊断 | 完成 | Debug显式完整诊断、四类PCM、统一session/turn时间轴、容量/保留期和一键严格导出；日常`diag off` |
+| 本地评测页 | 完成 | 127.0.0.1试听、筛选、多模型文本和人工标注；浏览器及HTTP测试PASS，未以伪标注阻塞交付 |
+| vivo部署与受控验收 | 完成 | 18/18 Android、9/9 Python、vivo Mock 33.8秒、物理KWS 7/7、数字PCM与flush回归PASS；恢复正常监听和原配置 |
+| 真人验收 | NOT TESTED | 真人CER/语义、1米20轮、距离唤醒、首句完整、重复率、8小时误唤醒及长时温升均需真人/长期使用验证 |
+
+### 数据口径与听觉结论
+
+- 62个精确raw按来源分栏：36个真实单轮raw/proc、15个`audio_inject`单轮raw/proc、11个真实recent精确raw；真实且带云端转录的raw/proc对照36个。多轮拼接会话不冒充单轮，人工参考文本为0，不统计真人CER。
+- “听不到”的已证实代码风险：采集启动首帧竞态、视觉音量尾窗额外阻塞上行、首轮`stay_quiet`误停新讲话；均已修复。历史另筛出188条未接受但含Silero/本地清晰内容候选，只是复核线索，不等于188次真人漏检。
+- “听错”的线索：raw整体电平偏低；proc中位RMS增加27.4089dB、活跃帧中位增益17.9753dB，20对削波增加；52条精确轮次/独立segment双模型文本显著变化，27条本地一致而云端不同候选。无人工真值时不宣称云端错误率或本地纠错率。
+- 上传证据：本轮数字注入源PCM在proc中逐字节完整，独立segment的proc缩短超过100ms为0；但历史proc只表示尝试提交、新proc只表示本地WebSocket队列接受，均不证明云端逐字节接收。
+- A/B未支持盲改生产音频参数：固定2×的中位原文本距离最小但无真值；DeepFilterNet直接处理低电平raw出现78/100近静音幻觉候选，不采用。物理TTS原音/2×的SenseVoice CER均0.05，4×升至0.15；AGC只改善Paraformer（0.25→0.15）。
+
+### 修复、GPU与设备证据
+
+- Android：启动前初始化回调/上行缓冲；播放尾窗按AudioTrack播放头并用代次处理flush；拒收帧不再计入sent/proc；无usage挂起按seq判断；重复done保留create失败重试与续答边界；PCM16削波统计修正；采集队列改AtomicInteger。
+- GPU：RTX 3060 Ti 8GB、PyTorch 2.6.0+cu124。累计非缓存吞吐SenseVoice 78.1034×、Paraformer 23.2935×实时；32条人声基准和显存详见外部`gpu_benchmark.json`。Whisper large-v3-turbo下载受阻，**NOT TESTED**且未纳入结果。
+- 真机：`s1155`数字PCM完整；`s1157`在flush后完成第二个两轮Mock会话，raw/proc/assistant/played全部严格导出，playing状态清除。最终`LOCAL_LISTENING`、KWS已加载、`natural_mic/stable`、`audio_test=false`、`inject_only=false`、half-duplex开启；当前显示的上次provider为Mock，无活动云端会话。
+- 完整外部报告：`PHASE106_REPORT.md`；资产/质量/配对/对照CSV、100条回归集、波形频谱、A/B、物理TTS、GPU日志和试听标注页均保存在仓库外。新增付费API调用0，手机正式对话不依赖PC/GPU。
+
 
 ## 2026-12-30 Phase 10.5 历史真实录音全量回放与声纹优化
 

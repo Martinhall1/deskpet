@@ -49,11 +49,14 @@ class AudioEngine(private val ctx: Context) {
     @Volatile var onPlayStart: ((Long) -> Unit)? = null
     /** 首次观察到 AudioTrack playbackHeadPosition 推进；回调时机略晚于硬件实际出声。 */
     @Volatile var onPlaybackHead: ((Long) -> Unit)? = null
-    /** Phase 7.2 实际播放结束回调：队列播空且电平衰减到静音（约等于扬声器播完）。 */
+    /** 实际被AudioTrack接受的PCM（播放线程，调用方仅允许快速拷贝/入队）。 */
+    @Volatile var onPlayedFrame: ((ByteArray, Int) -> Unit)? = null
+    /** 实际播放结束回调：软件队列播空且AudioTrack播放头追平已写入帧。 */
     @Volatile var onPlayEnd: ((Long) -> Unit)? = null
     /** 本次会话写入 AudioTrack 的总字节数（PCM16/24k：48 字节 = 1ms）。 */
     @Volatile var writtenBytes: Long = 0L
         private set
+    private val playbackWriteClock = PlaybackWriteClock()
 
     @Volatile var aecEnabled = false
         private set
@@ -179,7 +182,7 @@ class AudioEngine(private val ctx: Context) {
     /** Phase 7.13：上行原始噪声底（仅高于底噪的帧才放大，避免环境噪声被一起放大）。 */
     private var upRawFloor = 0.0
 
-    fun start(): Boolean {
+    fun start(bufferInitially: Boolean = false): Boolean {
         if (running) return true
         // 每次开会话读取一次运行时播放增益（Debug 调参后无需重装）
         outputGain = DevConfig.float(ctx, "output_gain", 1f).coerceIn(0.5f, 3f)
@@ -286,7 +289,7 @@ class AudioEngine(private val ctx: Context) {
 
         running = true
         uploading = false
-        buffered = false
+        buffered = bufferInitially
         firstFrameAtElapsed = 0L
         lastFrameAtElapsed = 0L
         outputMuted = false
@@ -301,6 +304,7 @@ class AudioEngine(private val ctx: Context) {
         staleDropped = 0
         localBargeCount = 0
         writtenBytes = 0L
+        playbackWriteClock.onFlush()
         playbackHeadPending = true
         upRawFloor = 0.0
         agcGain = 1f
@@ -380,11 +384,14 @@ class AudioEngine(private val ctx: Context) {
             queue.clear()
         }
         val trk = track
-        try {
-            trk?.pause()
-            trk?.flush()
-            trk?.play()
-        } catch (_: Exception) {
+        synchronized(playbackWriteClock) {
+            try {
+                trk?.pause()
+                trk?.flush()
+                trk?.play()
+                playbackWriteClock.onFlush()
+            } catch (_: Exception) {
+            }
         }
         isPlaying = false
         level = 0f
@@ -612,10 +619,7 @@ class AudioEngine(private val ctx: Context) {
                 // Phase 9.4：播放期间不回放软件增益——MIC 模式下增益高达 10x，
                 // 会把扬声器回声放大 10 倍上传云端并淹没问题帧（回声自激主因之一）
                 if (!playingNow && agcGain > 1.05f) applyGain(buf, n, agcGain)
-                for (i in 0 until n) {
-                    val v = buf[i].toInt()
-                    if (v >= 32700 || v <= -32700) clippedSamples++
-                }
+                clippedSamples += countClippedPcm16(buf, n)
                 rawMaxSinceLog = maxOf(rawMaxSinceLog, rawPeak)
                 peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
                 framesSinceLog++
@@ -663,13 +667,14 @@ class AudioEngine(private val ctx: Context) {
                 }
                 val data = chunk
                 if (data == null) {
-                    // 队列空了：进入静默，标记停止播放并让音量自然衰减（眼睛随之回落）
+                    // 视觉音量可以缓慢回落，但半双工上行只能由实际播放头位置门控。
+                    // 旧逻辑用 level 衰减兼作播放状态，最坏会在可听播放结束后再阻塞上行约两秒。
                     level *= 0.8f
-                    if (level < 0.02f) {
+                    if (level < 0.02f) level = 0f
+                    val remainingMs = remainingPlaybackMs(playbackWriteClock.currentGenerationBytes(), trk.playbackHeadPosition)
+                    if (remainingMs <= 0L) {
                         val wasPlaying = isPlaying
-                        level = 0f
                         isPlaying = false
-                        // Phase 7.2：真正播完（队列空 + 音量衰减到静音）时回调，用于统计实际播放时长
                         if (wasPlaying) {
                             try {
                                 onPlayEnd?.invoke(SystemClock.elapsedRealtime())
@@ -687,8 +692,20 @@ class AudioEngine(private val ctx: Context) {
                 val wasPlaying = isPlaying
                 try {
                     if (outputGain != 1f) applyGain(data, data.size, outputGain)
-                    trk.write(data, 0, data.size)
-                    writtenBytes += data.size
+                    val wrote = synchronized(playbackWriteClock) {
+                        val count = trk.write(data, 0, data.size)
+                        if (count > 0) {
+                            writtenBytes += count
+                            playbackWriteClock.onWritten(count)
+                        }
+                        count
+                    }
+                    if (wrote > 0) {
+                        try {
+                            onPlayedFrame?.invoke(data, wrote)
+                        } catch (_: Exception) {
+                        }
+                    }
                     if (epoch != outputEpoch || outputMuted) {
                         // 写入期间被打断：这一帧可能仍被播放，但不再计入播放状态
                         staleDropped++

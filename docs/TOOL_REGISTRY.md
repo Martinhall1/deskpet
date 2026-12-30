@@ -149,3 +149,24 @@
 | `python tools/phase99/p991_physical.py --suite close` | stable 播放中外部关闭口令、自然收尾、自身复述文本抑制；先预热音箱和一条音频链路 | 6/7 PASS + NCC 分支 NOT TESTED |
 
 物理脚本结束后恢复原音量、关闭测试会话并恢复严格待机，不建立真实云端会话。
+
+## Phase 10.6 听觉分析与诊断（2026-12-30）
+
+| 工具/入口 | 用途 | 验证状态 |
+|---|---|---|
+| `voice-analysis/setup.ps1` | 幂等创建/更新独立Python 3.10环境、CUDA 12.4 PyTorch及项目依赖，并执行GPU自检 | 实跑PASS，依赖已满足、CUDA矩阵计算PASS |
+| `voice-analysis/.venv/Scripts/python.exe -m voice_analysis.cli env` | 检查GPU/CUDA、Python与语音依赖 | RTX 3060 Ti + CUDA 12.4 PASS |
+| 同一CLI `inventory` | 全量音频索引、内容去重、真实/测试分类、云端文本配对；默认输出仓库外 `22-手机宠物-data/voice-analysis/run` | PASS；原始文件只读 |
+| 同一CLI `quality` / `paired-quality` / `vad` | 全量信号质量、raw/proc逐帧增益与截断、Silero有效人声估计 | PASS，支持缓存与断点续跑 |
+| 同一CLI `asr --models sensevoice,paraformer` | 真实raw/proc双模型GPU识别；默认仅真实数据，`--include-test`才纳入测试 | 两模型全量0错误；约1GB显存 |
+| 同一CLI `benchmark --items 32` | Silero确认人声批次的冷/热GPU批量性能、RTF和显存 | PASS；排除缓存命中 |
+| 同一CLI `compare` / `evidence` / `timeline` | 多模型与云端对照、去重证据、拆轮/提前回答/回采/重复候选 | PASS；无人工参考不统计真实CER |
+| 同一CLI `experiment --deep-filter` + `ab-report` | 固定增益、当前/实验AGC、平滑限幅、DeepFilterNet A/B | 100条×8变体完成；不自动选择生产参数 |
+| 同一CLI `physical-eval` | 已知TTS脚本的物理播放识别CER，与真人CER分开 | 5脚本×6变体完成 |
+| 同一CLI `plots` / `serve` / `report` | 波形频谱、127.0.0.1试听标注页、生成仓库外完整报告 | 浏览器与合成HTTP标注测试PASS |
+| `python tools/p106_audio_regression.py` | vivo数字PCM完整上传、播放中flush后第二次Mock、四类音频严格导出；自动恢复配置 | PASS，零云端费用 |
+| `python tools/phase7/capture_tool.py diag on|off` | Debug显式完整诊断开关（含实际AudioTrack PCM） | PASS；日常保持off |
+| `python tools/phase7/capture_tool.py latest` | 导出最近已结束会话的轮次、事件和raw/proc/assistant/played，校验adb、字节数、RIFF/data | PASS（s1141、s1154、s1155、s1157） |
+| `docs/VOICE_AUDIO_CHAIN_PHASE106.md` | 麦克风至云端完整代码审查、已修复与未根治边界 | 已完成 |
+
+模型缓存默认在纯英文用户目录；真实音频、识别正文、标注、模型权重、私人报告与A/B产物均不提交Git。Whisper large-v3-turbo下载受阻，当前为可选后端 **NOT TESTED**，不计入双模型结论。

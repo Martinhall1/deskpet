@@ -87,6 +87,13 @@ def main() -> None:
     commands.add_parser("evidence")
     commands.add_parser("ab-report")
     commands.add_parser("timeline")
+    commands.add_parser("deep-review")
+    deep_experiment = commands.add_parser("deep-experiment")
+    deep_experiment.add_argument("--device", default="cuda:0")
+    deep_experiment.add_argument("--per-source-per-level", type=int, default=8)
+    deep_experiment.add_argument("--deep-filter", action="store_true")
+    commands.add_parser("deep-plots")
+    commands.add_parser("deep-package")
     compare = commands.add_parser("compare")
     compare.add_argument("--max-regression", type=int, default=100)
     serve = commands.add_parser("serve")
@@ -144,6 +151,18 @@ def main() -> None:
     elif args.command == "timeline":
         from .timeline import run_timeline
         run_timeline(output)
+    elif args.command == "deep-review":
+        from .deep_review import run_deep_review
+        run_deep_review(output)
+    elif args.command == "deep-experiment":
+        from .deep_experiment import run_deep_experiment
+        run_deep_experiment(output, args.device, args.per_source_per_level, args.deep_filter)
+    elif args.command == "deep-plots":
+        from .deep_plots import run_deep_plots
+        run_deep_plots(output)
+    elif args.command == "deep-package":
+        from .deep_package import run_deep_package
+        run_deep_package(output)
     elif args.command == "compare":
         build_comparison(output, args.max_regression)
     elif args.command == "serve":

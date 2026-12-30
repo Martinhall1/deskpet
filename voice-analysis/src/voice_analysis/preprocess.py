@@ -34,7 +34,8 @@ def fixed_gain(samples: np.ndarray, gain: float, smooth_limit: bool = True) -> n
 
 
 def android_agc(samples: np.ndarray, rate: int = 16000, agc_max: float = 24.0,
-                target: float = 7000.0, initial_noise_floor: float | None = None) -> tuple[np.ndarray, list[float]]:
+                target: float = 7000.0, initial_noise_floor: float | None = None,
+                hard_clip: bool = True) -> tuple[np.ndarray, list[float]]:
     """逐20ms复刻当前无播放期软件AGC，用于同源离线对照，不代表系统AEC/NS。"""
     source = np.round(samples.astype(np.float64) * 32768).astype(np.int32)
     output = source.copy()
@@ -56,7 +57,8 @@ def android_agc(samples: np.ndarray, rate: int = 16000, agc_max: float = 24.0,
             noise_floor = max(noise_floor, 8.0)
         gain += (want - gain) * 0.25
         if gain > 1.05:
-            output[start:start + len(frame)] = np.clip((frame * gain).astype(np.int32), -32768, 32767)
+            gained = (frame * gain).astype(np.int32)
+            output[start:start + len(frame)] = np.clip(gained, -32768, 32767) if hard_clip else gained
         gains.append(gain)
     return (output / 32768.0).astype(np.float32), gains
 

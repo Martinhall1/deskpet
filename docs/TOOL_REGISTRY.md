@@ -170,3 +170,16 @@
 | `docs/VOICE_AUDIO_CHAIN_PHASE106.md` | 麦克风至云端完整代码审查、已修复与未根治边界 | 已完成 |
 
 模型缓存默认在纯英文用户目录；真实音频、识别正文、标注、模型权重、私人报告与A/B产物均不提交Git。Whisper large-v3-turbo下载受阻，当前为可选后端 **NOT TESTED**，不计入双模型结论。
+
+## Phase 10.6.1 深度诊断与独立审查（2026-12-30）
+
+| 工具/入口 | 用途 | 验证状态 |
+|---|---|---|
+| 同一CLI `deep-review` | 逐条关联36对raw/proc、27条模型分歧、52条预处理变化、188条未接受候选及重复/纠错事件链 | PASS；输出`phase1061/` CSV/JSON，缺证据字段保留未知 |
+| 同一CLI `deep-experiment --deep-filter` | 低/正常/高电平的原始、生产AGC、cap4/8、固定2/4/8、软限幅及DeepFilterNet双模型对照 | PASS；34条原始×10变体=340条，SenseVoice/Paraformer各340次、错误0；高档仅2条，不推广统计 |
+| 同一CLI `deep-plots` | 36对逐条波形/时频谱/Welch功率谱及音量、增益、削波、SNR、分歧与失败时间轴图 | PASS；36张逐对图+分布图 |
+| 同一CLI `deep-package` | 生成33案例/优先20条独立ZIP；无损音频、报告、CSV、图表、源码、静态标注页；路径/密钥/断链/CRC/大小/SHA256校验 | PASS；资料仅仓库外，不上传、不提交Git |
+| ZIP内`06_试听页面/serve.py` | 仅127.0.0.1的静态Range服务器，支持冷加载音频seek | Range 206实测PASS；独立Chrome冷切换1.286s→2.5秒后3.702s，连续播放、seeking=false |
+| `voice-analysis/.venv/Scripts/python.exe -m pytest -q` | 语音分析、AGC未限幅输出接软限幅及既有Web回归 | 10/10 PASS |
+
+试听页原始振幅与EBU R128 LUFS等响度对照分离；标注仅localStorage及用户显式导出，不向外部网络发送。前三次旧方案冷加载验证失败后，已根据CDP证据改为seekable检查+Range服务器，不以未通过版本冒充完成。

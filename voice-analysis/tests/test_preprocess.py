@@ -30,3 +30,16 @@ def test_experimental_fixed_floor_agc_amplifies_quiet_tone():
     assert np.isfinite(result).all()
     assert max(gains) > 1
     assert np.sqrt(np.mean(result ** 2)) > np.sqrt(np.mean(samples ** 2))
+
+
+def test_unclipped_agc_can_feed_soft_limiter():
+    quiet = np.sin(np.arange(16000) * 0.1) * 0.01
+    sudden_loud = np.sin(np.arange(320) * 0.1) * 0.15
+    samples = np.concatenate([quiet, sudden_loud]).astype(np.float32)
+    unclipped, gains = android_agc(samples, initial_noise_floor=8, hard_clip=False)
+    limited = fixed_gain(unclipped, 1)
+    assert max(gains) > 1
+    assert np.max(np.abs(unclipped)) > 1
+    assert np.isfinite(limited).all()
+    assert np.max(np.abs(limited)) < np.max(np.abs(unclipped))
+    np.testing.assert_allclose(np.max(np.abs(limited)), 0.98, atol=1e-6)

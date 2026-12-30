@@ -1,10 +1,10 @@
 # 项目进度
 
-更新时间：2026-12-30（Phase 10.7 工程修复与主要验证完成，最终物理回归/归档进行中）
+更新时间：2026-12-30（Phase 10.7 工程修复与验证完成；物理KWS/关闭词遗留项见下）
 
 ## 2026-12-30 Phase 10.7 音频采集、动态增益与上行可靠性
 
-Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`，本地及origin/github一致。10.7代码提交待最终验收后填写；保留用户既有`.trae/rules/project_rules.md`修改且不纳入提交。
+Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`。10.7主体提交：`09e5593d47ba70274cd86dfb23e9d33f7a4a7d35`；最终交付提交以本轮main记录为准。保留用户既有`.trae/rules/project_rules.md`修改且不纳入提交。
 
 ### 已落地修复
 
@@ -25,9 +25,9 @@ Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`，�
 
 ### 当前边界与交付状态
 
-- 生产保持`natural_mic + stable + legacy_safe`；最新版已部署vivo并恢复正常唤醒监听。双远程提交及审查ZIP在最终收尾更新。
+- 生产保持`natural_mic + stable + legacy_safe`；最新版已部署vivo并恢复正常唤醒监听。双远程同步在交付收尾执行。
 - 真人1米唤醒率、有效讲话检测、首句完整率、20轮重复率、真人CER、点击声/自然度和真实云端逐字节接收均**NOT TESTED**；Mock/离线回放不替代这些指标。
-- 完整报告、CSV、图表和试听音频仅保存在仓库外`22-手机宠物-data/voice-analysis/run/phase107/`；`Duoduo_Phase10.7_Review.zip`尚未生成，不提交Git。
+- 完整报告、CSV、图表和试听音频仅保存在仓库外`22-手机宠物-data/voice-analysis/run/phase107/`；审查ZIP使用89文件白名单，断链/禁带/CRC检查通过，仅保存在仓库外，不提交Git。
 
 ## 2026-12-30 Phase 10.6.1 真实听觉问题深度诊断
 

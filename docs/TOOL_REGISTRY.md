@@ -194,6 +194,6 @@
 | `python tools/p107_timeline_audit.py` | 7组历史raw/proc的20ms包络互相关及交接事件复核 | 6组高置信复现；s943数值相同但峰间隔不足，标不可靠 |
 | `voice uplinkreject <0..3>` / `voice uplinkhold on|off` / `voice uplinkresume` | 仅Debug：WebSocket拒收、ready/flush保持与恢复故障注入 | vivo PASS；Release无DebugReceiver入口 |
 | `python tools/dev.py config set input_agc_mode <legacy_safe\|asymmetric\|asymmetric_soft\|bypass>` | AGC新旧策略切换与回滚；legacy仅限离线复现 | vivo切换/回滚PASS，legacy拒收；`python tools/p107_device_regression.py --config-only` |
-| `python tools/p107_review_package.py --commit <hash>` | 白名单生成仓库外Duoduo_Phase10.7_Review.zip，路径/禁带类型/断链/CRC/SHA256校验 | NOT TESTED（最终提交后生成） |
+| `python tools/p107_review_package.py --commit <hash>` | 白名单生成仓库外Duoduo_Phase10.7_Review.zip，路径/禁带类型/断链/CRC/SHA256校验 | PASS；89文件，断链0，CRC正常，仅本地保存 |
 
 `proc.wav`为实时处理帧（数字注入隔离时仅注入源）；`uplink.wav`仅记录WebSocket本地接受PCM；完整Debug诊断新增`*_frames.jsonl`。pre/handoff不再混入实时proc，历史长度差和互相关偏移不得解释为网络RTT或真实丢帧。

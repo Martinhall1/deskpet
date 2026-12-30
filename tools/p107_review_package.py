@@ -76,6 +76,7 @@ def main() -> int:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
+    (staging / "02_data").mkdir(parents=True, exist_ok=True)
     for relative in SOURCES + TESTS:
         target = staging / "01_source" / relative
         target.parent.mkdir(parents=True, exist_ok=True)

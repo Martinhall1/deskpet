@@ -4,7 +4,7 @@
 
 ## 2026-12-30 Phase 10.7 音频采集、动态增益与上行可靠性
 
-Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`。10.7主体提交：`09e5593d47ba70274cd86dfb23e9d33f7a4a7d35`；最终交付提交以本轮main记录为准。保留用户既有`.trae/rules/project_rules.md`修改且不纳入提交。
+Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`。Phase10.7代码及审查包提交：`d33fe1509d68d35873b51a969eefbd42545ca43a`；后续仅文档交付记录见main。保留用户既有`.trae/rules/project_rules.md`修改且不纳入提交。
 
 ### 已落地修复
 
@@ -25,7 +25,7 @@ Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`。10
 
 ### 当前边界与交付状态
 
-- 生产保持`natural_mic + stable + legacy_safe`；最新版已部署vivo并恢复正常唤醒监听。双远程同步在交付收尾执行。
+- 生产保持`natural_mic + stable + legacy_safe`；最新版已部署vivo并恢复正常唤醒监听。origin/main及github/main已同步并直接核验远程哈希。
 - 真人1米唤醒率、有效讲话检测、首句完整率、20轮重复率、真人CER、点击声/自然度和真实云端逐字节接收均**NOT TESTED**；Mock/离线回放不替代这些指标。
 - 完整报告、CSV、图表和试听音频仅保存在仓库外`22-手机宠物-data/voice-analysis/run/phase107/`；审查ZIP使用89文件白名单，断链/禁带/CRC检查通过，仅保存在仓库外，不提交Git。
 

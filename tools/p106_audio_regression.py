@@ -109,12 +109,12 @@ def main():
         results["flush_second_session_half_duplex"] = completed.get("half_duplex") is True
         dbg(adb, serial, "voice stop")
         exported = export_latest()
-        results["flush_export_four_audio_kinds"] = sorted(exported["audio"])
+        results["flush_export_five_audio_kinds"] = sorted(exported["audio"])
         results["flush_export_session"] = exported["session_id"]
         results["pass"] = (results["digital_pcm_complete_in_proc"] is True
                            and results["flush_second_session_turns"] >= 2
                            and results["flush_second_session_playing_cleared"] is True
-                           and len(results["flush_export_four_audio_kinds"]) == 4)
+                           and len(results["flush_export_five_audio_kinds"]) == 5)
     finally:
         for cmd in ("voice stop", "voice audiotest off", "voice injectonly off", "capture diag off",
                     "interrupt mode stable", "audio profile natural_mic", "wake on"):

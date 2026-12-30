@@ -127,9 +127,12 @@ class MockRealtimeProvider : RealtimeProvider {
 
     override fun close() {
         running = false
+        val callback = listener
         listener = null
         thread?.interrupt()
         thread = null
+        // 与真实供应商一致：连接关闭必须通知状态机，调试拒收才能验证重连恢复。
+        callback?.onClosed("client_close")
     }
 
     private fun tone(ms: Int): ByteArray {

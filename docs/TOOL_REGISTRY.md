@@ -183,3 +183,17 @@
 | `voice-analysis/.venv/Scripts/python.exe -m pytest -q` | 语音分析、AGC未限幅输出接软限幅及既有Web回归 | 10/10 PASS |
 
 试听页原始振幅与EBU R128 LUFS等响度对照分离；标注仅localStorage及用户显式导出，不向外部网络发送。前三次旧方案冷加载验证失败后，已根据CDP证据改为seekable检查+Range服务器，不以未通过版本冒充完成。
+
+## Phase 10.7 AGC与上行可靠性（2026-12-30）
+
+| 工具/入口 | 用途 | 验证状态 |
+|---|---|---|
+| `python tools/run_jvm_tests.py` | Gradle编译后直接JDK/JUnit，绕过中文路径worker类加载问题；覆盖AGC极值、交接FIFO、拒收/乱序/跨会话/并发flush/flush中取消 | 54/54 PASS；不把编译成功当测试通过 |
+| `voice-analysis/.venv/Scripts/python.exe tools/p107_agc_replay.py` | 36条真实原始PCM×8变体；共用生产Kotlin SoftwareAgc，逐帧CSV、双ASR、低音量分组、图表与本地试听 | 288输出，双模型各288结果；无人工真值不统计真人CER |
+| `python tools/p107_device_regression.py` | vivo Mock正常/拒收重连/ready延迟/容量+超时/安静/隐私/旧注入线程隔离及natural_mic精确帧关联 | 8场景PASS；零付费，异常输入实际注入 |
+| `python tools/p107_timeline_audit.py` | 7组历史raw/proc的20ms包络互相关及交接事件复核 | 6组高置信复现；s943数值相同但峰间隔不足，标不可靠 |
+| `voice uplinkreject <0..3>` / `voice uplinkhold on|off` / `voice uplinkresume` | 仅Debug：WebSocket拒收、ready/flush保持与恢复故障注入 | vivo PASS；Release无DebugReceiver入口 |
+| `python tools/dev.py config set input_agc_mode <legacy_safe\|asymmetric\|asymmetric_soft\|bypass>` | AGC新旧策略切换与回滚；legacy仅限离线复现 | vivo切换/回滚PASS，legacy拒收；`python tools/p107_device_regression.py --config-only` |
+| `python tools/p107_review_package.py --commit <hash>` | 白名单生成仓库外Duoduo_Phase10.7_Review.zip，路径/禁带类型/断链/CRC/SHA256校验 | NOT TESTED（最终提交后生成） |
+
+`proc.wav`为实时处理帧（数字注入隔离时仅注入源）；`uplink.wav`仅记录WebSocket本地接受PCM；完整Debug诊断新增`*_frames.jsonl`。pre/handoff不再混入实时proc，历史长度差和互相关偏移不得解释为网络RTT或真实丢帧。

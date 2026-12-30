@@ -356,8 +356,14 @@ def cmd_latest(args):
     except Exception as exc:
         print(json.dumps({'ok': False, 'session_id': session, 'error': str(exc), 'audio': audio}, ensure_ascii=False))
         return 1
+    timeline = result.get('timeline') or {}
+    timeline_path = None
+    if timeline.get('exists'):
+        timeline_path = os.path.join(out_dir, 'frames.jsonl')
+        pull_checked(device_root + '/' + timeline['relative_path'], timeline_path, timeline.get('bytes'))
     summary = {'ok': True, 'session_id': session, 'turn_count': result.get('turn_count'),
-               'event_count': result.get('event_count'), 'directory': out_dir, 'audio': audio}
+               'event_count': result.get('event_count'), 'directory': out_dir, 'audio': audio,
+               'timeline': timeline_path}
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     return 0
 

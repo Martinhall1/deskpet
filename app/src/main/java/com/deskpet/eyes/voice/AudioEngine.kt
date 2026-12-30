@@ -36,10 +36,12 @@ class AudioEngine(private val ctx: Context) {
         private const val MAX_QUEUE_CHUNKS = 60 // 约 1.2s，超过则丢弃最旧的音频，控制延迟
     }
 
-    /** 采集到一帧 16k PCM16（回调在采集线程，禁止阻塞）。 */
-    var onInput: ((ByteArray, Int) -> Unit)? = null
-    /** Phase 7.10：原始麦克风帧（软件增益前，回调在采集线程，调用方必须快速拷贝/入队，禁止阻塞）。 */
-    @Volatile var onRawFrame: ((ByteArray, Int) -> Unit)? = null
+    /** 采集到一帧 16k PCM16；返回值表示已进入上行 FIFO 或 WebSocket 本地队列。 */
+    var onInput: ((ByteArray, Int, AudioFrameMetadata) -> Boolean)? = null
+    /** 原始麦克风帧；元数据对象仅回调期间有效。 */
+    @Volatile var onRawFrame: ((ByteArray, Int, AudioFrameMetadata) -> Unit)? = null
+    /** 每帧软件处理后 PCM，不论是否被播放/隐私门控，供同源 raw/proc 逐帧关联。 */
+    @Volatile var onProcessedFrame: ((ByteArray, Int, AudioFrameMetadata) -> Unit)? = null
     /** Phase 9.9：处理后麦克帧，供 stable 播放期本地 KWS 使用；不代表允许上传。 */
     @Volatile var onMicFrame: ((ByteArray, Int) -> Unit)? = null
 
@@ -177,16 +179,33 @@ class AudioEngine(private val ctx: Context) {
     @Volatile private var outputEpoch = 0
     @Volatile private var responseStartedAt = 0L
     @Volatile private var lastBargeAt = 0L
-    /** 上行软件增益（自适应，1.0 表示不放大）。 */
-    @Volatile private var agcGain = 1f
-    /** Phase 7.13：上行原始噪声底（仅高于底噪的帧才放大，避免环境噪声被一起放大）。 */
-    private var upRawFloor = 0.0
+    private val softwareAgc = SoftwareAgc(AgcConfig(), AgcMode.LEGACY_SAFE)
+    @Volatile var agcMode: AgcMode = AgcMode.LEGACY_SAFE
+        private set
+    @Volatile var captureGeneration: Int = 0
+        private set
+    @Volatile var lastCapturedFrameSequence: Long = 0L
+        private set
+    private var agcProtectedSamples = 0L
+    private var agcSoftLimitedSamples = 0L
+    private var agcProcessNanosTotal = 0L
+    private var agcProcessNanosMax = 0L
 
     fun start(bufferInitially: Boolean = false): Boolean {
         if (running) return true
         // 每次开会话读取一次运行时播放增益（Debug 调参后无需重装）
         outputGain = DevConfig.float(ctx, "output_gain", 1f).coerceIn(0.5f, 3f)
         softAgcEnabled = DevConfig.bool(ctx, "input_soft_agc", true)
+        agcMode = if (softAgcEnabled) AgcMode.from(
+            DevConfig.string(ctx, "input_agc_mode", AgcMode.LEGACY_SAFE.id)
+        ) else AgcMode.BYPASS
+        // LEGACY 仅允许离线复现；生产配置即使误写也自动落到安全策略。
+        if (agcMode == AgcMode.LEGACY) agcMode = AgcMode.LEGACY_SAFE
+        softwareAgc.config = AgcConfig(maxGain = profile.agcMax, targetPeak = profile.agcTarget)
+        softwareAgc.mode = agcMode
+        softwareAgc.reset()
+        captureGeneration++
+        lastCapturedFrameSequence = 0L
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         // 不用 MODE_IN_COMMUNICATION：它会把输出强制路由到听筒，桌面场景根本听不清
         am.mode = AudioManager.MODE_NORMAL
@@ -306,8 +325,11 @@ class AudioEngine(private val ctx: Context) {
         writtenBytes = 0L
         playbackWriteClock.onFlush()
         playbackHeadPending = true
-        upRawFloor = 0.0
-        agcGain = 1f
+        softwareAgc.reset()
+        agcProtectedSamples = 0L
+        agcSoftLimitedSamples = 0L
+        agcProcessNanosTotal = 0L
+        agcProcessNanosMax = 0L
         startCapture(rec, frameBytes)
         startPlayer(trk)
         return true
@@ -414,7 +436,7 @@ class AudioEngine(private val ctx: Context) {
             "unavailable"
         }
         val clipPct = if (captureSamples > 0) clippedSamples * 100.0 / captureSamples else 0.0
-        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"local_barge_in":$localBargeIn,"output_muted":$outputMuted,"stale_dropped":$staleDropped,"echo_baseline":$echoBaseline,"barge_count":$localBargeCount,"last_barge_peak":$lastBargePeak,"last_barge_echo":$lastBargeEcho,"last_barge_confirm_ms":$lastBargeConfirmMs,"last_stop_ms":$lastStopMs,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
+        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_mode":"${agcMode.id}","agc_protected_samples":$agcProtectedSamples,"agc_soft_limited_samples":$agcSoftLimitedSamples,"agc_process_avg_us":${if (captureSamples > 0) agcProcessNanosTotal / 1000 * (SAMPLE_RATE_IN * FRAME_MS / 1000) / captureSamples else 0},"agc_process_max_us":${agcProcessNanosMax / 1000},"capture_generation":$captureGeneration,"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"local_barge_in":$localBargeIn,"output_muted":$outputMuted,"stale_dropped":$staleDropped,"echo_baseline":$echoBaseline,"barge_count":$localBargeCount,"last_barge_peak":$lastBargePeak,"last_barge_echo":$lastBargeEcho,"last_barge_confirm_ms":$lastBargeConfirmMs,"last_stop_ms":$lastStopMs,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
     }
 
     private fun sourceName(src: Int): String = when (src) {
@@ -454,6 +476,9 @@ class AudioEngine(private val ctx: Context) {
                 return@Thread
             }
             val buf = ByteArray(frameBytes)
+            val frameMeta = AudioFrameMetadata()
+            var frameSequence = 0L
+            var nextPcmSample = 0L
             var framesSinceLog = 0
             var peakSinceLog = 0
             var rawMaxSinceLog = 0
@@ -477,9 +502,25 @@ class AudioEngine(private val ctx: Context) {
                 // 0 表示硬件/隐私开关层面就是静音，非 0 但服务端不响应则是格式或灵敏度问题。
                 val rawPeak = updateInputLevel(buf, n)
                 lastRawPeak = rawPeak
-                // Phase 7.10：先记录增益前原始帧（供采集/远场分析），不影响后续处理
+                frameSequence++
+                lastCapturedFrameSequence = frameSequence
+                frameMeta.captureGeneration = captureGeneration
+                frameMeta.frameSequence = frameSequence
+                frameMeta.capturedAtMonoMs = frameAt
+                frameMeta.pcmStartSample = nextPcmSample
+                frameMeta.sampleCount = n / 2
+                frameMeta.source = "realtime"
+                frameMeta.rawPeak = rawPeak
+                frameMeta.playing = isPlaying && !outputMuted
+                frameMeta.buffered = buffered
+                frameMeta.gated = false
+                frameMeta.queued = false
+                frameMeta.webSocketAccepted = false
+                frameMeta.dropReason = ""
+                nextPcmSample += n / 2
+                // 先记录增益前原始帧；拷贝避免后续原地 AGC 修改。
                 try {
-                    onRawFrame?.invoke(buf.copyOf(n), n)
+                    onRawFrame?.invoke(buf.copyOf(n), n, frameMeta)
                 } catch (_: Exception) {
                 }
                 if (rawPeak > peakHold) peakHold = rawPeak
@@ -591,40 +632,30 @@ class AudioEngine(private val ctx: Context) {
                         // Phase 9.4：播放结束的瞬间把 AGC 增益重置——冻结期高达 24x 的增益
                         // 若继续作用，会把回声尾部/环境噪声放大 24 倍上传，诱发云端 VAD 误触发
                         if (echoSeeded) {
-                            agcGain = 1f
-                            upRawFloor = 0.0
+                            softwareAgc.reset()
                         }
                         echoSeeded = false
                         echoCalibrated = false
                         micRingN = 0L
                     }
                 }
-                // 软件增益：按当前 AudioProfile 的上限/目标电平把过小输入拉回云端 VAD 能感知的电平
-                val agcMax = profile.agcMax
-                val agcTarget = profile.agcTarget
-                // 播放期间冻结 AGC：避免把扬声器回声一起放大，导致回声基线与门限被抬高
-                if (softAgcEnabled && !playingNow) {
-                    // Phase 7.13：只放大显著高于原始底噪的帧（远场小声 raw 50~150 也能被放大；安静/噪声环境不抬高底噪）
-                    if (upRawFloor <= 0.0) upRawFloor = maxOf(rawPeak.toDouble(), 8.0)
-                    val speechLike = rawPeak > maxOf(40.0, upRawFloor * 2.2) && rawPeak <= 6000
-                    val want = if (speechLike) (agcTarget / rawPeak).coerceIn(1f, agcMax) else 1f
-                    if (!speechLike) {
-                        upRawFloor = if (rawPeak < upRawFloor) upRawFloor * 0.9 + rawPeak * 0.1 else upRawFloor * 0.995 + rawPeak * 0.005
-                        if (upRawFloor < 8.0) upRawFloor = 8.0
-                    }
-                    agcGain += (want - agcGain) * 0.25f
-                }
-                captureGain = agcGain
-                lastGain = agcGain
-                // Phase 9.4：播放期间不回放软件增益——MIC 模式下增益高达 10x，
-                // 会把扬声器回声放大 10 倍上传云端并淹没问题帧（回声自激主因之一）
-                if (!playingNow && agcGain > 1.05f) applyGain(buf, n, agcGain)
-                clippedSamples += countClippedPcm16(buf, n)
+                // 同一 JVM/Android 实现：播放期旁路；安全策略逐采样限峰，禁止依赖最终硬截断。
+                val agcStats = softwareAgc.process(buf, n, playbackActive = playingNow)
+                captureGain = agcStats.gain
+                lastGain = agcStats.gain
+                clippedSamples += agcStats.hardClippedSamples
+                agcProtectedSamples += agcStats.peakProtectedSamples
+                agcSoftLimitedSamples += agcStats.softLimitedSamples
+                agcProcessNanosTotal += agcStats.processNanos
+                agcProcessNanosMax = maxOf(agcProcessNanosMax, agcStats.processNanos)
+                frameMeta.gain = agcStats.gain
+                frameMeta.processedPeak = agcStats.outputPeak
+                frameMeta.processNanos = agcStats.processNanos
                 rawMaxSinceLog = maxOf(rawMaxSinceLog, rawPeak)
-                peakSinceLog = maxOf(peakSinceLog, updateInputLevel(buf, n))
+                peakSinceLog = maxOf(peakSinceLog, agcStats.outputPeak)
                 framesSinceLog++
                 if (framesSinceLog >= 1000 / FRAME_MS) {
-                    Log.i(TAG, "MIC_PEAK raw=$rawPeak rawmax=$rawMaxSinceLog gain=${"%.1f".format(agcGain)} out=$peakSinceLog echo=$echoBaseline eest=$lastEchoEst ref=$lastEchoRef edelay=$echoDelayMs ncc=${"%.2f".format(lastEchoNcc)} playing=$playingNow barge=$localBargeCount profile=${profile.id}")
+                    Log.i(TAG, "MIC_PEAK raw=$rawPeak rawmax=$rawMaxSinceLog gain=${"%.1f".format(agcStats.gain)} out=$peakSinceLog echo=$echoBaseline eest=$lastEchoEst ref=$lastEchoRef edelay=$echoDelayMs ncc=${"%.2f".format(lastEchoNcc)} playing=$playingNow barge=$localBargeCount profile=${profile.id} agc=${agcMode.id} protected=$agcProtectedSamples max_us=${agcProcessNanosMax / 1000}")
                     if (peakSinceLog < 120) {
                         silentRuns++
                         if (silentRuns == 3) Log.w(TAG, "MIC_SILENT 连续 3 秒几乎无输入")
@@ -637,10 +668,17 @@ class AudioEngine(private val ctx: Context) {
                 }
                 // 本地关闭口令检测与云端上行门控完全独立：stable 播放期只喂 KWS，不上传。
                 onMicFrame?.invoke(buf, n)
-                // 半双工后备：机器人说话期间不把扬声器的声音送回去，避免自问自答
-                // Phase 9.1：buffered=true（建连中）时帧照常上抛，由 VoiceSession 有界缓存，连接就绪后按序补发
-                if ((uploading || buffered) && !(halfDuplex && isPlaying)) {
-                    onInput?.invoke(buf, n)
+                val allowed = (uploading || buffered) && !(halfDuplex && isPlaying)
+                frameMeta.gated = !allowed
+                if (allowed) {
+                    frameMeta.queued = onInput?.invoke(buf, n, frameMeta) == true
+                } else {
+                    frameMeta.dropReason = if (halfDuplex && isPlaying) "playback_gate" else "upload_gate"
+                }
+                // proc 始终对应同序号 raw；queued/ws_accepted 只描述后续阶段，不改变 proc 语义。
+                try {
+                    onProcessedFrame?.invoke(buf, n, frameMeta)
+                } catch (_: Exception) {
                 }
             }
             try {

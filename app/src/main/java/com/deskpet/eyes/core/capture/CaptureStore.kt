@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.SystemClock
 import android.util.Log
 import com.deskpet.eyes.core.domain.Ids
+import com.deskpet.eyes.voice.AudioFrameMetadata
+import com.deskpet.eyes.voice.UplinkFrame
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -317,7 +319,8 @@ object CaptureStore {
                     JSONObject().put("raw", audioPathFor(ctx, key, "raw", started))
                         .put("proc", audioPathFor(ctx, key, "proc", started))
                         .put("assistant", audioPathFor(ctx, key, "assistant", started))
-                        .put("played", audioPathFor(ctx, key, "played", started)),
+                        .put("played", audioPathFor(ctx, key, "played", started))
+                        .put("uplink", audioPathFor(ctx, key, "uplink", started)),
                 )
                 appendIndexLine(ctx, dayKey(now), JSONObject().put("type", "session_end").put("id", key)
                     .put("ended_at", now).put("meta", metaOut).toString())
@@ -527,6 +530,7 @@ object CaptureStore {
     }
 
     private val writers = HashMap<String, WavWriter>() // key: sessionKey|kind
+    private val timelineFiles = HashMap<String, File>()
     /** 声纹先于 turn 落盘时暂存；只有 insert/update 确认成功才消费。 */
     private val pendingSpeakerBackfill = PendingSpeakerBackfill<JSONObject>()
 
@@ -557,6 +561,10 @@ object CaptureStore {
                 val kind = composite.substringAfterLast('|')
                 paths.put(kind, wav.file.relativeTo(rootDir(ctx)).path.replace(File.separatorChar, '/'))
                 indexDir = wav.file.parentFile
+            }
+            timelineFiles[sessionKey]?.let {
+                paths.put("timeline", it.relativeTo(rootDir(ctx)).path.replace(File.separatorChar, '/'))
+                indexDir = it.parentFile
             }
             indexDir?.let { File(it, "${safe}_paths.json").writeText(paths.toString()) }
         } catch (_: Exception) {
@@ -622,6 +630,90 @@ object CaptureStore {
                 writeFrames++
             }
         }
+    }
+
+    /** 仅显式完整诊断开启时记录逐帧元数据；JSON 在调用线程快照，worker 只负责 IO。 */
+    fun audioFrame(ctx: Context, sessionKey: String, meta: AudioFrameMetadata) {
+        if (!fullDiagnosticsEnabled(ctx) || sessionKey.isBlank()) return
+        val data = JSONObject()
+            .put("stage", "processed").put("session_id", meta.sessionId).put("turn_id", meta.turnId)
+            .put("capture_generation", meta.captureGeneration).put("frame_sequence", meta.frameSequence)
+            .put("event_mono_ms", meta.capturedAtMonoMs).put("pcm_start_sample", meta.pcmStartSample)
+            .put("sample_count", meta.sampleCount).put("source", meta.source).put("gain", meta.gain.toDouble())
+            .put("raw_peak", meta.rawPeak).put("processed_peak", meta.processedPeak).put("playing", meta.playing)
+            .put("buffered", meta.buffered).put("gated", meta.gated).put("queued", meta.queued)
+            .put("websocket_accepted", meta.webSocketAccepted).put("drop_reason", meta.dropReason)
+            .put("process_ns", meta.processNanos)
+        appendAudioFrame(ctx, sessionKey, data)
+    }
+
+    /** pre/handoff/inject 入队事件；实时麦克帧由 processed 事件记录 queued 字段。 */
+    fun audioUplinkQueued(ctx: Context, sessionKey: String, frame: UplinkFrame) {
+        if (!fullDiagnosticsEnabled(ctx) || sessionKey.isBlank()) return
+        val data = JSONObject().put("stage", "uplink_queued").put("session_id", frame.sessionId)
+            .put("turn_id", frame.turnId).put("capture_generation", frame.captureGeneration)
+            .put("frame_sequence", frame.frameSequence).put("event_mono_ms", SystemClock.elapsedRealtime())
+            .put("captured_mono_ms", frame.capturedAtMonoMs).put("pcm_start_sample", frame.pcmStartSample)
+            .put("sample_count", frame.sampleCount).put("source", frame.source).put("gain", frame.gain.toDouble())
+            .put("raw_peak", frame.rawPeak).put("processed_peak", frame.processedPeak).put("playing", frame.playing)
+            .put("buffered", frame.wasBuffered).put("queued", true).put("websocket_accepted", false)
+        appendAudioFrame(ctx, sessionKey, data)
+    }
+
+    /** 仅记录 WebSocket 本地队列实际接受的 PCM；与处理后的 proc.wav 明确分离。 */
+    fun audioUplink(ctx: Context, sessionKey: String, bytes: ByteArray, len: Int, frame: UplinkFrame) {
+        if (!isEnabled(ctx) || sessionKey.isBlank()) return
+        val copy = bytes.copyOf(len)
+        val timeline = if (fullDiagnosticsEnabled(ctx)) JSONObject()
+            .put("stage", "websocket_accepted").put("session_id", frame.sessionId).put("turn_id", frame.turnId)
+            .put("capture_generation", frame.captureGeneration).put("frame_sequence", frame.frameSequence)
+            .put("event_mono_ms", SystemClock.elapsedRealtime()).put("captured_mono_ms", frame.capturedAtMonoMs)
+            .put("pcm_start_sample", frame.pcmStartSample).put("sample_count", frame.sampleCount)
+            .put("source", frame.source).put("gain", frame.gain.toDouble()).put("raw_peak", frame.rawPeak)
+            .put("processed_peak", frame.processedPeak).put("playing", frame.playing)
+            .put("buffered", frame.wasBuffered).put("websocket_accepted", true)
+            .put("measurement", "local_websocket_queue_not_cloud_ack") else null
+        queued.incrementAndGet()
+        worker.execute {
+            val t0 = System.currentTimeMillis()
+            try {
+                writer(ctx, sessionKey, "uplink", 16000)?.append(copy, copy.size)
+                if (timeline != null) appendAudioFrameSync(ctx, sessionKey, timeline)
+            } catch (e: Exception) {
+                writeErrors++
+            } finally {
+                queued.decrementAndGet()
+                writeMsTotal += System.currentTimeMillis() - t0
+                writeFrames++
+            }
+        }
+    }
+
+    private fun appendAudioFrame(ctx: Context, sessionKey: String, data: JSONObject) {
+        queued.incrementAndGet()
+        worker.execute {
+            try {
+                appendAudioFrameSync(ctx, sessionKey, data)
+            } catch (_: Exception) {
+                writeErrors++
+            } finally {
+                queued.decrementAndGet()
+            }
+        }
+    }
+
+    private fun appendAudioFrameSync(ctx: Context, sessionKey: String, data: JSONObject) {
+        val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val file = timelineFiles[sessionKey] ?: File(audioDir(ctx, dayKey()), "${safe}_frames.jsonl").also {
+            timelineFiles[sessionKey] = it
+        }
+        file.appendText(data.toString() + "\n")
+    }
+
+    private fun timelinePathFor(ctx: Context, sessionKey: String, startedAt: Long): String {
+        timelineFiles[sessionKey]?.let { return it.relativeTo(rootDir(ctx)).path.replace(File.separatorChar, '/') }
+        val safe = sessionKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        return "audio/${dayKey(startedAt)}/${safe}_frames.jsonl"
     }
 
     fun audioAssistant(ctx: Context, sessionKey: String, bytes: ByteArray) {
@@ -814,16 +906,20 @@ object CaptureStore {
                 }
             }
             val audio = JSONObject()
-            for (kind in listOf("raw", "proc", "assistant", "played")) {
+            for (kind in listOf("raw", "proc", "assistant", "played", "uplink")) {
                 val relative = audioPathFor(ctx, key, kind, session.getLong("started_at"))
                 val file = File(rootDir(ctx), relative)
                 audio.put(kind, JSONObject().put("relative_path", relative).put("exists", file.exists())
                     .put("bytes", if (file.exists()) file.length() else 0L)
                     .put("sample_rate", if (kind == "assistant" || kind == "played") 24000 else 16000))
             }
-            val payload = JSONObject().put("ok", true).put("schema", "deskpet.diagnostic.v1")
+            val timelineRelative = timelinePathFor(ctx, key, session.getLong("started_at"))
+            val timelineFile = File(rootDir(ctx), timelineRelative)
+            val timeline = JSONObject().put("relative_path", timelineRelative).put("exists", timelineFile.isFile)
+                .put("bytes", if (timelineFile.isFile) timelineFile.length() else 0L)
+            val payload = JSONObject().put("ok", true).put("schema", "deskpet.diagnostic.v2")
                 .put("session", session).put("turns", turns).put("events_desc", exportEvents(key, 5000))
-                .put("audio", audio).put("exported_at", System.currentTimeMillis())
+                .put("audio", audio).put("timeline", timeline).put("exported_at", System.currentTimeMillis())
             val dir = File(rootDir(ctx), "diagnostics").apply { mkdirs() }
             // 诊断正文只保留最新一份，且随所属会话一起进入保留期/容量回收。
             dir.listFiles()?.filter { it.name.startsWith("latest_") && it.name.endsWith(".json") }?.forEach { it.delete() }
@@ -833,7 +929,7 @@ object CaptureStore {
             JSONObject().put("ok", true).put("path", file.absolutePath).put("session_id", key)
                 .put("root", rootDir(ctx).absolutePath)
                 .put("turn_count", turns.length()).put("event_count", payload.getJSONArray("events_desc").length())
-                .put("audio", audio)
+                .put("audio", audio).put("timeline", timeline)
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", e.javaClass.simpleName)
         }

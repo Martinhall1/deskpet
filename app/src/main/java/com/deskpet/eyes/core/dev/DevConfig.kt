@@ -49,6 +49,7 @@ object DevConfig {
         Spec("follow_up_sec", "int", 5.0, 180.0, 15, Scope.VOICE, "连续交流窗口秒数"),
         Spec("idle_timeout_sec", "int", 10.0, 600.0, 60, Scope.VOICE, "无交互自动断开秒数"),
         Spec("input_soft_agc", "bool", 0.0, 1.0, 1, Scope.AUDIO, "上行软件增益总开关（0=旁路增益做对照实验，默认开行为不变）"),
+        Spec("input_agc_mode", "string", 0.0, 0.0, "legacy_safe", Scope.AUDIO, "AGC策略：legacy_safe/asymmetric/asymmetric_soft/bypass；legacy仅限离线实验"),
         Spec("mock_ready_delay_ms", "float", 0.0, 10000.0, 0, Scope.AUDIO, "Mock 供应商建连延迟 ms（交接/补发自动化测试用）"),
         Spec("voice_wake_hint_enabled", "bool", 0.0, 1.0, 1, Scope.AUDIO, "叫名字简短回应提示词开关（9.5 敷衍回复对照实验，默认开=正式行为）"),
         Spec("voice_prompt_minimal", "bool", 0.0, 1.0, 0, Scope.AUDIO, "精简聊天系统提示词开关（9.5 提示词对照实验，默认关）"),
@@ -88,6 +89,9 @@ object DevConfig {
     fun bool(ctx: Context, key: String, def: Boolean): Boolean =
         prefs(ctx).getBoolean(key, def)
 
+    fun string(ctx: Context, key: String, def: String): String =
+        prefs(ctx).getString(key, def) ?: def
+
     // ---------------- 查询 ----------------
 
     /** 有效值：语音/人格/AI 参数优先读当前 VoiceSettings，其余读 devconfig。 */
@@ -125,6 +129,7 @@ object DevConfig {
             "output_gain" -> EngineHolder.voice?.outputGainNow()
                 ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
             "input_soft_agc" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
+            "input_agc_mode" -> prefs(ctx).getString(spec.key, spec.default as String) ?: spec.default
             else -> prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
         }
     }
@@ -174,6 +179,9 @@ object DevConfig {
                 else -> return JSONObject().put("ok", false).put("error", "bad_bool").put("key", key).toString()
             }
             else -> raw.trim()
+        }
+        if (key == "input_agc_mode" && parsed !in listOf("legacy_safe", "asymmetric", "asymmetric_soft", "bypass")) {
+            return JSONObject().put("ok", false).put("error", "unsupported_agc_mode").toString()
         }
         if (spec.type != "string" && spec.type != "bool") {
             val v = (parsed as Number).toDouble()
@@ -255,6 +263,7 @@ object DevConfig {
                     spec.key,
                     value == true || (value is Number && value.toDouble() > 0.5),
                 ).apply()
+                "input_agc_mode" -> prefs(ctx).edit().putString(spec.key, value.toString()).apply()
                 "voice_wake_hint_enabled", "voice_prompt_minimal" -> prefs(ctx).edit().putBoolean(
                     spec.key,
                     value == true || (value is Number && value.toDouble() > 0.5),

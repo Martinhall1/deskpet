@@ -791,6 +791,11 @@ class DebugReceiver : BroadcastReceiver() {
 
             // Phase 9.1 统一上行统计（来源分布/拒绝/缓存丢弃）
             cmd == "voice uplink" -> """{"ok":true,"uplink":${voice.uplinkStatsJson()}}"""
+            cmd.startsWith("voice uplinkreject ") ->
+                voice.debugUplinkReject(cmd.removePrefix("voice uplinkreject ").trim().toIntOrNull() ?: 1)
+            cmd == "voice uplinkhold on" -> voice.debugUplinkHold(true)
+            cmd == "voice uplinkhold off" -> voice.debugUplinkHold(false)
+            cmd == "voice uplinkresume" -> voice.debugUplinkResume()
 
             // Phase 9.3：AudioEngine 正式链路诊断会话（Mock，零云端）
             // Phase 9.4 扩展：[silent] 或 [file <外部files相对路径>] 注入真实回复 PCM

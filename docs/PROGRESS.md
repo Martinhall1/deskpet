@@ -1,6 +1,33 @@
 # 项目进度
 
-更新时间：2026-12-30（Phase 10.6.1 可独立工作已完成，待用户标注与真人验收）
+更新时间：2026-12-30（Phase 10.7 工程修复与主要验证完成，最终物理回归/归档进行中）
+
+## 2026-12-30 Phase 10.7 音频采集、动态增益与上行可靠性
+
+Phase 10.6.1独立归档提交：`f9810b906ad4c741f769f37c977ab98ec1c7f42f`，本地及origin/github一致。10.7代码提交待最终验收后填写；保留用户既有`.trae/rules/project_rules.md`修改且不纳入提交。
+
+### 已落地修复
+
+- 新增Android/JVM共用`SoftwareAgc`：默认`legacy_safe`保留旧目标/平滑，以当前帧及逐采样30,000峰值上限在写入前保护；旧`legacy`仅离线复现。`asymmetric/asymmetric_soft/bypass`保留Debug切换，不作为默认。
+- 新增有界有序`OrderedUplinkBuffer`：96KB/3s容量与3s最大等待，WebSocket接受才出队；拒收保留队首、后续不越过，容量/过期/跨会话/取消有原因和计数。普通KWS唤醒提前完成交接，命中帧先缓存再回调。
+- 新增逐帧元数据与`*_frames.jsonl`：raw/proc使用同一采集坐标，WS本地接受另写`uplink.wav`；pre/handoff不再混入实时proc。WebSocket接受仍不冒充云端逐字节ACK。
+- 安静模式进入即取消不允许的上行补发；会话中开启隐私立即结束；数字注入隔离时proc只含注入源。
+
+### 实测证据
+
+- 36条真实原始录音×8变体=288输出，均由同一Kotlin生产算法回放；旧策略实际硬截断2,823采样、新增近满幅2,825，安全策略两项均0。31条有非空Silero人声掩码，空掩码不计入人声中位数。
+- 低音量13条：安全策略相对旧策略人声中位差0dB；1条因峰值保护下降2.2754dB，SenseVoice/Paraformer文本变化0/1；人工听感仍NOT TESTED。非对称策略人声增益相对安全策略中位再降6.7671dB，未部署为默认。
+- 7组历史偏移：统一符号后均得到外部相同数值；6组峰置信足够，s943峰间隔0.0092标不可靠。偏移不解释为网络RTT或PCM缺失。
+- 直接JDK/JUnit 54/54、Python 10/10；Phase10.6数字/flush、vivo smoke、speaker、household、memory、persona均PASS。
+- vivo故障注入8场景PASS：正常/拒收重连/ready均64,000字节逐字节一致；溢出260帧全部守恒且恢复为连续后缀；安静/隐私0旧帧补发；旧注入线程跨会话隔离通过；natural_mic raw/proc均80,640字节、126帧连续、109个WS接受事件唯一关联，clip_pct=0。AGC平均143µs、最大467µs/20ms帧。
+- 闹钟首轮6/7为既有E99硬编码Desktop恢复与当前`desktop_mode=false`不符；测试改为读取初始配置后复测7/7 PASS。物理首轮9/14、最终11/14：最终`halou_duoduo`负例误唤醒及`close_bi`零候选仍FAIL，NCC拒绝分支NOT TESTED；`close_bie`和自身复述防误关闭恢复PASS。两轮报告独立保留，不调整门限掩盖波动。
+- AGC配置实测：`asymmetric`启动生效、可回滚`legacy_safe`，生产配置拒绝不安全`legacy`。最终回读`LOCAL_LISTENING`、wake=true、privacy/quiet=false、natural_mic、stable、playing=false。
+
+### 当前边界与交付状态
+
+- 生产保持`natural_mic + stable + legacy_safe`；最新版已部署vivo并恢复正常唤醒监听。双远程提交及审查ZIP在最终收尾更新。
+- 真人1米唤醒率、有效讲话检测、首句完整率、20轮重复率、真人CER、点击声/自然度和真实云端逐字节接收均**NOT TESTED**；Mock/离线回放不替代这些指标。
+- 完整报告、CSV、图表和试听音频仅保存在仓库外`22-手机宠物-data/voice-analysis/run/phase107/`；`Duoduo_Phase10.7_Review.zip`尚未生成，不提交Git。
 
 ## 2026-12-30 Phase 10.6.1 真实听觉问题深度诊断
 

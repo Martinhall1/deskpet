@@ -68,6 +68,8 @@ def wait_for(adb, serial, pred, desc, timeout=20.0):
 def main():
     adb, serial = require_target("vivo", None)
     p5.ensure_app(adb, serial)
+    initial_cfg = dbg(adb, serial, "voice cfg")
+    expect_desktop = initial_cfg.get("desktop_mode") is True
     keep_awake(adb, serial, True)
     adb_shell(adb, serial, ["input", "keyevent", "KEYCODE_WAKEUP"])
     dbg(adb, serial, "voice quiet off")
@@ -127,9 +129,13 @@ def main():
     # 收尾恢复
     dbg(adb, serial, "voice quiet off")
     keep_awake(adb, serial, False)
-    ok, s = wait_for(adb, serial, lambda x: x.get("quiet_mode") is False and x.get("desktop_listening") is True,
-                     "final normal standby", timeout=15)
-    check("E99 normal standby restored", ok, s.get("state"))
+    ok, s = wait_for(adb, serial, lambda x: x.get("quiet_mode") is False and (
+        x.get("desktop_listening") is True if expect_desktop else
+        x.get("wake_listening") is True and x.get("desktop_listening") is False
+    ), "final normal standby", timeout=15)
+    check("E99 normal standby restored", ok,
+          json.dumps({"state": s.get("state"), "expected_desktop": expect_desktop,
+                      "wake_listening": s.get("wake_listening"), "desktop_listening": s.get("desktop_listening")}))
 
     fails = sum(1 for r in RESULTS if not r["pass"])
     out = os.path.join(TOOLS, "output", "p96")

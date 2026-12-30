@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 import android.os.SystemClock
 import android.util.Log
 import com.deskpet.eyes.voice.PcmLoader
+import com.deskpet.eyes.voice.WakeHandoffBuffer
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
@@ -54,8 +55,7 @@ class WakeWordEngine(private val ctx: Context) {
     private var record: AudioRecord? = null
     private var spotter: KeywordSpotter? = null
     @Volatile private var callback: Callback? = null
-    private val pending = ArrayDeque<ByteArray>()
-    private val pendingLock = Object()
+    private val pending = WakeHandoffBuffer(MAX_PENDING_BYTES)
 
     /** Phase 9.6：串行化所有 sherpa-onnx 解码调用（sherpa 非线程安全）：实时采集线程 / feedShared / detectFile 共用。 */
     private val decodeLock = Any()
@@ -120,7 +120,7 @@ class WakeWordEngine(private val ctx: Context) {
         callback = cb
         testMode = test
         frozenStats = null
-        synchronized(pendingLock) { pending.clear() }
+        pending.clear()
         synchronized(statsLock) {
             hits.clear()
             markers.clear()
@@ -158,23 +158,12 @@ class WakeWordEngine(private val ctx: Context) {
     }
 
     /** 取出唤醒后缓存的 PCM（16k 单声道 PCM16）。 */
-    fun drainPending(): ByteArray {
-        synchronized(pendingLock) {
-            if (pending.isEmpty()) return ByteArray(0)
-            val total = pending.sumOf { it.size }
-            val out = ByteArray(total)
-            var off = 0
-            for (chunk in pending) {
-                System.arraycopy(chunk, 0, out, off, chunk.size)
-                off += chunk.size
-            }
-            pending.clear()
-            return out
-        }
-    }
+    fun drainPending(): ByteArray = pending.drain()
+    fun drainPendingFrames(): List<com.deskpet.eyes.voice.WakeHandoffFrame> = pending.drainFrames()
 
     /** 当前 handoff 缓冲时长（毫秒），供安静唤醒恢复路径诊断。 */
-    fun pendingSizeMs(): Long = synchronized(pendingLock) { pending.sumOf { it.size } / 32L }
+    fun pendingSizeMs(): Long = pending.sizeBytes() / 32L
+    fun pendingDroppedBytes(): Long = pending.droppedBytes
 
     /** 集中式批次测试：调用方标记一次「预计呼叫」，命中落在后续窗口内算命中，否则算漏唤醒。 */
     fun markExpected(label: String = "") {
@@ -569,7 +558,7 @@ class WakeWordEngine(private val ctx: Context) {
                 }
             }
             if (handoff) {
-                appendPending(floats, n, g)
+                appendPending(floats, buf, n, frameAt, g)
                 continue
             }
             try {
@@ -614,7 +603,11 @@ class WakeWordEngine(private val ctx: Context) {
                         } else {
                             lastWakeAt = now
                             recordHit(hitKeyword, now, peak, g, hitKwDurMs)
-                            if (!testMode) handoff = true
+                            if (!testMode) {
+                                handoff = true
+                                // 命中帧本身也进入 FIFO，再通知主线程；首句紧跟关键词时不从下一帧才开始。
+                                appendPending(floats, buf, n, frameAt, g)
+                            }
                             Log.i(
                                 TAG,
                                 "WAKE_DETECTED keyword=$hitKeyword test=$testMode " +
@@ -649,20 +642,20 @@ class WakeWordEngine(private val ctx: Context) {
         else -> 7
     }
 
-    private fun appendPending(floats: FloatArray, n: Int, g: Float) {
+    private fun appendPending(floats: FloatArray, raw: ShortArray, n: Int, frameAt: Long, gain: Float) {
         val bytes = ByteArray(n * 2)
+        var rawPeak = 0
+        var processedPeak = 0
         for (i in 0 until n) {
+            val rawValue = raw[i].toInt()
+            val rawMagnitude = if (rawValue < 0) -rawValue else rawValue
+            rawPeak = maxOf(rawPeak, rawMagnitude)
             val v = (floats[i] * 32768f).toInt().coerceIn(-32768, 32767)
+            processedPeak = maxOf(processedPeak, if (v < 0) -v else v)
             bytes[i * 2] = (v and 0xFF).toByte()
             bytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
         }
-        synchronized(pendingLock) {
-            pending.addLast(bytes)
-            var total = pending.sumOf { it.size }
-            while (total > MAX_PENDING_BYTES && pending.isNotEmpty()) {
-                total -= pending.removeFirst().size
-            }
-        }
+        pending.append(bytes, frameAt, rawPeak, processedPeak, gain)
     }
 
     // ---------------- Phase 7.11：与 DesktopListener 共享同一麦克风流的 KWS ----------------

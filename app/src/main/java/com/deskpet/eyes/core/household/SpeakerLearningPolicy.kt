@@ -4,6 +4,25 @@ package com.deskpet.eyes.core.household
 internal object SpeakerLearningPolicy {
     data class Decision(val allowed: Boolean, val reason: String, val anchored: Boolean)
 
+    data class CandidateDecision(val action: String, val reason: String)
+
+    /** 候选暂存不进入识别库；只有不同会话的第二次独立高置信样本才允许确认。 */
+    fun candidateAction(
+        pendingSession: String,
+        pendingAt: Long,
+        currentSession: String,
+        now: Long,
+        similarityToPending: Float,
+        threshold: Float,
+    ): CandidateDecision {
+        if (pendingSession.isBlank() || pendingAt <= 0L || now - pendingAt > 24 * 60 * 60_000L) {
+            return CandidateDecision("stage", "first_or_expired")
+        }
+        if (pendingSession == currentSession) return CandidateDecision("wait", "same_session")
+        if (similarityToPending < threshold) return CandidateDecision("replace", "independent_candidate_dissimilar")
+        return CandidateDecision("confirm", "two_independent_sessions")
+    }
+
     fun shouldLearn(
         decision: String,
         candidate: String,

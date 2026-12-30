@@ -322,16 +322,8 @@ class VoiceSession(
     @Volatile private var turnCollecting = false
     @Volatile private var turnBytes = 0
     private var turnStartWall = 0L
-    private var turnSeq = 0
-    /** P5.2.1 修复2：当前语音轮次 id（转录/声纹/工具/记忆都绑定该轮，不跨轮复用）。 */
-    @Volatile private var currentTurnId = 0
-    /** 已完成的说话人轮次（最近 6 条，用于转录归属）。 */
-    private val turnLog = ArrayDeque<com.deskpet.eyes.core.household.SpeakerTurn>()
-    /** 异步识别未完成时的转录归属：turnId → (消息 uuid, 挂起时间)。 */
-    private val pendingAttribution = HashMap<Int, Pair<String, Long>>()
-    private data class SpeakerTurnBinding(val sessionKey: String, val turnKey: String, val createdAt: Long)
-    /** 最终转录已绑定采集 turn，但声纹尚未返回时的迟到回写坐标。 */
-    private val speakerTurnBindings = HashMap<String, SpeakerTurnBinding>()
+    /** 会话身份、转录 pending 与不可变采集坐标由同一主线程协调器维护。 */
+    private val speakerTurns = com.deskpet.eyes.core.household.SpeakerTurnCoordinator()
     /** P5.7.1：当前轮用户消息 uuid（工具保存记忆时绑定来源；声纹迟到后按它自动归属）。 */
     @Volatile private var lastUserMsgUuid = ""
     /** 等待播放完成的留言投递（打断/完成时回执）。 */
@@ -348,8 +340,6 @@ class VoiceSession(
         com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
     @Volatile private var sessionLastKnownSpeaker: com.deskpet.eyes.core.household.SpeakerId =
         com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
-    /** Phase 6.4（Review R2）：已应用到全局身份的最新声纹轮次，防止迟到的旧轮次覆盖当前说话人。 */
-    @Volatile private var lastAppliedSpeakerTurnId = 0
     private val deliveryPlaybackTimeout = Runnable {
         if (!deliveryPlaybackAwaiting) return@Runnable
         deliveryPlaybackAwaiting = false
@@ -769,35 +759,33 @@ class VoiceSession(
         }
     }
 
-    /** 云端 VAD 判定说话结束：提交异步声纹识别（turnId 绑定轮次）。 */
+    /** 云端 VAD 判定说话结束：空 PCM 也分配新 turnId，并产生 UNKNOWN/EMPTY_PCM 终态。 */
     private fun finishTurnCollection() {
         val merged: ShortArray
+        val byteCount: Int
+        val emptyPcm: Boolean
         synchronized(turnPcm) {
             turnCollecting = false
-            if (turnPcm.isEmpty()) {
-                try {
-                    com.deskpet.eyes.core.capture.CaptureStore.addEvent(
-                        appCtx, "speaker_skipped", JSONObject().put("reason", "empty_pcm"), captureKey, "",
-                    )
-                } catch (_: Exception) {
+            byteCount = turnBytes
+            emptyPcm = turnPcm.isEmpty()
+            merged = if (emptyPcm) {
+                ShortArray(0)
+            } else {
+                val out = ShortArray(byteCount / 2)
+                var off = 0
+                for (b in turnPcm) {
+                    for (i in 0 until b.size / 2) {
+                        out[off + i] =
+                            (((b[i * 2].toInt() and 0xFF)) or (b[i * 2 + 1].toInt() shl 8)).toShort()
+                    }
+                    off += b.size / 2
                 }
-                return
-            }
-            merged = ShortArray(turnBytes / 2)
-            var off = 0
-            for (b in turnPcm) {
-                for (i in 0 until b.size / 2) {
-                    merged[off + i] =
-                        (((b[i * 2].toInt() and 0xFF)) or (b[i * 2 + 1].toInt() shl 8)).toShort()
-                }
-                off += b.size / 2
+                out
             }
             turnPcm.clear()
         }
-        // 短语音也提交给 SpeakerEngine 记录 UNKNOWN_SHORT，避免有效轮次没有明确结果。
-        val id = ++turnSeq
-        currentTurnId = id
-        val speechMs = turnBytes / 32L
+        val id = speakerTurns.allocateTurn()
+        val speechMs = byteCount / 32L
         val startedAt = turnStartWall
         val stoppedAt = System.currentTimeMillis()
         val submittedSessionId = sessionId
@@ -809,81 +797,119 @@ class VoiceSession(
                     .put("started_at", startedAt).put("stopped_at", stoppedAt),
                 captureKey, "",
             )
+            if (emptyPcm) {
+                com.deskpet.eyes.core.capture.CaptureStore.addEvent(
+                    appCtx, "speaker_skipped", JSONObject().put("reason", "empty_pcm").put("turn_seq", id),
+                    captureKey, "",
+                )
+            }
         } catch (_: Exception) {
         }
-        speakerEngine.identifyAsync(id, merged, speechMs, startedAt, stoppedAt) { turn ->
-            main.post {
-                speakerTurnBindings.remove("$submittedSessionId:$id")?.let { binding ->
-                    try {
-                        com.deskpet.eyes.core.capture.CaptureStore.backfillTurnSpeaker(
-                            appCtx, binding.sessionKey, binding.turnKey, turn.toJson(),
-                        )
-                    } catch (_: Exception) {
-                    }
-                }
-                speakerTurnBindings.entries.removeAll { System.currentTimeMillis() - it.value.createdAt > 60_000L }
-                if (submittedGeneration != generation || sessionId != submittedSessionId) {
-                    Log.i(TAG, "SPEAKER_RESULT_ARCHIVED_STALE turn=$id session=$submittedSessionId")
-                    return@post
-                }
-                turnLog.add(turn)
-                while (turnLog.size > 10) turnLog.removeFirst()
-                // Phase 7.0：声纹识别与身份切换统计（UNKNOWN 不计为切换）
-                try {
-                    val sid = turn.speakerId.id
-                    com.deskpet.eyes.core.metrics.RuntimeStats.event(
-                        "speaker_identify", meta = JSONObject().put("speaker", sid).put("decision", turn.decision).put("sim", turn.similarity.toDouble()),
-                    )
-                    if (sid == "unknown") {
-                        com.deskpet.eyes.core.metrics.RuntimeStats.event("speaker_unknown")
-                    } else if (lastSpeakerForStat.isNotBlank() && lastSpeakerForStat != sid) {
-                        com.deskpet.eyes.core.metrics.RuntimeStats.event(
-                            "speaker_switch", meta = JSONObject().put("from", lastSpeakerForStat).put("to", sid),
-                        )
-                    }
-                    if (sid != "unknown") lastSpeakerForStat = sid
-                } catch (_: Exception) {
-                }
-                // 只回填与该轮 turnId 精确匹配的转录，绝不按“最近一条”猜测
-                pendingAttribution.remove(id)?.let { (uuid, _) ->
-                    if (turn.speakerId != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
-                        store.setMessageSpeaker(uuid, turn.speakerId.id)
-                        // P5.7.1：身份迟到 → 把该消息产生的待归属记忆/画像自动归属给成员
-                        val owner = turn.speakerId.id
-                        memExec.execute {
-                            try {
-                                val n = memoryManager.claimPendingBySource(uuid, owner)
-                                if (n > 0) Log.i(TAG, "MEMORY_IDENTITY_LATE_CLAIM count=$n")
-                            } catch (_: Exception) {
-                            }
-                            try {
-                                com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx).onSpeakerClaimed(uuid, owner)
-                            } catch (_: Exception) {
-                            }
-                            // 回填后刷新后续会话上下文（只在下一次身份刷新时生效，不覆盖当前说话人）
-                            main.post {
-                                try { refreshIdentityContext() } catch (_: Exception) {}
-                            }
-                        }
-                    }
-                }
-                pendingAttribution.entries.removeAll { System.currentTimeMillis() - it.value.second > 60_000L }
-                // R2：迟到的旧轮次声纹不得覆盖更新的说话人身份（只按 turnId 递增应用）
-                if (id > lastAppliedSpeakerTurnId) {
-                    lastAppliedSpeakerTurnId = id
-                    applyIdentity(turn.speakerId)
-                    // Phase 6.5.1：只有被采纳的最新轮次才更新 household 当前说话人，
-                    // 过期识别结果不得改变当前身份、工具权限、主动行为或触发留言投递。
-                    try {
-                        household.onSpeakerTurn(turn)
-                    } catch (_: Exception) {
-                    }
-                } else {
-                    Log.i(TAG, "SPEAKER_STALE_IGNORE turn=$id latest=$lastAppliedSpeakerTurnId")
-                }
-                Log.i(TAG, "TURN_SPEAKER $turn")
+        if (emptyPcm) {
+            val emptyTurn = com.deskpet.eyes.core.household.SpeakerTurn(
+                id, com.deskpet.eyes.core.household.SpeakerId.UNKNOWN,
+                0f, 0f, 0f, 0L, 0L, startedAt, stoppedAt, "EMPTY_PCM",
+            )
+            handleSpeakerTurn(emptyTurn, submittedSessionId, submittedGeneration)
+            return
+        }
+        val taskContext = com.deskpet.eyes.core.household.SpeakerTaskContext(
+            protectedDataAtSubmit = com.deskpet.eyes.core.capture.CaptureStore.isProtectedData(),
+            sessionId = submittedSessionId,
+            generation = submittedGeneration,
+            isCurrent = { sid, gen -> sessionId == sid && generation == gen },
+        )
+        // 短语音也提交给 SpeakerEngine 记录 UNKNOWN_SHORT，避免有效轮次没有明确结果。
+        speakerEngine.identifyAsync(id, merged, speechMs, startedAt, stoppedAt, taskContext) { turn ->
+            main.post { handleSpeakerTurn(turn, submittedSessionId, submittedGeneration) }
+        }
+    }
+
+    /** 主线程串行处理声纹结果；旧会话只允许按原不可变 binding 归档。 */
+    private fun handleSpeakerTurn(
+        turn: com.deskpet.eyes.core.household.SpeakerTurn,
+        submittedSessionId: Long,
+        submittedGeneration: Int,
+    ) {
+        val id = turn.turnId
+        val completion = speakerTurns.complete(
+            turn, submittedSessionId, submittedGeneration, System.currentTimeMillis(),
+            sessionIsCurrent = submittedGeneration == generation && sessionId == submittedSessionId,
+        )
+        completion.binding?.let { binding ->
+            try {
+                com.deskpet.eyes.core.capture.CaptureStore.backfillTurnSpeaker(
+                    appCtx, binding.captureSessionKey, binding.turnKey, turn.toJson(),
+                )
+            } catch (_: Exception) {
             }
         }
+        if (completion.supersededBySelfIntro) {
+            Log.i(TAG, "SPEAKER_RESULT_AFTER_SELFINTRO_IGNORE turn=$id session=$submittedSessionId")
+            return
+        }
+        if (!completion.applyToSession) {
+            Log.i(TAG, "SPEAKER_RESULT_ARCHIVED_STALE turn=$id session=$submittedSessionId")
+            return
+        }
+        // Phase 7.0：声纹识别与身份切换统计（UNKNOWN 不计为切换）
+        try {
+            val sid = turn.speakerId.id
+            com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                "speaker_identify", meta = JSONObject().put("speaker", sid).put("decision", turn.decision).put("sim", turn.similarity.toDouble()),
+            )
+            if (sid == "unknown") {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event("speaker_unknown")
+            } else if (lastSpeakerForStat.isNotBlank() && lastSpeakerForStat != sid) {
+                com.deskpet.eyes.core.metrics.RuntimeStats.event(
+                    "speaker_switch", meta = JSONObject().put("from", lastSpeakerForStat).put("to", sid),
+                )
+            }
+            if (sid != "unknown") lastSpeakerForStat = sid
+        } catch (_: Exception) {
+        }
+        // 只有消息 DB 实际更新成功才消费 pending 并归属记忆；UNKNOWN 无需 DB 写入即可结束 pending。
+        completion.pendingMessageUuid?.let { uuid ->
+            if (turn.speakerId == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
+                speakerTurns.consumePendingAttribution(id, true)
+            } else {
+                val updated = try {
+                    store.setMessageSpeaker(uuid, turn.speakerId.id)
+                } catch (_: Exception) {
+                    false
+                }
+                if (updated) {
+                    speakerTurns.consumePendingAttribution(id, true)
+                    val owner = turn.speakerId.id
+                    memExec.execute {
+                        try {
+                            val n = memoryManager.claimPendingBySource(uuid, owner)
+                            if (n > 0) Log.i(TAG, "MEMORY_IDENTITY_LATE_CLAIM count=$n")
+                        } catch (_: Exception) {
+                        }
+                        try {
+                            com.deskpet.eyes.core.memory.MemoryDecisionEngine.get(appCtx).onSpeakerClaimed(uuid, owner)
+                        } catch (_: Exception) {
+                        }
+                        main.post {
+                            try { refreshIdentityContext() } catch (_: Exception) {}
+                        }
+                    }
+                } else {
+                    Log.w(TAG, "SPEAKER_MESSAGE_BACKFILL_RETRY_PENDING turn=$id")
+                }
+            }
+        }
+        if (completion.applyIdentity) {
+            applyIdentity(turn.speakerId)
+            try {
+                household.onSpeakerTurn(turn)
+            } catch (_: Exception) {
+            }
+        } else {
+            Log.i(TAG, "SPEAKER_STALE_IGNORE turn=$id")
+        }
+        Log.i(TAG, "TURN_SPEAKER $turn")
     }
 
     /** P5.2.1 修复2/9：把本轮身份写入记忆作用域，并在身份变化时刷新上下文（防止串人）。 */
@@ -1132,7 +1158,7 @@ class VoiceSession(
         Log.i(TAG, "AMBIENT_DISCARDED reason=$reason len=${item.text.length}")
     }
 
-    private fun captureBeginTurn(text: String, uuid: String) {
+    private fun captureBeginTurn(text: String, uuid: String): Int {
         val cap = com.deskpet.eyes.core.capture.CaptureStore
         // Phase 9.5：不在此处清空回复缓冲——缓冲生命周期由 captureFinishTurn（落盘后清空）
         // 与会话开始初始化管理；回复文本可能早于用户转录到达（smart_turn_v2 竞态），
@@ -1143,7 +1169,7 @@ class VoiceSession(
         captureTurnKey = cap.beginTurn(captureTurnIndex, captureTurnStartedAt)
         captureTurnUserText = text
         captureTurnUuid = uuid
-        captureSpeakerTurnId = if (turnCollecting) turnSeq + 1 else turnSeq
+        captureSpeakerTurnId = speakerTurns.transcriptTurnId(turnCollecting)
         captureTurnRepeat = false
         captureTurnInterrupted = false
         captureTurnError = ""
@@ -1168,6 +1194,7 @@ class VoiceSession(
                 if (!closing && captureTurnKey.isNotBlank()) completeAnsweredTurn(pending, generation, pseq)
             }
         }
+        return captureSpeakerTurnId
     }
 
     private fun captureFinishTurn(status: String, usageJson: String? = null, extra: JSONObject? = null) {
@@ -1178,7 +1205,7 @@ class VoiceSession(
             val now = System.currentTimeMillis()
             val model = activeModel.ifBlank { settings.model }
             val spk = try {
-                turnLog.firstOrNull { it.turnId == captureSpeakerTurnId }?.toJson()
+                speakerTurns.result(captureSpeakerTurnId)?.toJson()
             } catch (_: Exception) {
                 null
             }
@@ -1216,7 +1243,7 @@ class VoiceSession(
                 .put("interrupted", captureTurnInterrupted)
                 .put("error", captureTurnError)
                 .put("memory_result", captureMemResult)
-                .put("identity_result", turnSpeaker().id)
+                .put("identity_result", spk?.optString("speaker", "unknown") ?: "unknown")
                 .put("recalled_memory_ids", captureRecallIds.split(',').filter { it.isNotBlank() }.take(12))
                 .put("context_hash", capturePromptHashes.optString("context"))
                 .put("feedback_signal", captureFeedbackSignal)
@@ -1364,31 +1391,21 @@ class VoiceSession(
      * 回调到达后按同一 turnId 回填；超过 60 秒未回填自动丢弃。
      * 识别为 UNKNOWN 时保持空归属（不继承上一人）。
      */
-    private fun attributeSpeaker(msgUuid: String): String {
-        val tid = if (turnCollecting) turnSeq + 1 else turnSeq
-        if (tid <= 0) return ""
-        val done = turnLog.firstOrNull { it.turnId == tid }
-        if (done != null) {
-            return done.speakerId.id.takeIf { it != "unknown" } ?: ""
-        }
-        pendingAttribution[tid] = msgUuid to System.currentTimeMillis()
-        if (captureKey.isNotBlank() && captureTurnKey.isNotBlank()) {
-            speakerTurnBindings["$sessionId:$tid"] = SpeakerTurnBinding(captureKey, captureTurnKey, System.currentTimeMillis())
-        }
-        return ""
+    private fun attributeSpeaker(
+        msgUuid: String,
+        binding: com.deskpet.eyes.core.household.SpeakerTurnCoordinator.Binding,
+    ): String {
+        val done = speakerTurns.attribute(binding, msgUuid, System.currentTimeMillis())
+        return done?.speakerId?.id?.takeIf { it != "unknown" } ?: ""
     }
 
-    /** 当前语音轮次的身份（按 turnId 精确匹配；识别未返回或 UNKNOWN 时返回 UNKNOWN）。 */
-    private fun turnSpeaker(): com.deskpet.eyes.core.household.SpeakerId {
-        val done = turnLog.firstOrNull { it.turnId == currentTurnId } ?: return com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
-        return done.speakerId
-    }
+    /** 指定轮次身份；默认供工具读取当前轮，绝不跨轮借用最近身份。 */
+    private fun turnSpeaker(tid: Int = speakerTurns.currentTurnId): com.deskpet.eyes.core.household.SpeakerId =
+        speakerTurns.result(tid)?.speakerId ?: com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
 
     /** 指定轮次的已确认身份 owner；识别未返回或 UNKNOWN 时返回空（写入待归属，不继承上一人）。 */
-    private fun ownerForTurnId(tid: Int): String {
-        val done = turnLog.firstOrNull { it.turnId == tid } ?: return ""
-        return done.speakerId.id.takeIf { it != "unknown" } ?: ""
-    }
+    private fun ownerForTurnId(tid: Int): String =
+        turnSpeaker(tid).id.takeIf { it != "unknown" } ?: ""
 
     /** 留言投递的播放回执（打断=true）。只回执本会话跟踪到的具体 messageId。 */
     private fun finishDeliveries(interrupted: Boolean) {
@@ -2868,8 +2885,8 @@ class VoiceSession(
         org.json.JSONObject()
             .put("engine", org.json.JSONObject(speakerEngine.statsJson()))
             .put("current_speaker", household.identityFresh().id)
-            .put("current_turn_id", currentTurnId)
-            .put("turns", org.json.JSONArray(turnLog.map { it.toJson() }))
+            .put("current_turn_id", speakerTurns.currentTurnId)
+            .put("turns", org.json.JSONArray(speakerTurns.snapshot().map { it.toJson() }))
             .toString()
     } catch (e: Exception) {
         """{"ok":false,"error":"${e.javaClass.simpleName}"}"""
@@ -3179,6 +3196,7 @@ class VoiceSession(
         pendingDataClass = ""
         com.deskpet.eyes.core.capture.CaptureStore.dataClass = cls
         captureTurnIndex = 0
+        speakerTurns.resetSession()
         captureTurnPayload = null
         captureTurnSaved = true
         captureTurnInterrupted = false
@@ -3383,7 +3401,7 @@ class VoiceSession(
             turnBytes = 0
             turnCollecting = false
         }
-        pendingAttribution.clear()
+        speakerTurns.clearPendingAttribution()
         deliveryPlaybackAwaiting = false
         deliveryInjectSeq = -1
         main.removeCallbacks(deliveryPlaybackTimeout)
@@ -3633,7 +3651,6 @@ class VoiceSession(
         com.deskpet.eyes.core.household.MemoryScopeContext.reset()
         identitySpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         sessionLastKnownSpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
-        lastAppliedSpeakerTurnId = 0
         identitySwitchNote = ""
         lastSpeakerForStat = ""
         // P4.6.3 本地工具：全部在手机本地执行，不依赖服务器配对/连接状态
@@ -3754,7 +3771,7 @@ class VoiceSession(
             override fun onDiagnostic(name: String, data: JSONObject) {
                 if (!alive()) return
                 try {
-                    data.put("session_id", sessionId).put("turn_seq", currentTurnId)
+                    data.put("session_id", sessionId).put("turn_seq", speakerTurns.currentTurnId)
                         .put("response_seq", responseSeq)
                         .put("event_id", java.util.UUID.randomUUID().toString())
                     com.deskpet.eyes.core.capture.CaptureStore.addEvent(appCtx, name, data, captureKey, captureTurnKey)
@@ -3904,11 +3921,11 @@ class VoiceSession(
                     try {
                         com.deskpet.eyes.core.capture.CaptureStore.addEvent(
                             appCtx, "srv_speech_started",
-                            JSONObject().put("turn_seq", turnSeq).put("speaking_state", state.name),
+                            JSONObject().put("turn_seq", speakerTurns.transcriptTurnId(turnCollecting)).put("speaking_state", state.name),
                             captureKey, "",
                         )
                         com.deskpet.eyes.core.capture.CaptureStore.addEvent(
-                            appCtx, "T0_SPEECH_STARTED", JSONObject().put("turn_seq", turnSeq)
+                            appCtx, "T0_SPEECH_STARTED", JSONObject().put("turn_seq", speakerTurns.transcriptTurnId(turnCollecting))
                                 .put("estimated", true).put("measurement", "server_callback_not_acoustic_onset"), captureKey, "",
                         )
                     } catch (_: Exception) {
@@ -4025,6 +4042,21 @@ class VoiceSession(
                             return@post
                         }
                         val msgUuid = store.addMessage(sessionId, "user", text)
+                        // 先取得本轮真实 captureTurnKey，再登记声纹 binding；后续迟到结果只写这个不可变坐标。
+                        var captureTurnBound = false
+                        val turnIdForMem = try {
+                            captureBeginTurn(text, msgUuid).also { captureTurnBound = captureTurnKey.isNotBlank() }
+                        } catch (_: Exception) {
+                            speakerTurns.transcriptTurnId(turnCollecting)
+                        }
+                        val speakerBinding = com.deskpet.eyes.core.household.SpeakerTurnCoordinator.Binding(
+                            sessionId = sessionId,
+                            generation = generation,
+                            turnId = turnIdForMem,
+                            captureSessionKey = captureKey,
+                            turnKey = if (captureTurnBound) captureTurnKey else "",
+                            createdAt = System.currentTimeMillis(),
+                        )
                         // Phase 9.1：最终转录事件（时序还原：speech_started → transcript → response_created）
                         try {
                             com.deskpet.eyes.core.capture.CaptureStore.addEvent(
@@ -4051,13 +4083,13 @@ class VoiceSession(
                         }
                         // P5.0 转录归属（识别完成直接带 speaker；未完成挂起，回调后回填 DB）
                         try {
-                            val spk = attributeSpeaker(msgUuid)
+                            val spk = attributeSpeaker(msgUuid, speakerBinding)
                             if (spk.isNotBlank()) store.setMessageSpeaker(msgUuid, spk)
                         } catch (_: Exception) {
                         }
                         // P5.1 私密留言确认（接收人应答）：用本轮 turnId 对应的身份，避免串到上一人
                         try {
-                            val speakerId = turnSpeaker()
+                            val speakerId = turnSpeaker(turnIdForMem)
                             val note = household.noteUtterance(speakerId, text)
                             if (note.isNotBlank() && p is QwenOmniProvider) p.injectNotice(note)
                             // Phase 6.5.3：身份未知时的自然自我介绍 → 临时成员档案（保存来源消息）；
@@ -4070,31 +4102,43 @@ class VoiceSession(
                                         if (intro.boundOwner.isNotBlank()) {
                                             val sid = com.deskpet.eyes.core.household.SpeakerId.from(intro.boundOwner)
                                             if (sid != com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) {
-                                                val tidIntro = if (turnCollecting) turnSeq + 1 else turnSeq
-                                                turnLog.removeAll { it.turnId == tidIntro }
+                                                val tidIntro = turnIdForMem
                                                 val synth = com.deskpet.eyes.core.household.SpeakerTurn(
                                                     turnId = tidIntro, speakerId = sid, similarity = 1f,
                                                     runnerUpSimilarity = 0f, margin = 1f, speechMs = 0L, inferMs = 0L,
                                                     startedAtWall = System.currentTimeMillis(),
                                                     stoppedAtWall = System.currentTimeMillis(), decision = "SELF_INTRO",
                                                 )
-                                                turnLog.add(synth)
-                                                lastAppliedSpeakerTurnId = maxOf(lastAppliedSpeakerTurnId, tidIntro)
-                                                try { store.setMessageSpeaker(msgUuid, sid.id) } catch (_: Exception) {}
-                                                for (old in intro.sourceMsgIds) {
-                                                    if (old != msgUuid) try { store.setMessageSpeaker(old, sid.id) } catch (_: Exception) {}
+                                                val terminal = speakerTurns.finalizeSelfIntro(synth, sessionId, generation)
+                                                terminal.binding?.let { binding ->
+                                                    try {
+                                                        com.deskpet.eyes.core.capture.CaptureStore.backfillTurnSpeaker(
+                                                            appCtx, binding.captureSessionKey, binding.turnKey, synth.toJson(),
+                                                        )
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                                val refs = LinkedHashSet<String>()
+                                                refs.add(msgUuid)
+                                                refs.addAll(intro.sourceMsgIds)
+                                                val updatedRefs = LinkedHashSet<String>()
+                                                for (r in refs) {
+                                                    val updated = try { store.setMessageSpeaker(r, sid.id) } catch (_: Exception) { false }
+                                                    if (updated) {
+                                                        updatedRefs.add(r)
+                                                        if (r == msgUuid) speakerTurns.consumePendingAttribution(tidIntro, true)
+                                                    }
                                                 }
                                                 applyIdentity(sid)
                                                 try { household.onSpeakerTurn(synth) } catch (_: Exception) {}
                                                 // Phase 9.7：声明锚定学习窗口——绑定后 15 分钟内该成员的
                                                 // 高相似日常轮次以放宽门槛追加 anchor 段，弥补近场注册与日常远场的域差距
                                                 try { speakerEngine.markAnchor(sid) } catch (_: Exception) {}
-                                                val refs = LinkedHashSet<String>()
-                                                refs.add(msgUuid)
-                                                refs.addAll(intro.sourceMsgIds)
-                                                memExec.execute {
-                                                    for (r in refs) {
-                                                        try { memoryManager.claimPendingBySource(r, sid.id) } catch (_: Exception) {}
+                                                if (updatedRefs.isNotEmpty()) {
+                                                    memExec.execute {
+                                                        for (r in updatedRefs) {
+                                                            try { memoryManager.claimPendingBySource(r, sid.id) } catch (_: Exception) {}
+                                                        }
                                                     }
                                                 }
                                                 notice = "系统提示：已通过你的自我介绍记住称呼「${intro.name}」，声纹已绑定。之后正常聊天即可，无需再自我介绍。"
@@ -4182,11 +4226,8 @@ class VoiceSession(
                         val ref = msgUuid.ifBlank { "s${sessionId}_${System.nanoTime()}" }
                         lastUserMsgUuid = ref
                         // 按本轮 turnId 绑定说话人身份；识别未返回/UNKNOWN 时写为待归属，迟到后按来源自动回填
-                        val turnIdForMem = if (turnCollecting) turnSeq + 1 else turnSeq
                         val ownerForMem = ownerForTurnId(turnIdForMem)
-                        // Phase 7.10：开始本轮采集（文本/耗时/声纹/工具/记忆/门控等，结束时写入采集库）
                         try {
-                            captureBeginTurn(text, msgUuid)
                             com.deskpet.eyes.core.capture.CaptureStore.addEvent(
                                 appCtx, "T12_ASR_FINAL", JSONObject().put("turn_seq", captureSpeakerTurnId)
                                     .put("message_id", msgUuid).put("chars", text.length), captureKey, captureTurnKey,

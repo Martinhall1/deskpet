@@ -321,19 +321,24 @@ object CaptureStore {
         if (!isEnabled(c) || helper == null) return
         val now = System.currentTimeMillis()
         val cls = if (injectMode) CLS_AUDIO_INJECT else dataClass
-        val sessionKey = currentSessionKey.ifBlank { turnKey.substringBefore("_t") }
+        val sessionKey = payload.optString("session").ifBlank {
+            currentSessionKey.ifBlank { turnKey.substringBefore("_t") }
+        }
         worker.execute {
             try {
                 val db = helper?.writableDatabase ?: return@execute
-                pendingSpeakerBackfill.remove(turnKey)?.let { (_, speaker) ->
-                    payload.put("speaker", speaker)
-                    payload.put("identity_result", speaker.optString("speaker", "unknown"))
+                val inserted = pendingSpeakerBackfill.commit(turnKey) { speaker ->
+                    if (speaker != null) {
+                        payload.put("speaker", speaker)
+                        payload.put("identity_result", speaker.optString("speaker", "unknown"))
+                    }
+                    db.insertWithOnConflict("turns", null, ContentValues().apply {
+                        put("id", turnKey); put("session_id", sessionKey); put("idx", turnIndex)
+                        put("started_at", startedAt); put("ended_at", now); put("data_class", cls)
+                        put("status", status); put("payload", payload.toString())
+                    }, SQLiteDatabase.CONFLICT_REPLACE) != -1L
                 }
-                db.insertWithOnConflict("turns", null, ContentValues().apply {
-                    put("id", turnKey); put("session_id", sessionKey); put("idx", turnIndex)
-                    put("started_at", startedAt); put("ended_at", now); put("data_class", cls)
-                    put("status", status); put("payload", payload.toString())
-                }, SQLiteDatabase.CONFLICT_REPLACE)
+                if (!inserted) throw IllegalStateException("turn_insert_failed")
                 val line = JSONObject().put("type", "turn").put("id", turnKey).put("session_id", sessionKey)
                     .put("idx", turnIndex).put("started_at", startedAt).put("ended_at", now)
                     .put("data_class", cls).put("status", status).put("payload", payload)
@@ -345,7 +350,7 @@ object CaptureStore {
         }
     }
 
-    /** 声纹迟到时只回写原 turn，不改 status/正文/时序，不借用当前轮身份。 */
+    /** 声纹迟到时只回写原 session_id + turn，不改 status/正文/时序，不借用当前轮身份。 */
     fun backfillTurnSpeaker(ctx: Context, sessionKey: String, turnKey: String, speaker: JSONObject) {
         val c = appCtx ?: ctx.applicationContext
         if (turnKey.isBlank() || !isEnabled(c) || helper == null) return
@@ -353,20 +358,26 @@ object CaptureStore {
         val copy = JSONObject(speaker.toString())
         worker.execute {
             try {
-                if (pendingSpeakerBackfill.size >= 64) {
-                    val oldest = pendingSpeakerBackfill.entries.minByOrNull { it.value.first }?.key
-                    if (oldest != null) pendingSpeakerBackfill.remove(oldest)
-                }
-                pendingSpeakerBackfill[turnKey] = now to copy
+                pendingSpeakerBackfill.put(turnKey, now, copy)
                 val db = helper?.writableDatabase ?: return@execute
-                db.rawQuery("SELECT payload FROM turns WHERE id=?", arrayOf(turnKey)).use { cur ->
+                var turnDataClass = ""
+                db.rawQuery(
+                    "SELECT payload,data_class FROM turns WHERE id=? AND session_id=?",
+                    arrayOf(turnKey, sessionKey),
+                ).use { cur ->
                     if (cur.moveToFirst()) {
                         val payload = JSONObject(cur.getString(0) ?: "{}")
-                        payload.put("speaker", copy)
-                        payload.put("identity_result", copy.optString("speaker", "unknown"))
-                        db.update("turns", ContentValues().apply { put("payload", payload.toString()) },
-                            "id=?", arrayOf(turnKey))
-                        pendingSpeakerBackfill.remove(turnKey)
+                        turnDataClass = cur.getString(1) ?: ""
+                        val updated = pendingSpeakerBackfill.commit(turnKey) { pending ->
+                            val result = pending ?: copy
+                            payload.put("speaker", result)
+                            payload.put("identity_result", result.optString("speaker", "unknown"))
+                            db.update(
+                                "turns", ContentValues().apply { put("payload", payload.toString()) },
+                                "id=? AND session_id=?", arrayOf(turnKey, sessionKey),
+                            ) > 0
+                        }
+                        if (!updated) throw IllegalStateException("turn_speaker_update_failed")
                     }
                 }
                 val event = JSONObject().put("session", sessionKey).put("turn", turnKey).put("speaker", copy)
@@ -376,7 +387,7 @@ object CaptureStore {
                 })
                 appendIndexLine(c, dayKey(now), JSONObject().put("type", "turn_speaker")
                     .put("ts", now).put("session_id", sessionKey).put("turn_id", turnKey)
-                    .put("data_class", if (injectMode) CLS_AUDIO_INJECT else dataClass)
+                    .put("data_class", turnDataClass.ifBlank { if (injectMode) CLS_AUDIO_INJECT else dataClass })
                     .put("speaker", copy).toString())
             } catch (e: Exception) {
                 writeErrors++
@@ -497,8 +508,8 @@ object CaptureStore {
     }
 
     private val writers = HashMap<String, WavWriter>() // key: sessionKey|kind
-    /** 声纹先于 turn 落盘时暂存，worker 单线程内合并；避免迟到/早到结果再次形成空快照。 */
-    private val pendingSpeakerBackfill = HashMap<String, Pair<Long, JSONObject>>()
+    /** 声纹先于 turn 落盘时暂存；只有 insert/update 确认成功才消费。 */
+    private val pendingSpeakerBackfill = PendingSpeakerBackfill<JSONObject>()
 
     private fun writer(ctx: Context, sessionKey: String, kind: String, sampleRate: Int): WavWriter? {
         val key = "$sessionKey|$kind"

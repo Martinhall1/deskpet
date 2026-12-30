@@ -1,6 +1,20 @@
 # 项目进度
 
-更新时间：2026-12-30（语音交互全链路 P0 专项；Phase 10.4 动态瞳孔此前已完成真机验证）
+更新时间：2026-12-30（Phase 10.5 历史真实录音全量回放、声纹学习与异步时序修复）
+
+## 2026-12-30 Phase 10.5 历史真实录音全量回放与声纹优化
+
+基线：`f4227a6`。原始数据与交付报告保存在仓库外 `22-手机宠物-data/voice_p0/20261230_073502`；真实音频、声纹、数据库及私人正文均未进入 Git。
+
+- **资产口径**：聊天库标记real用户消息946条/230会话；Capture可关联真实对话244轮/81会话。当前补拉+旧归档恢复全部会话raw/proc；62个唯一精确turn，另有13个无法映射的recent精确音频。真实独立segment 3179条（raw+proc 6358文件），四分钟录音26段均归为同一原始录音组。旧“303轮”为滚动观察记录，不是唯一对话；旧62空结果为46有观察未回快照+16无观察。
+- **正式回放工具**：`tools/p0_voice.py` 新增 inventory、replay-prepare/preprocess、speaker-replay/report、speaker-dump；复用正式SpeakerEngine模型、动态阈值、最短时长、质量和身份决策，独立实例禁观察/recent/学习/DB/记忆副作用。保留probe作底层分析；支持替代库、Top-K、20ms VAD/归一化、2s前缀、12s上限和全覆盖分块、密文指纹及监听状态恢复。
+- **全量真实结果**：合并7224条真实文件/流式块，0读取/模型ERROR；6406条达到正式门槛的输入全部有模型结果（100%），818条UNKNOWN_SHORT。总体推理P50/P95=79/456ms。MATCH262仅为无标签分布，未冒充准确率。
+- **对照实验**：开发身份组与最终留出按原始录音组隔离。A–F及采集模拟均2/7，Top-2为1/7；预处理后自然MATCH分布未升。按冻结规则保留当前原始音频+max1，不降阈值、不改生产预处理。A原始/B当前留出均3/6，合并既有跨链路均5/13；陌生人/回放0/13误接受，当前库另一成员误认0。男主人真实自然对话>=90% **未达到可验证状态**，可靠自然标签不足。
+- **根因证据**：录音器组内正式回放4/4，但严格跨链路仍5/13；自然锚点改善同采集域分布而非跨场景泛化。raw/proc 3179对中proc分数中位+0.0309，3对改变判定；设备soft_agc=true、AEC/NS=false。精确自然样本相似度双簇，支持采集域/模板覆盖问题，不支持简单降阈值。
+- **Code Review修复**：工具结果WebSocket发送成功后才完成并合并续答，覆盖失败/取消/旧连接/重复done；空PCM新turnId与EMPTY_PCM；不可变session/generation/turn/captureKey绑定；SELF_INTRO终态；提交时数据保护快照；DB成功才消费pending；回写原session和dataClass；消息insert失败不伪装成功。
+- **自动学习**：core保护、来源分离沿用；AES-GCM候选独立暂存，24h过期，跨session二次确认且候选相似度达到正式阈值才入库；重复/低质量/自播放/受保护任务拒绝，确认前备份并滚动审计。长期真人学习收益NOT TESTED。
+- **验证**：直接JUnit 28/28 PASS；arm64编译/部署PASS。vivo综合Mock、speaker、household、memory、persona回归PASS；破坏性步骤按规则仅WSA沙盒，本轮SKIP。最终LOCAL_LISTENING、KWS开、持续桌面关、natural_mic/stable、half_duplex=false，男女向量与元数据和任务前完全一致。
+- **交付**：仓库外 `analysis/Phase10.5_Report.md` 与 `analysis/delivery/`（资产统计、7224条CSV、失败分类、14行实验对照、raw/proc及质量分组、相似度图、最终留出结果、校验清单）。Gradle测试入口仍有既有中文路径初始化ClassNotFound，已用相同编译产物直接JUnit验证，未冒充Gradle PASS。
 
 ## 2026-12-30 语音交互全链路 P0 专项（本轮）
 

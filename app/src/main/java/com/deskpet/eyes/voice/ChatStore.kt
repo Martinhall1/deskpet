@@ -50,7 +50,7 @@ class ChatStore(ctx: Context) {
             val convId = ConversationManager(appCtx).currentId()
             val now = System.currentTimeMillis()
             val uuid = Ids.newId()
-            db.insert("messages", null, ContentValues().apply {
+            val rowId = db.insert("messages", null, ContentValues().apply {
                 put("session_id", sessionId)
                 put("ts", now)
                 put("role", role)
@@ -65,8 +65,13 @@ class ChatStore(ctx: Context) {
                 put("data_class", captureClass())
                 if (speaker.isNotBlank()) put("speaker", speaker)
             })
-            Log.i(TAG, "DB_MSG role=$role len=${text.length} spk=${speaker.ifBlank { "?" }}")
-            uuid
+            if (rowId == -1L) {
+                Log.w(TAG, "DB_MSG_INSERT_REJECTED role=$role")
+                ""
+            } else {
+                Log.i(TAG, "DB_MSG role=$role len=${text.length} spk=${speaker.ifBlank { "?" }}")
+                uuid
+            }
         } catch (e: Exception) {
             Log.e(TAG, "DB_MSG_FAIL ${e.javaClass.simpleName}")
             ""
@@ -98,14 +103,15 @@ class ChatStore(ctx: Context) {
         }
     }
 
-    /** P5.0 异步声纹识别完成后回填该条消息的说话人。 */
-    fun setMessageSpeaker(uuid: String, speaker: String) {
-        if (uuid.isBlank() || speaker.isBlank()) return
-        try {
+    /** P5.0 异步声纹识别完成后回填该条消息的说话人；只有实际更新才返回 true。 */
+    fun setMessageSpeaker(uuid: String, speaker: String): Boolean {
+        if (uuid.isBlank() || speaker.isBlank()) return false
+        return try {
             db.update("messages", ContentValues().apply { put("speaker", speaker) },
-                "uuid=?", arrayOf(uuid))
+                "uuid=?", arrayOf(uuid)) > 0
         } catch (e: Exception) {
             Log.w(TAG, "DB_MSG_SPEAKER_FAIL ${e.javaClass.simpleName}")
+            false
         }
     }
 

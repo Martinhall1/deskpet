@@ -440,15 +440,22 @@ class QwenOmniProvider : RealtimeProvider {
             }
             val execMs = SystemClock.elapsedRealtime() - callAt
             Log.i(TAG, "TOOL_CALL name=$name ok=${result.optBoolean("ok")} exec_ms=$execMs call_id=$callId -> ${result.toString().take(120)}")
-            responseLifecycle.onToolFinished(callId)
             onToolExec?.invoke(name, execMs, result.optBoolean("ok"))
-            if (generation != connectionGeneration) {
+            val source = "tool:$callId"
+            if (generation != connectionGeneration || toolCancelGeneration != cancelGeneration) {
+                responseLifecycle.onToolFinished(callId, outputSent = false, source = source)
                 Log.i(TAG, "TOOL_STALE_IGNORED call_id=$callId")
                 return@execute
             }
-            val socket = ws ?: return@execute
+            val socket = ws
+            if (socket == null) {
+                responseLifecycle.onToolFinished(callId, outputSent = false, source = source)
+                Log.w(TAG, "TOOL_SEND_FAIL socket_unavailable call_id=$callId")
+                return@execute
+            }
+            var sent = false
             try {
-                // 回传工具结果，并要求模型继续生成（语音+文字仍是一轮回答，不重复回答）
+                // 回传工具结果；发送成功后才完成工具并合并请求一次续答。
                 val payload = org.json.JSONObject()
                     .put("type", "conversation.item.create")
                     .put(
@@ -456,16 +463,24 @@ class QwenOmniProvider : RealtimeProvider {
                         org.json.JSONObject().put("type", "function_call_output")
                             .put("call_id", callId).put("output", result.toString()),
                     )
-                socket.send(payload.toString())
-                val cancelled = toolCancelGeneration != cancelGeneration
-                val accepted = if (cancelled) false else requestResponse("tool:$callId")
-                Log.i(TAG, "TOOL_OUTPUT call_id=$callId accepted=$accepted cancelled=$cancelled total_ms=${SystemClock.elapsedRealtime() - callAt}")
-                diagnostic("TOOL_OUTPUT", JSONObject().put("call_id", callId).put("name", name)
-                    .put("accepted", accepted).put("cancelled", cancelled)
-                    .put("total_ms", SystemClock.elapsedRealtime() - callAt))
+                sent = socket.send(payload.toString())
             } catch (e: Exception) {
-                Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName}")
+                Log.w(TAG, "TOOL_SEND_FAIL ${e.javaClass.simpleName} call_id=$callId")
             }
+            val cancelled = toolCancelGeneration != cancelGeneration
+            val stale = generation != connectionGeneration || socket !== ws
+            val decision = responseLifecycle.onToolFinished(
+                callId,
+                outputSent = sent && !cancelled && !stale,
+                source = source,
+            )
+            if (!sent) Log.w(TAG, "TOOL_SEND_FAIL queue_rejected call_id=$callId")
+            decision.createSource?.let { sendResponseCreate(it) }
+            val accepted = decision.accept && sent && !cancelled && !stale
+            Log.i(TAG, "TOOL_OUTPUT call_id=$callId accepted=$accepted sent=$sent cancelled=$cancelled stale=$stale total_ms=${SystemClock.elapsedRealtime() - callAt}")
+            diagnostic("TOOL_OUTPUT", JSONObject().put("call_id", callId).put("name", name)
+                .put("accepted", accepted).put("sent", sent).put("cancelled", cancelled).put("stale", stale)
+                .put("total_ms", SystemClock.elapsedRealtime() - callAt))
         }
     }
 

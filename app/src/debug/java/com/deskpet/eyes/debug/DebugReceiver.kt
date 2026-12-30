@@ -36,7 +36,7 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("decodebench") ||
             // P5.0 声纹提取/识别（模型加载+推理，最重约几百 ms）
             cmd.startsWith("speaker feed") || cmd.startsWith("speaker enroll") || cmd.startsWith("speaker record") ||
-            cmd.startsWith("speaker probe") ||
+            cmd.startsWith("speaker probe") || cmd.startsWith("speaker replay") ||
             cmd.startsWith("household feed") || cmd.startsWith("household enroll") ||
             cmd.startsWith("household checkdue") ||
             // P5.3~5.6 会调用真实模型/本地模型的命令
@@ -709,6 +709,10 @@ class DebugReceiver : BroadcastReceiver() {
                 voice.applyDesktopGate(cmd.endsWith(" on"))
 
             // Phase 7.11 单次“朵朵”KWS 唤醒（与 VAD 复用同一音频流）调试
+            cmd == "voice desktop kws state" -> {
+                val s = com.deskpet.eyes.voice.VoiceStore(context).load()
+                """{"ok":true,"desktop_kws_enabled":${s.desktopKwsEnabled}}"""
+            }
             cmd == "voice desktop kws on" || cmd == "voice desktop kws off" ->
                 voice.applyDesktopKws(cmd.endsWith(" on"), null, null)
             cmd.startsWith("voice desktop kws threshold ") ->
@@ -2516,6 +2520,8 @@ class DebugReceiver : BroadcastReceiver() {
             when {
                 head == "speaker" || cmd.startsWith("speaker ") -> when {
                     cmd == "speaker state" || rest.isBlank() -> engine.statsJson()
+                    cmd == "speaker fingerprint" ->
+                        com.deskpet.eyes.core.household.SpeakerProfileStore.get(context).fingerprintJson().toString()
                     cmd.startsWith("speaker params") -> {
                         // speaker params t=0.6 m=0.04 ms=1200
                         val t = Regex("t=([0-9.]+)").find(tail)?.groupValues?.get(1)?.toFloatOrNull()
@@ -2530,6 +2536,14 @@ class DebugReceiver : BroadcastReceiver() {
                     cmd.startsWith("speaker record ") -> recordWav(context, tail)
                     cmd == "speaker dump" -> dumpEmbeddings(context)
                     cmd.startsWith("speaker probe") -> probeFile(context, engine, tail)
+                    cmd.startsWith("speaker replay ") -> {
+                        val isolated = com.deskpet.eyes.core.household.SpeakerEngine(context.applicationContext)
+                        try {
+                            replayBatch(context, isolated, tail)
+                        } finally {
+                            isolated.release()
+                        }
+                    }
                     cmd.startsWith("speaker feed") -> feedIdentify(context, engine, tail)
                     cmd.startsWith("speaker enroll_natural ") || cmd.startsWith("speaker enroll_learn ") -> {
                         val natural = cmd.startsWith("speaker enroll_natural ")
@@ -2874,6 +2888,135 @@ class DebugReceiver : BroadcastReceiver() {
         val inner = java.io.File(context.filesDir, path)
         if (inner.exists()) return inner
         return java.io.File(context.getExternalFilesDir(null), path)
+    }
+
+    /**
+     * Phase 10.5 无副作用批量回放。spec 中可声明只读向量库、候选录音引用、参数及Top-K；
+     * 唯一写入是本诊断结果JSON，不进入正式识别观察、自动学习、聊天或记忆链路。
+     */
+    private fun replayBatch(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {
+        val specFile = resolveFile(context, path)
+        if (!specFile.exists() || !specFile.canRead()) return """{"ok":false,"error":"spec_not_found"}"""
+        val root = org.json.JSONObject(specFile.readText())
+        val caseArray = root.optJSONArray("cases") ?: return """{"ok":false,"error":"cases_missing"}"""
+        val cases = ArrayList<org.json.JSONObject>()
+        for (i in 0 until caseArray.length()) caseArray.optJSONObject(i)?.let { cases.add(it) }
+        val byId = cases.associateBy { it.optString("id") }
+        fun pcmFor(case: org.json.JSONObject): ShortArray? {
+            val f = resolveFile(context, case.optString("path"))
+            if (!f.exists() || !f.canRead()) return null
+            val bytes = com.deskpet.eyes.voice.PcmLoader.to16kMonoPcm16(f.readBytes()) ?: return null
+            return bytesToShorts(bytes)
+        }
+        val embeddingCache = HashMap<String, FloatArray?>()
+        fun caseEmbedding(id: String): FloatArray? {
+            if (embeddingCache.containsKey(id)) return embeddingCache[id]
+            val value = byId[id]?.let { c -> pcmFor(c)?.let { pcm -> engine.replayEmbedding(pcm) } }
+            embeddingCache[id] = value
+            return value
+        }
+        val libraries = HashMap<String, Map<com.deskpet.eyes.core.household.SpeakerId, List<com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference>>>()
+        val libraryErrors = ArrayList<String>()
+        val libRoot = root.optJSONObject("libraries") ?: org.json.JSONObject()
+        for (libName in libRoot.keys()) {
+            val lib = libRoot.optJSONObject(libName) ?: continue
+            if (lib.optBoolean("current", false)) {
+                val current = HashMap<com.deskpet.eyes.core.household.SpeakerId, List<com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference>>()
+                val store = com.deskpet.eyes.core.household.SpeakerProfileStore.get(context)
+                for (member in store.members().filter { it.registered }) {
+                    val refs = store.loadEmbeddings(member.speakerId).map {
+                        com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference(it)
+                    }
+                    if (refs.isNotEmpty()) current[member.speakerId] = refs
+                }
+                libraries[libName] = current
+                continue
+            }
+            val members = HashMap<com.deskpet.eyes.core.household.SpeakerId, List<com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference>>()
+            for (memberName in lib.keys()) {
+                val sid = speakerFrom(memberName)
+                if (sid == com.deskpet.eyes.core.household.SpeakerId.UNKNOWN) continue
+                val def = lib.optJSONObject(memberName) ?: continue
+                val refs = ArrayList<com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference>()
+                val vectors = def.optJSONArray("vectors") ?: org.json.JSONArray()
+                for (i in 0 until vectors.length()) {
+                    val entry = vectors.opt(i)
+                    val arr = entry as? org.json.JSONArray ?: (entry as? org.json.JSONObject)?.optJSONArray("embedding")
+                    if (arr == null || arr.length() == 0) continue
+                    val vector = FloatArray(arr.length())
+                    for (j in 0 until arr.length()) vector[j] = arr.optDouble(j, 0.0).toFloat()
+                    val group = (entry as? org.json.JSONObject)?.optString("source_group", "") ?: ""
+                    refs.add(com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference(vector, group))
+                }
+                val caseIds = def.optJSONArray("case_ids") ?: org.json.JSONArray()
+                for (i in 0 until caseIds.length()) {
+                    val id = caseIds.optString(i)
+                    val c = byId[id]
+                    val emb = caseEmbedding(id)
+                    if (c != null && emb != null) {
+                        refs.add(com.deskpet.eyes.core.household.SpeakerEngine.ReplayReference(emb,
+                            c.optString("group").ifBlank { id }))
+                    } else libraryErrors.add("$libName:$id")
+                }
+                if (refs.isNotEmpty()) members[sid] = refs
+            }
+            libraries[libName] = members
+        }
+        val results = org.json.JSONArray()
+        val experiments = root.optJSONArray("experiments") ?: org.json.JSONArray()
+        for (ei in 0 until experiments.length()) {
+            val exp = experiments.optJSONObject(ei) ?: continue
+            val name = exp.optString("name", "experiment_$ei")
+            val libName = exp.optString("library", "current")
+            val refs = libraries[libName] ?: emptyMap()
+            for (case in cases) {
+                val caseSet = exp.optString("case_set", "")
+                if (caseSet.isNotBlank() && case.optString("set", "default") != caseSet) continue
+                val preprocess = exp.optString("preprocess", "original")
+                if (case.optString("preprocess", "original") != preprocess) continue
+                val id = case.optString("id")
+                val row = org.json.JSONObject().put("experiment", name).put("library", libName).put("id", id)
+                for (key in listOf("group", "set", "source", "session_id", "turn_id", "started_at", "kind",
+                    "truth", "split", "preprocess", "base_case_id", "capture_speech_ms", "from_wake",
+                    "first_audio_at", "audio_done_at", "segment_kind", "outcome", "chunk_index",
+                    "chunk_start_ms", "chunk_end_ms")) {
+                    if (case.has(key)) row.put(key, case.get(key))
+                }
+                val pcm = pcmFor(case)
+                if (pcm == null) {
+                    results.put(row.put("ok", false).put("error", "audio_read_failed"))
+                    continue
+                }
+                val declaredSpeechMs = case.optLong("speech_ms", 0L)
+                val speechMs = if (declaredSpeechMs > 0L) declaredSpeechMs else pcm.size / 16L
+                val options = com.deskpet.eyes.core.household.SpeakerEngine.ReplayOptions(
+                    threshold = exp.optDouble("threshold", engine.threshold.toDouble()).toFloat().coerceIn(0.3f, 0.95f),
+                    margin = exp.optDouble("margin", engine.margin.toDouble()).toFloat().coerceIn(0f, 0.3f),
+                    minSpeechMs = exp.optLong("min_speech_ms", engine.minSpeechMs).coerceIn(200L, 5000L),
+                    references = refs,
+                    excludeReferenceGroup = if (exp.optBoolean("exclude_same_group", true)) case.optString("group") else "",
+                    topK = exp.optInt("top_k", 1).coerceIn(1, 8),
+                )
+                val identified = engine.replayIdentify(ei * 100000 + results.length(), pcm, speechMs,
+                    case.optLong("started_at", 0L), case.optLong("stopped_at", 0L), options)
+                for (key in identified.keys()) {
+                    val outputKey = if (key == "turn_id") "replay_turn_id" else key
+                    row.put(outputKey, identified.get(key))
+                }
+                results.put(row)
+            }
+        }
+        val output = org.json.JSONObject().put("ok", true).put("offline", true)
+            .put("cases", cases.size).put("experiments", experiments.length())
+            .put("results", results).put("library_errors", org.json.JSONArray(libraryErrors))
+            .put("side_effects", "diagnostic_result_only")
+        val outName = specFile.nameWithoutExtension.replace(Regex("[^a-zA-Z0-9_\\-]"), "_") + "_result.json"
+        val outFile = java.io.File(context.getExternalFilesDir(null), "vp/replay/results/$outName")
+        outFile.parentFile?.mkdirs()
+        outFile.writeText(output.toString(2))
+        return org.json.JSONObject().put("ok", true).put("path", outFile.absolutePath)
+            .put("cases", cases.size).put("experiments", experiments.length())
+            .put("results", results.length()).put("library_errors", libraryErrors.size).toString()
     }
 
     private fun feedIdentify(context: Context, engine: com.deskpet.eyes.core.household.SpeakerEngine, path: String): String {

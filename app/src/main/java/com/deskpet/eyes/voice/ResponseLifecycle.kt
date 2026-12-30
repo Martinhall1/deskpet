@@ -2,15 +2,18 @@ package com.deskpet.eyes.voice
 
 /**
  * 单个 WebSocket 连接内的 response 生命周期。
- * 所有判断与状态变更原子执行，调用方只在 requestResponse 返回 true 时发送 response.create。
+ * 所有判断与状态变更原子执行，调用方只在 requestResponse 或工具完成决策允许时发送 response.create。
  */
 internal class ResponseLifecycle {
     data class DoneDecision(val accept: Boolean, val createSource: String?)
+    data class ToolDecision(val accept: Boolean, val createSource: String?)
 
     private var active = false
     private var createInFlight = false
     private var activeResponseId = ""
+    private var lastDoneResponseId = ""
     private var pendingCreateSource = ""
+    private var toolOutputFailed = false
     private val runningTools = HashSet<String>()
 
     val isActive: Boolean
@@ -21,12 +24,15 @@ internal class ResponseLifecycle {
         active = false
         createInFlight = false
         activeResponseId = ""
+        lastDoneResponseId = ""
         pendingCreateSource = ""
+        toolOutputFailed = false
         runningTools.clear()
     }
 
     @Synchronized
     fun requestResponse(source: String): Boolean {
+        toolOutputFailed = false
         if (active || createInFlight || runningTools.isNotEmpty()) {
             pendingCreateSource = source
             return false
@@ -47,6 +53,7 @@ internal class ResponseLifecycle {
         active = true
         createInFlight = false
         activeResponseId = responseId
+        toolOutputFailed = false
         // 服务端已经用当前上下文创建回答，不为其后再补一个重复回答。
         pendingCreateSource = ""
     }
@@ -57,13 +64,17 @@ internal class ResponseLifecycle {
         if (!active && createInFlight) {
             return DoneDecision(accept = false, createSource = null)
         }
+        if (!active && responseId.isNotBlank() && responseId == lastDoneResponseId) {
+            return DoneDecision(accept = false, createSource = null)
+        }
         if (activeResponseId.isNotBlank() && responseId.isNotBlank() && responseId != activeResponseId) {
             return DoneDecision(accept = false, createSource = null)
         }
         active = false
         createInFlight = false
         activeResponseId = ""
-        if (runningTools.isNotEmpty() || pendingCreateSource.isBlank()) {
+        if (responseId.isNotBlank()) lastDoneResponseId = responseId
+        if (runningTools.isNotEmpty() || toolOutputFailed || pendingCreateSource.isBlank()) {
             return DoneDecision(accept = true, createSource = null)
         }
         val source = pendingCreateSource
@@ -75,6 +86,8 @@ internal class ResponseLifecycle {
     @Synchronized
     fun cancelPendingResponse() {
         pendingCreateSource = ""
+        toolOutputFailed = false
+        runningTools.clear()
     }
 
     @Synchronized
@@ -82,8 +95,27 @@ internal class ResponseLifecycle {
         runningTools.add(callId.ifBlank { "anonymous" })
     }
 
+    /** 工具执行完成不算完成；只有结果发送成功才允许合并并触发一次续答。 */
     @Synchronized
-    fun onToolFinished(callId: String) {
-        runningTools.remove(callId.ifBlank { "anonymous" })
+    fun onToolFinished(callId: String, outputSent: Boolean, source: String): ToolDecision {
+        if (!runningTools.remove(callId.ifBlank { "anonymous" })) {
+            return ToolDecision(accept = false, createSource = null)
+        }
+        if (!outputSent) {
+            // 本批任一结果缺失都不自动续答；后续显式新请求可清除失败并恢复。
+            toolOutputFailed = true
+            pendingCreateSource = ""
+            return ToolDecision(accept = true, createSource = null)
+        }
+        if (toolOutputFailed) {
+            return ToolDecision(accept = true, createSource = null)
+        }
+        pendingCreateSource = source
+        if (active || createInFlight || runningTools.isNotEmpty()) {
+            return ToolDecision(accept = true, createSource = null)
+        }
+        pendingCreateSource = ""
+        createInFlight = true
+        return ToolDecision(accept = true, createSource = source)
     }
 }

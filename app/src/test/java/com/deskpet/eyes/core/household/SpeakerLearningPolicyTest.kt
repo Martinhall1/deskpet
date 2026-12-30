@@ -40,4 +40,24 @@ class SpeakerLearningPolicyTest {
         assertFalse(allowed("MATCH", 0.65f, quality = false))
         assertFalse(allowed("MATCH", 0.65f, speechMs = 1200))
     }
+
+    @Test
+    fun `候选样本必须跨独立会话确认且相似度达标`() {
+        val first = SpeakerLearningPolicy.candidateAction("", 0L, "s1", 1000L, 0f, 0.56f)
+        org.junit.Assert.assertEquals("stage", first.action)
+        org.junit.Assert.assertEquals("wait", SpeakerLearningPolicy.candidateAction(
+            "s1", 1000L, "s1", 2000L, 0.8f, 0.56f).action)
+        org.junit.Assert.assertEquals("replace", SpeakerLearningPolicy.candidateAction(
+            "s1", 1000L, "s2", 3000L, 0.4f, 0.56f).action)
+        org.junit.Assert.assertEquals("confirm", SpeakerLearningPolicy.candidateAction(
+            "s1", 1000L, "s2", 3000L, 0.7f, 0.56f).action)
+    }
+
+    @Test
+    fun `候选超过24小时重新开始且不能降低阈值确认`() {
+        org.junit.Assert.assertEquals("stage", SpeakerLearningPolicy.candidateAction(
+            "s1", 1000L, "s2", 24 * 60 * 60_000L + 1001L, 0.9f, 0.56f).action)
+        org.junit.Assert.assertEquals("replace", SpeakerLearningPolicy.candidateAction(
+            "s1", 1000L, "s2", 3000L, 0.55f, 0.56f).action)
+    }
 }

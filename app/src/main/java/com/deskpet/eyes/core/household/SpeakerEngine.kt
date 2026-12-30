@@ -32,11 +32,11 @@ class SpeakerEngine(private val ctx: Context) {
         private set
     private val turnCounter = AtomicInteger(0)
 
-    // P5.7 声纹自动学习：高置信 MATCH 轮次把 embedding 追加为成员新段（加密存储，上限裁剪）。
+    // P5.7 声纹自动学习：高置信样本先加密暂存，跨独立会话再次确认后才追加到成员段。
     // 排除项：短语音、低相似度/低分差、朵朵自身播报期间、学习关闭；同成员 10 分钟内最多学 1 段。
     @Volatile private var lastLearnAt = HashMap<String, Long>()
     /** 冷启动缓存：最近一次 UNKNOWN 轮的 embedding（仅内存，15s 有效），用于「我是XX」自助绑定。 */
-    @Volatile private var pendingBootstrap: Pair<FloatArray, Long>? = null
+    @Volatile private var pendingBootstrap: PendingBootstrap? = null
     @Volatile var autoLearnCount = 0
         private set
 
@@ -153,10 +153,10 @@ class SpeakerEngine(private val ctx: Context) {
      * 回调在后台线程，调用方自行切主线程。
      */
     fun identifyAsync(turnId: Int, pcm16k: ShortArray, speechMs: Long, startedAtWall: Long, stoppedAtWall: Long,
-                      callback: (SpeakerTurn) -> Unit) {
+                      taskContext: SpeakerTaskContext, callback: (SpeakerTurn) -> Unit) {
         exec.execute {
             val turn = try {
-                identifySync(turnId, pcm16k, speechMs, startedAtWall, stoppedAtWall)
+                identifyInternal(turnId, pcm16k, speechMs, startedAtWall, stoppedAtWall, null, taskContext)
             } catch (e: Exception) {
                 Log.w(TAG, "SPEAKER_IDENTIFY_CALLBACK_FAIL ${e.javaClass.simpleName}: ${e.message}")
                 val stopped = stoppedAtWall.takeIf { it > 0 } ?: System.currentTimeMillis()
@@ -176,75 +176,116 @@ class SpeakerEngine(private val ctx: Context) {
         }
     }
 
+    data class ReplayReference(val embedding: FloatArray, val sourceGroup: String = "")
+    data class ReplayOptions(
+        val threshold: Float,
+        val margin: Float,
+        val minSpeechMs: Long,
+        val references: Map<SpeakerId, List<ReplayReference>>,
+        val excludeReferenceGroup: String = "",
+        val topK: Int = 1,
+    )
+
     fun identifySync(turnId: Int, pcm16k: ShortArray, speechMs: Long, startedAtWall: Long, stoppedAtWall: Long): SpeakerTurn {
+        val taskContext = SpeakerTaskContext(
+            com.deskpet.eyes.core.capture.CaptureStore.isProtectedData(), 0L, 0,
+        ) { _, _ -> true }
+        return identifyInternal(turnId, pcm16k, speechMs, startedAtWall, stoppedAtWall, null, taskContext)
+    }
+
+    /** 仅供只读回放构建临时候选库；返回向量不落盘、不写注册库。 */
+    fun replayEmbedding(pcm16k: ShortArray): FloatArray? = if (ensureLoaded()) extract(pcm16k) else null
+
+    /** 正式识别核心的只读回放：不写观察/recent/自动学习/bootstrap，也不触碰聊天、记忆或数据库。 */
+    fun replayIdentify(turnId: Int, pcm16k: ShortArray, speechMs: Long, startedAtWall: Long,
+                       stoppedAtWall: Long, options: ReplayOptions): org.json.JSONObject {
+        val turn = identifyInternal(turnId, pcm16k, speechMs, startedAtWall, stoppedAtWall, options)
+        val q = assessQuality(pcm16k)
+        return turn.toJson().put("ok", true).put("offline", true).put("quality", org.json.JSONObject()
+            .put("ok", q.ok).put("reason", q.reason).put("duration_ms", q.durationMs)
+            .put("voiced_ms", q.voicedMs).put("speech_rms_dbfs", q.speechRmsDbfs)
+            .put("noise_dbfs", q.noiseDbfs).put("snr_db", q.snrDb)
+            .put("peak", q.peak).put("clipped", q.clipped))
+    }
+
+    private fun identifyInternal(turnId: Int, pcm16k: ShortArray, speechMs: Long, startedAtWall: Long,
+                                 stoppedAtWall: Long, replay: ReplayOptions?,
+                                 taskContext: SpeakerTaskContext? = null): SpeakerTurn {
         val stopped = stoppedAtWall.takeIf { it > 0 } ?: System.currentTimeMillis()
         val started = startedAtWall.takeIf { it > 0 } ?: (stopped - speechMs)
+        val replayThreshold = replay?.threshold ?: threshold
+        val replayMargin = replay?.margin ?: margin
+        val replayMinSpeechMs = replay?.minSpeechMs ?: minSpeechMs
         fun result(speaker: SpeakerId, sim: Float, runner: Float, decision: String, infer: Long,
                    scores: Map<String, Float> = emptyMap()) =
             SpeakerTurn(turnId, speaker, sim, runner, sim - runner, speechMs, infer, started, stopped, decision, scores,
                 identifiedAt = if (infer > 0) System.currentTimeMillis() else 0L)
 
         fun early(turn: SpeakerTurn): SpeakerTurn {
-            try {
-                recordTurnObservation(turn, assessQuality(pcm16k), null)
-            } catch (_: Exception) {
+            if (replay == null) {
+                try {
+                    recordTurnObservation(turn, assessQuality(pcm16k), null)
+                } catch (_: Exception) {
+                }
             }
             return turn
         }
         if (!ensureLoaded()) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", 0))
-        if (speechMs < minSpeechMs) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "UNKNOWN_SHORT", 0))
+        if (speechMs < replayMinSpeechMs) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "UNKNOWN_SHORT", 0))
         val t0 = System.currentTimeMillis()
         val emb = extract(pcm16k)
         val inferMs = System.currentTimeMillis() - t0
         if (emb == null || emb.isEmpty()) return early(result(SpeakerId.UNKNOWN, 0f, 0f, "ERROR", inferMs))
 
-        // 对每个成员取所有注册段的最高余弦相似度；两边都有段才判分差
+        val references = replay?.references ?: store.members().filter { it.registered }.associate { m ->
+            m.speakerId to store.loadEmbeddings(m.speakerId).map { ReplayReference(it) }
+        }
         var best: Pair<SpeakerId, Float>? = null
         var runner = 0f
-        var anyRef = false
         val scores = LinkedHashMap<String, Float>()
-        for (m in store.members()) {
-            if (!m.registered) continue
-            anyRef = true
-            var max = -2f
-            for (ref in store.loadEmbeddings(m.speakerId)) {
-                val s = cosine(emb, ref)
-                if (s > max) max = s
-            }
-            scores[m.speakerId.id] = max
+        for ((member, allRefs) in references) {
+            val refs = if (replay == null || replay.excludeReferenceGroup.isBlank()) allRefs
+            else allRefs.filter { it.sourceGroup.isBlank() || it.sourceGroup != replay.excludeReferenceGroup }
+            if (refs.isEmpty()) continue
+            val similarities = refs.map { cosine(emb, it.embedding) }.sortedDescending()
+            val k = (replay?.topK ?: 1).coerceIn(1, similarities.size)
+            val max = if (k == 1) similarities[0] else similarities.take(k).average().toFloat()
+            scores[member.id] = max
             if (best == null || max > best.second) {
                 runner = best?.second ?: 0f
-                best = m.speakerId to max
+                best = member to max
             } else if (max > runner) {
                 runner = max
             }
         }
-        if (!anyRef) {
-            // 冷启动候选：还没有可匹配的注册段时，缓存较长语音的 embedding，等「我是XX」自助绑定
-            if (speechMs >= 2000L && DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)) {
-                pendingBootstrap = emb to System.currentTimeMillis()
+        if (references.isEmpty() || scores.isEmpty()) {
+            if (replay == null && taskContext?.canMutate() == true && speechMs >= 2000L &&
+                DevConfig.bool(ctx, "speaker_bootstrap_enabled", true)
+            ) {
+                pendingBootstrap = PendingBootstrap(emb, System.currentTimeMillis(), taskContext)
             }
             return early(result(SpeakerId.UNKNOWN, 0f, 0f, "NO_REF", inferMs, scores))
         }
         val (spk, sim) = best!!
         val decision = when {
-            sim < threshold -> "UNKNOWN_LOW"
-            runner >= threshold && sim - runner < margin -> "UNKNOWN_MARGIN"
+            sim < replayThreshold -> "UNKNOWN_LOW"
+            runner >= replayThreshold && sim - runner < replayMargin -> "UNKNOWN_MARGIN"
             else -> "MATCH"
         }
         val speaker = if (decision == "MATCH") spk else SpeakerId.UNKNOWN
         val turn = result(speaker, sim, runner, decision, inferMs, scores)
+        if (replay != null) return turn
+
         Log.i(TAG, "SPEAKER_TURN $turn")
-        // 自然采集：质量评估 + 低置信暂存统计 + 近期有效样本留存（不改变注册库）
         val quality = assessQuality(pcm16k)
         val savedName = if (quality.ok) saveRecentSample(turn, pcm16k) else null
         recordTurnObservation(turn, quality, savedName)
-        // Phase 9.4/9.5：Mock/评测/注入音频（测试）会话禁止自动学习，防止测试语音污染声纹注册库；
-        // 以会话级测试标志 + 数据类统一判定，inject 切换分类后防护仍然生效
-        if (!com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) {
-            autoLearn(spk, decision, emb, sim, runner, speechMs, quality)
+        if (taskContext?.canMutate() == true) {
+            autoLearn(turnId, spk, decision, emb, sim, runner, speechMs, quality, taskContext)
         }
-        if (decision != "MATCH" && speechMs >= 2000L) pendingBootstrap = emb to System.currentTimeMillis()
+        if (decision != "MATCH" && speechMs >= 2000L && taskContext?.canMutate() == true) {
+            pendingBootstrap = PendingBootstrap(emb, System.currentTimeMillis(), taskContext)
+        }
         return turn
     }
 
@@ -252,11 +293,16 @@ class SpeakerEngine(private val ctx: Context) {
      * P5.7 高置信自动学习。只接收已通过阈值+分差判定的段；
      * 与已有段相似度过高（重复样本）不重复学习；低置信/重叠/电视声/朵朵播报一律不学。
      */
-    private fun autoLearn(spk: SpeakerId, decision: String, emb: FloatArray, sim: Float, runner: Float, speechMs: Long, quality: SpeechQuality) {
+    private fun autoLearn(turnId: Int, spk: SpeakerId, decision: String, emb: FloatArray, sim: Float, runner: Float,
+                          speechMs: Long, quality: SpeechQuality, taskContext: SpeakerTaskContext) {
+        var action = "skip"
+        var reason = ""
+        var src = if (decision == "MATCH") "learn" else "anchor"
+        var backup = ""
+        var segments = -1
         try {
+            if (!taskContext.canMutate()) return
             if (!DevConfig.bool(ctx, "speaker_autolearn_enabled", true)) return
-            // 普通路径只学已过识别门限的高质量 MATCH，不再额外要求 threshold+0.05；
-            // UNKNOWN 仅在可信自我介绍锚定窗口内按独立辅助门控学习，绝不降低全局识别阈值。
             val gate = SpeakerLearningPolicy.shouldLearn(
                 decision = decision, candidate = spk.id, anchorOwner = anchorOwner,
                 anchorActive = anchorCount < 2 && System.currentTimeMillis() < anchorUntil,
@@ -264,38 +310,104 @@ class SpeakerEngine(private val ctx: Context) {
                 qualityOk = quality.ok, speechMs = speechMs,
             )
             if (!gate.allowed) {
-                Log.d(TAG, "SPEAKER_LEARN_SKIP reason=${gate.reason} decision=$decision sim=$sim")
+                reason = gate.reason
+                Log.d(TAG, "SPEAKER_LEARN_SKIP reason=$reason decision=$decision sim=$sim")
                 return
             }
             val anchored = gate.anchored
-            val pm = try {
-                com.deskpet.eyes.EngineHolder.proactive
-            } catch (_: Exception) {
-                null
+            src = if (anchored) "anchor" else "learn"
+            val pm = try { com.deskpet.eyes.EngineHolder.proactive } catch (_: Exception) { null }
+            if (pm?.isSpeaking() == true) {
+                reason = "self_playback"
+                return
             }
-            if (pm?.isSpeaking() == true) return // 自己播报被麦克风重采，不学
             try {
-                if (com.deskpet.eyes.EngineHolder.voice?.isAssistantSpeaking() == true) return // 实时回复播报回声，不学
+                if (com.deskpet.eyes.EngineHolder.voice?.isAssistantSpeaking() == true) {
+                    reason = "assistant_playback"
+                    return
+                }
             } catch (_: Exception) {
             }
             val now = System.currentTimeMillis()
             if (!anchored) {
                 val last = lastLearnAt[spk.id] ?: 0L
-                if (now - last < 10 * 60_000L) return // 限频，避免一次长对话灌满
+                if (now - last < 10 * 60_000L) {
+                    reason = "rate_limited"
+                    return
+                }
             }
-            // 已有段足够相似则视为重复样本
             for (ref in store.loadEmbeddings(spk)) {
-                if (cosine(emb, ref) >= 0.985f) return
+                if (cosine(emb, ref) >= 0.985f) {
+                    reason = "duplicate"
+                    return
+                }
             }
-            val src = if (anchored) "anchor" else "learn"
-            val n = store.appendEmbedding(spk, emb, src = src, ref = "auto")
-            if (n <= 0) return // 追加失败或全 core 满员拒绝
+            val sessionKey = taskContext.sessionId.toString()
+            val pending = store.loadLearningCandidate(spk)
+            val candidateSimilarity = pending?.let { cosine(emb, it.embedding) } ?: 0f
+            val candidate = SpeakerLearningPolicy.candidateAction(
+                pendingSession = pending?.sessionKey ?: "", pendingAt = pending?.createdAt ?: 0L,
+                currentSession = sessionKey, now = now,
+                similarityToPending = candidateSimilarity, threshold = threshold,
+            )
+            reason = candidate.reason
+            when (candidate.action) {
+                "wait" -> {
+                    action = "candidate_wait"
+                    return
+                }
+                "stage", "replace" -> {
+                    store.saveLearningCandidate(spk, emb, sessionKey, "${taskContext.generation}:$turnId", sim)
+                    action = if (candidate.action == "stage") "candidate_staged" else "candidate_replaced"
+                    return
+                }
+            }
+            if (!taskContext.canMutate()) return
+            val backupResult = store.backupBlobs()
+            backup = java.io.File(backupResult.optString("path")).name
+            action = "confirmed"
+            val n = store.appendEmbedding(spk, emb, src = src,
+                ref = "auto:${taskContext.sessionId}:${taskContext.generation}:$turnId")
+            segments = n
+            if (n <= 0) {
+                action = "skip"
+                reason = "append_refused"
+                return
+            }
+            store.clearLearningCandidate(spk)
             if (anchored) anchorCount++
             lastLearnAt[spk.id] = now
             autoLearnCount++
-            Log.i(TAG, "SPEAKER_AUTOLEARN member=${spk.id} src=$src segments=$n sim=$sim")
+            reason = candidate.reason
+            Log.i(TAG, "SPEAKER_AUTOLEARN member=${spk.id} src=$src segments=$n sim=$sim backup=$backup")
         } catch (e: Exception) {
+            action = "skip"
+            reason = "error_${e.javaClass.simpleName}"
             Log.w(TAG, "SPEAKER_AUTOLEARN_FAIL ${e.javaClass.simpleName}")
+        } finally {
+            if (reason.isNotBlank()) {
+                recordLearningAudit(turnId, spk, decision, action, reason, src, sim, runner, speechMs,
+                    quality, taskContext, backup, segments)
+            }
+        }
+    }
+
+    /** 每次候选/确认/拒绝都记录来源与原因；不含原始向量或对话正文，滚动保留300条。 */
+    private fun recordLearningAudit(turnId: Int, spk: SpeakerId, decision: String, action: String, reason: String,
+                                    src: String, sim: Float, runner: Float, speechMs: Long, quality: SpeechQuality,
+                                    taskContext: SpeakerTaskContext, backup: String, segments: Int) {
+        try {
+            val f = java.io.File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "vp/learning_audit.jsonl")
+            f.parentFile?.mkdirs()
+            val o = org.json.JSONObject().put("ts", System.currentTimeMillis())
+                .put("session_id", taskContext.sessionId).put("generation", taskContext.generation).put("turn_id", turnId)
+                .put("member", spk.id).put("decision", decision).put("action", action).put("reason", reason)
+                .put("src", src).put("similarity", round3(sim)).put("runner_up", round3(runner))
+                .put("speech_ms", speechMs).put("quality_ok", quality.ok).put("quality_reason", quality.reason)
+                .put("snr_db", quality.snrDb).put("backup", backup).put("segments", segments)
+            f.appendText(o.toString() + "\n")
+            if (f.length() > 200_000L) f.writeText(f.readLines().takeLast(300).joinToString("\n") + "\n")
+        } catch (_: Exception) {
         }
     }
 
@@ -465,12 +577,15 @@ class SpeakerEngine(private val ctx: Context) {
             val cand = Regex("(?:我是|叫我|这里是)\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,8})").find(t)
                 ?.groupValues?.get(1)?.trim() ?: return null
             val boot = pendingBootstrap ?: return null
-            if (System.currentTimeMillis() - boot.second > 15_000L) return null
+            if (!boot.isValidAt(System.currentTimeMillis())) {
+                if (pendingBootstrap === boot) pendingBootstrap = null
+                return null
+            }
             val member = store.members().firstOrNull { m ->
                 !m.registered && listOfNotNull(m.nickname, m.callName, m.name)
                     .any { it.isNotBlank() && (it == cand || cand.contains(it) || it.contains(cand)) }
             } ?: return null
-            val n = store.appendEmbedding(member.speakerId, boot.first, src = "boot")
+            val n = store.appendEmbedding(member.speakerId, boot.embedding, src = "boot")
             pendingBootstrap = null
             if (n > 0) markAnchor(member.speakerId)
             val display = member.callName.ifBlank { member.nickname.ifBlank { member.name } }
@@ -514,9 +629,10 @@ class SpeakerEngine(private val ctx: Context) {
             var voiceBound = boundOwner.isNotBlank()
             if (boundOwner.isBlank()) {
                 val boot = pendingBootstrap
-                val bootOk = boot != null && System.currentTimeMillis() - boot.second <= 15_000L
+                val bootOk = boot?.isValidAt(System.currentTimeMillis()) == true
+                if (boot != null && !bootOk && pendingBootstrap === boot) pendingBootstrap = null
                 if (bootOk) {
-                    val emb = boot!!.first
+                    val emb = boot!!.embedding
                     val members = store.members()
                     var target = members.firstOrNull { m ->
                         !m.registered && listOfNotNull(m.name, m.nickname, m.callName)

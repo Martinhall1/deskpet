@@ -58,7 +58,8 @@
 | dev.py logs | `python tools/dev.py logs [--follow] [--crash] [--lines N]` | 增量/崩溃日志摘要，原始日志落 raw | PASS（-t 截断 5.2s） |
 | dev.py config | `python tools/dev.py config list\|get\|set\|reset\|export\|import` | 运行时调参（DevConfig 白名单 16 项，Debug 专用） | PASS（vivo 热更新声纹阈值实测） |
 | dev.py perf | `python tools/dev.py perf` | ADB/日志/构建/安装耗时采样（avg/P50/P95） | PASS（样本见 tools/output/perf_last.json） |
-| p0_voice.py | `scene/inspect/report/index/media/prepare/embed/evaluate/vp/speaker-import/speaker-verify` | 语音P0现场、录音VAD与CAM++评估、备份导入、T0–T16/错误/声纹统计；真实数据默认仓库外 | PASS（vivo、离线独立集、Android probe） |
+| p0_voice.py | `scene/inspect/report/index/inventory/media/prepare/embed/evaluate/vp/speaker-dump/speaker-import/speaker-verify` | 语音P0现场、录音VAD与CAM++评估、备份导入、真实资产/segment盘点、只读声纹密文指纹对照；真实数据默认仓库外 | PASS（vivo、离线独立集、Android probe） |
+| p0_voice.py 正式回放 | `replay-prepare / replay-preprocess / speaker-replay / replay-report` | 复用正式SpeakerEngine模型、动态阈值/最短时长/质量与身份决策；替代库、Top-K、20ms VAD/归一化/2s前缀/12s上限与全覆盖分块；逐条CSV/失败分类/质量图；密文指纹与业务快照校验，`--pause-listening`恢复原状态 | PASS（6358真实segment零读取错误，合格语音推理覆盖100%；小批量声纹/DB/recent零变化） |
 | phase5_tests.py | `python tools/phase5_tests.py speaker\|household\|all --target vivo\|wsa [--allow-destructive]` | P5.0/P5.1 功能验证；vivo 只读，WSA 破坏性需显式授权 | PASS（vivo 只读；WSA 待复跑） |
 | 家庭调试命令 | `household sink on\|off` / `checkdue male\|female\|unknown` / `status <id> [male\|female]` / `cancel <id> [male\|female]` | sink=状态机自动投递（不出声）；unknown=模拟未知声音；status/cancel 可指定身份 | PASS（vivo 只读命令）；sink 破坏性套件 NOT TESTED（WSA 不在线） |
 | 声纹调试面板 | Debug 版 → 设置 → 家庭成员 | 当前说话人/相似度/次高/分差/语音长度/推理耗时/判定/最近10轮（1.5s 刷新） | PASS（Debug 构建可见，正式版隐藏） |

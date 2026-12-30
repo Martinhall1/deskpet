@@ -50,7 +50,7 @@ def _read_result(adb, serial):
     return max(cands, key=_ts)
 
 
-def debug_cmd(adb, serial, cmd, wait=8.0):
+def debug_cmd(adb, serial, cmd, wait=8.0, poll=0.25):
     """发送 debug 广播并等待结果。
 
     只轮询结果文件（外部/内部双通道）：logcat -d 在 WSA 上单次可能耗时数秒，
@@ -70,7 +70,7 @@ def debug_cmd(adb, serial, cmd, wait=8.0):
                     return json.loads(res) if isinstance(res, str) else res
             except (json.JSONDecodeError, TypeError):
                 pass
-        time.sleep(0.25)
+        time.sleep(max(0.05, poll))
     return {"ok": False, "error": "timeout", "cmd": cmd}
 
 

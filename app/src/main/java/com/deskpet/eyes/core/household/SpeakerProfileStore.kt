@@ -315,6 +315,80 @@ class SpeakerProfileStore(private val ctx: Context) {
         return out
     }
 
+    data class LearningCandidate(
+        val embedding: FloatArray,
+        val sessionKey: String,
+        val turnKey: String,
+        val createdAt: Long,
+        val similarity: Float,
+    )
+
+    /** 自动学习候选与正式segments分离，AES-GCM加密且不参与识别；24小时后自动淘汰。 */
+    fun saveLearningCandidate(sid: SpeakerId, embedding: FloatArray, sessionKey: String, turnKey: String, similarity: Float) {
+        val plain = ByteArray(embedding.size * 4)
+        for (i in embedding.indices) {
+            val bits = java.lang.Float.floatToIntBits(embedding[i])
+            plain[i * 4] = (bits shr 24).toByte()
+            plain[i * 4 + 1] = (bits shr 16).toByte()
+            plain[i * 4 + 2] = (bits shr 8).toByte()
+            plain[i * 4 + 3] = bits.toByte()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val o = JSONObject()
+            .put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .put("ct", Base64.encodeToString(cipher.doFinal(plain), Base64.NO_WRAP))
+            .put("dim", embedding.size).put("session", sessionKey.take(64)).put("turn", turnKey.take(64))
+            .put("ts", System.currentTimeMillis()).put("similarity", similarity.toDouble())
+        java.util.Arrays.fill(plain, 0)
+        prefs.edit().putString("learning_candidate_${sid.id}", o.toString()).apply()
+    }
+
+    fun loadLearningCandidate(sid: SpeakerId): LearningCandidate? {
+        val raw = prefs.getString("learning_candidate_${sid.id}", "") ?: ""
+        if (raw.isBlank()) return null
+        return try {
+            val o = JSONObject(raw)
+            if (System.currentTimeMillis() - o.optLong("ts", 0L) > 24 * 60 * 60_000L) {
+                clearLearningCandidate(sid)
+                return null
+            }
+            val iv = Base64.decode(o.optString("iv"), Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+            val plain = cipher.doFinal(Base64.decode(o.optString("ct"), Base64.NO_WRAP))
+            val emb = FloatArray(minOf(o.optInt("dim", 192), plain.size / 4))
+            for (j in emb.indices) {
+                val bits = ((plain[j * 4].toInt() and 0xFF) shl 24) or
+                    ((plain[j * 4 + 1].toInt() and 0xFF) shl 16) or
+                    ((plain[j * 4 + 2].toInt() and 0xFF) shl 8) or (plain[j * 4 + 3].toInt() and 0xFF)
+                emb[j] = java.lang.Float.intBitsToFloat(bits)
+            }
+            java.util.Arrays.fill(plain, 0)
+            LearningCandidate(emb, o.optString("session"), o.optString("turn"), o.optLong("ts"),
+                o.optDouble("similarity", 0.0).toFloat())
+        } catch (_: Exception) {
+            clearLearningCandidate(sid)
+            null
+        }
+    }
+
+    fun clearLearningCandidate(sid: SpeakerId) {
+        prefs.edit().remove("learning_candidate_${sid.id}").apply()
+    }
+
+    /** 只读密文指纹：诊断回放前后是否改写声纹库，不解密、不导出向量。 */
+    fun fingerprintJson(): JSONObject {
+        val out = JSONObject().put("ok", true)
+        for (sid in listOf(SpeakerId.OWNER_MALE, SpeakerId.OWNER_FEMALE)) {
+            val raw = loadBlob(sid)?.toString() ?: ""
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+            out.put(sid.id, JSONObject().put("sha256", digest.joinToString("") { "%02x".format(it) })
+                .put("bytes", raw.length).put("segments", segmentCount(sid)))
+        }
+        return out
+    }
+
     /** Phase 9.7 段元信息（来源/时间/引用/隔离标记，不含向量）：用于样本来源审计与异常隔离。 */
     fun segmentInfo(sid: SpeakerId): JSONArray {
         val arr = JSONArray()

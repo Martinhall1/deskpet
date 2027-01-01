@@ -1,7 +1,7 @@
 # DeskPet 功能归属矩阵
 
 更新时间：2027-01-01
-当前阶段：R0（现有功能盘点）
+当前阶段：R1（现有功能与目标归属）
 
 > “保护”表示迁移不得回退，不表示本轮已重新验收。除特别注明外，本轮设备与云端状态均为 **NOT_TESTED**；WF-1～WF-6 原故障仍由原任务线管理。
 
@@ -59,6 +59,34 @@
 - R2 的预期结论仅限：四个纯 Kotlin 实现可独立编译/测试，app 复用同一实现，相关 JVM/回放和必要 vivo Mock 回归无新增差异。
 - 真实记忆、声纹、人格、数据库升级、BoopFace 全视觉、功耗、真实云端和 WF 语音故障不在 R2 验收覆盖内，未测项必须保留。
 
-## 4. 目标归属（R1 待冻结）
+## 4. R1 目标归属表（已冻结）
 
-R1 将为每项能力补充目标目录与负责人模块。目标归属只能有一个权威实现；app 最终只负责组装和 Android 入口，不保存第二套业务算法。
+下表是迁移目的地，不表示文件已移动。每阶段开工前仍需按真实 import/构造调用复核，并在契约中列出精确 diff。
+
+| 目标 | 当前来源（主要项） | 计划阶段 |
+|---|---|---|
+| `modules/audio` | `SoftwareAgc`、`OrderedUplinkBuffer`、`WakeHandoffBuffer`、`AudioFrameMetadata`；后续 `AudioEngine`、`AudioTiming`、`AudioProfile`、`DuplexProbe`、`TonePlayer` | R2 / R5 |
+| `modules/wakeword` | `platform/wakeword/WakeWordEngine.kt`、`assets/kws/`；唤醒交接缓冲仍归 audio | R5 |
+| `modules/speech` | `SpeakerEngine`、`SpeakerTurnCoordinator`、`PendingSpeakerBackfill` 及 CampPlus 推理适配 | R5 |
+| `modules/conversation` | `VoiceSession` 的会话职责、Realtime/Qwen/Mock Provider、`VoiceModels`、`VoiceSettings`、`ModelRouter`、`DesktopListener`、`ResponseLifecycle`、`ChatStore` | R4（R2 不动） |
+| `modules/memory` | `core/memory` 中决策、整理、检索、纠正/遗忘、审计、实体/事件/向量业务逻辑与上下文构建 | R3 |
+| `modules/identity` | `HouseholdModels`、`HouseholdManager`、`SpeakerProfileStore`、`SpeakerLearningPolicy` 与身份归属规则 | R5，R3 仅明确所需端口 |
+| `modules/personality` | `core/persona/PersonaEngine.kt`、`PersonaGrowth.kt` | R6 |
+| `modules/face` | `engine/` 的表情/眼睛状态与动画语义 | R6 |
+| `modules/display` | `EyeView.kt`、`BoopFaceView.kt`、`PresenceOverlayView.kt`、`assets/boopface/` | R6 |
+| `modules/tools` | `core/tools/`、`core/assistant/` 的工具与信息能力 | R7 |
+| `modules/scheduler` | `core/tasks/`、`AlarmController`、`AlarmReceiver`、`BootReceiver` 与服务器任务协同 | R7 |
+| `modules/autonomy` | `core/agent/`、`core/proactive/` | R7 |
+| `foundation/model` | `LlmGateway`、`LocalLlama`、`LocalEmbedder`、`LocalModelServer` 等通用模型适配；Realtime 不下沉 | R3 起按需 |
+| `foundation/storage` | `core/data/`、`core/prefs/` 与业务存储适配；schema/DAO 的业务归属须逐表确认 | R3 起按需 |
+| `foundation/platform` | `platform/power`、`platform/camera`、`core/dev/DevClock`、系统与服务器传输适配 | R5～R7 按需 |
+| `foundation/diagnostics` | `core/capture/`、`core/metrics/`、诊断配置与事件协议 | 各阶段只抽实际依赖，R8 完成归属 |
+| `app` | Activity、Manifest、设置/管理页面、DebugReceiver、`EngineHolder` 的最终替代组装、权限与资源宿主 | 全程保留并收敛 |
+
+### 4.1 需要逐文件再判定的边界
+
+- `LocalLlama` / `LocalEmbedder` / `LocalModelServer` 的通用模型适配归 foundation/model，记忆决策对它们的业务使用归 memory；不能只按当前包名整体搬移后留下反向依赖。
+- `DeskPetDb` 当前承载多业务表，R3 先抽记忆所需存储端口和隔离实现，不能为了目录整齐一次拆完 v12 全库。
+- `VoiceSession` 最终只保留会话协调，音频、记忆、家庭、人格、工具、任务和主动行为按表迁出；R4 不一次完成 R5～R7 的搬迁。
+- `ServerClient` 同时涉及传输、工具和任务，R7 按实际协议拆分；传输适配可入 foundation/platform，业务解释留在 tools/scheduler。
+- `core/capture` 与声纹 backfill、会话事件存在关联，移动前必须保留原始证据格式与工具读取兼容性。

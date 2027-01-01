@@ -1,7 +1,7 @@
 # DeskPet 依赖现状与约束
 
 更新时间：2027-01-01
-当前阶段：R0（实际依赖盘点）
+当前阶段：R1（实际依赖与目标规范）
 
 ## 1. 当前构建依赖图
 
@@ -93,6 +93,57 @@ ToolExecutor
 - R2 修改根/app Gradle 后，旧 WF-1 attempt 的固定配置指纹可能失效。这是预期的任务边界变化，不能改写旧契约或宣称 WF 新结果；后续 WF 修复必须建立新 attempt。
 - 既有起音、cancelled、播放/追问故障不能因模块迁移自动改判。R2 只证明同一代码的新所有权及既有行为不变。
 
-## 7. 目标依赖规则（R1 待冻结）
+## 7. R1 目标依赖规范（已冻结）
 
-R1 将明确业务模块、foundation 与 app 的允许方向、禁止项、可见性原则和循环依赖检查方式。任何目标箭头都必须能映射到实际源码或明确的新端口，不以目录图代替解耦。
+### 7.1 允许方向
+
+```text
+                         app（组装、Android 入口、跨模块编排）
+                          │
+          ┌───────────────┼──────────────────────┐
+          ▼               ▼                      ▼
+   12 个业务模块      foundation 适配层       Debug/资源宿主
+          │               │
+          └──── 只依赖必要端口/值对象 ───────────┘
+                          ▼
+             Android / 模型 / SQLite / 网络等外部能力
+
+业务模块默认互不依赖；需要协同时由 app 注入端口实现。
+foundation 不得依赖业务模块或 app；业务模块不得依赖 app。
+```
+
+首批实际 Gradle 图固定为：
+
+```text
+:app ──implementation──> :modules:audio
+:modules:audio ──> Kotlin/Java 标准库 + JUnit(test)
+```
+
+### 7.2 跨业务能力白名单
+
+| 调用方 | 被调用能力 | 首选方式 |
+|---|---|---|
+| conversation | memory / identity / personality / tools | 由 conversation 定义实际需要的窄端口，app 适配注入；不直接创建对方实现 |
+| wakeword / speech | audio | 只复用帧值对象/缓冲等稳定类型；设备线程所有权仍明确 |
+| display | face / personality | 订阅只读呈现状态，不反向调用 VoiceSession |
+| autonomy | scheduler / tools / conversation | 输出动作意图，由 app 或明确端口执行，不持有 Activity/View |
+| memory | foundation/model / foundation/storage | 依赖端口和正式适配，不在核心逻辑直接构造 Android/HTTP 单例 |
+| 所有模块 | foundation/diagnostics | 只记录结构化事件/指标，诊断不得反向控制业务 |
+
+白名单描述允许的能力关系，不要求立即新增 Gradle 依赖。每阶段以真实源码决定采用值对象、回调还是窄端口；能由 app 组装就不增加横向依赖。
+
+### 7.3 接口与可见性
+
+1. 只在模块消费边界、Android/模型/数据库外部能力或独立测试替身确有需要时定义接口；禁止为每个类配一个接口。
+2. 默认 `internal`；跨 Gradle 模块确有调用才提升 `public`，公开值对象优先于暴露可变实现。
+3. 不以“模块化”为由引入 Dagger/Hilt、Room、事件总线或新的协程框架；使用构造参数和现有协程/线程模型。
+4. 首批保持包名/FQCN 和二进制调用形式，只改变文件所有权；后续包名调整必须单独评估 Debug、反射、JNI 与脚本兼容性。
+5. 实时音频线程不得因依赖注入增加锁、分配、I/O 或额外拷贝；现有 FIFO 锁、取消和坐标语义必须原样保留。
+6. 禁止 `foundation -> modules`、`modules -> app`、兄弟模块循环依赖，以及通过 `EngineHolder` 等单例绕开方向。
+
+### 7.4 无环与归属检查
+
+- R2 的验收脚本检查四个生产文件只在新模块存在、app 旧路径不再存在，并实际编译/运行两侧测试。
+- 后续每新增一个 Gradle 模块，必须在阶段契约记录直接依赖，并用 `gradlew <module>:dependencies` 与编译验证实际图；必要时增加确定性静态导入检查。
+- 单模块内的包依赖不能靠 Gradle 自动发现，迁移清单必须审查构造调用、单例和回调反向访问。
+- 若目标关系需要成环，优先把共享值对象下沉到实际所有者或由 app 编排，不创建“common 垃圾桶”模块。

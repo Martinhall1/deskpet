@@ -1,7 +1,7 @@
 # DeskPet V2.0 模块化迁移计划
 
 更新时间：2027-01-01
-当前阶段：R0 完成静态盘点，R1/R2 待执行
+当前阶段：R1 已完成模块规范，R2 待执行
 
 ## 1. 基线冻结
 
@@ -15,8 +15,8 @@
 
 | 阶段 | 目标 | 主要退出条件 | 当前状态 |
 |---|---|---|---|
-| R0 | 全量盘点、功能地图、依赖与基线冻结 | 五份架构文档反映真实源码；保护项、路径和未测项明确；独立提交 | 静态盘点完成，待提交 |
-| R1 | 模块职责、目录、接口与依赖规范 | 每项能力唯一所有者；目标依赖无环；R2～R8 清单、验收和回退可执行；独立提交 | pending |
+| R0 | 全量盘点、功能地图、依赖与基线冻结 | 五份架构文档反映真实源码；保护项、路径和未测项明确；独立提交 | 完成，提交 `8759746` |
+| R1 | 模块职责、目录、接口与依赖规范 | 每项能力唯一所有者；目标依赖无环；R2～R8 清单、验收和回退可执行；独立提交 | 规范完成，待提交 |
 | R2 | 首批低耦合纯 Kotlin 拆分 | 独立模块编译与单测、app 全量 JVM、AGC 回放、构建及必要 vivo Mock 回归通过；gate verdict 有证据；独立提交 | pending |
 | R3 | 记忆系统独立化 | 正式记忆逻辑可通过纯文字在隔离数据库上独立测试；支持提取、整理、检索、纠正、遗忘；不动语音/UI；真实数据只读保护 | pending |
 | R4 | 对话系统独立化 | 文字与 Realtime 音频共用明确会话端口；模型可适配；现有端到端语音不回退 | pending |
@@ -76,10 +76,60 @@
 - 不使用 force push，不覆盖远端历史，不删除真实数据库、声纹、录音或模型资产。
 - 若 R2 引入行为差异，先保留证据并回退最小迁移改动；WF 原故障不得借回退或重构标记为已修复。
 
-## 7. R3 初步约束（详细执行清单在 R2 收尾冻结）
+## 7. R1 逐阶段迁移清单与允许范围
 
-- 从 `core/memory` 的真实调用链出发，不另写“测试专用记忆算法”。
-- 用端口隔离 Android Context、数据库、时钟、模型网关和 ID 生成；接口只覆盖实际外部能力，不为每个类建接口。
-- 纯文字入口直接调用正式提取/整理/检索/纠正/遗忘逻辑，隔离临时数据库，默认 Mock 模型；真实模型测试单独授权和记录费用。
-- 保持 `deskpet_chat.db` v12 升级路径与真实数据兼容；不在 vivo 清空、覆盖或写入测试记忆。
-- R3 的模型、存储和会话边界必须等待 R2 实际结果，不提前大规模移动文件。
+### R2：只证明纯 Kotlin 所有权迁移可行
+
+- 允许：第 3 节四个生产文件、五个测试/CLI、`:modules:audio` 构建文件、根/settings/app Gradle 及已列兼容工具。
+- 禁止：`VoiceSession`、`AudioEngine`、`AudioTiming`、`ResponseLifecycle`、记忆/模型策略、assets/JNI/DB、WF 契约与证据。
+- 验收：有效架构红测 → 同测试转绿 → 独立/全量 JVM → AGC 回放 → app 构建 → vivo Mock 固定物理回归 → verdict。
+- 回退：恢复 R2 前代码提交；保留新契约和原始证据。
+
+### R3：记忆独立化
+
+- 调查/迁移候选：`core/memory` 14 文件、`core/data` 的记忆表与 Repository、`LlmGateway`/本地模型适配、`memory_manager_system_zh.txt`、VoiceSession 的记忆调用点。
+- 允许范围：仅为记忆所需的 model/storage/platform 端口与适配、纯文字测试入口和隔离数据库；不得顺带迁移整个会话。
+- 验收：正式逻辑的文字提取、整理、检索、纠正、遗忘端到端；Mock 默认零费用，真实模型按独立预算；原数据库升级只读兼容；语音相关既有 JVM/设备回归。
+- 回退：恢复原 app 记忆实现与资源路径，隔离测试库随测试环境删除，不触碰真实数据库。
+
+### R4：对话独立化
+
+- 候选：VoiceSession 会话职责、RealtimeProvider/Qwen/Mock、VoiceModels/Settings/ModelRouter、DesktopListener、ResponseLifecycle、ChatStore。
+- 允许范围：文字输入与 Realtime 音频输入端口、会话状态/工具/记忆端口和 Provider 适配；音频设备实现仍按 R5 边界处理。
+- 验收：文字会话独立、Mock Realtime 事件/取消/乱序、现有 Realtime 端到端与 WF 新 attempt；不得把旧语音故障计为重构回归。
+- 回退：恢复 app 原会话组装和 Provider 路径，保留新增独立测试证据。
+
+### R5：音频/唤醒/声纹
+
+- 候选：AudioEngine、AudioTiming/Profile、DuplexProbe、TonePlayer、WakeWordEngine、SpeakerEngine/轮次协调、身份资料边界、KWS/CampPlus assets 和 sherpa/ORT JNI。
+- 允许范围：Android 设备适配与纯算法边界、ABI/资源所有权；冻结算法参数和识别策略，除非另有故障任务。
+- 验收：JVM + PCM 回放 + vivo KWS/声纹/播放隔离/关闭词/统一时间轴，WSA 不替代真机专属结论。
+- 回退：恢复 app 音频资源与 JNI 路径，保留数据库和声纹不变。
+
+### R6：人格/表情/显示
+
+- 候选：core/persona、engine、EyeView/BoopFaceView/PresenceOverlayView、BoopFace assets 与 VoiceSession 状态接线。
+- 验收：人格状态/成长测试、表情轨迹、WebView bridge、截图/录屏、201 冰透蓝/125%/3D 和动画真机检查。
+- 回退：恢复原视图与 assets 相对路径，人格数据库不降级清写。
+
+### R7：工具/调度/自主行为
+
+- 候选：core/tools、core/assistant、core/tasks、core/agent、core/proactive、server 闹钟与 ServerClient 业务协议。
+- 验收：Mock 工具、隐私分流、预算、假时钟、任务幂等、离线/重连/重启、响铃抑制、主动动作边界和 vivo 物理提醒。
+- 回退：恢复原 ServerClient/任务接线；不得删除服务器或本地真实任务数据。
+
+### R8：集成验收
+
+- 对全部模块执行编译、依赖无环、全量 JVM/Python、资源/ABI/DB 升级检查及 vivo 物理回归。
+- 真实云端只在既有授权和预算内另建 campaign；最终 A～H、20 轮、记忆一致性、模型对比与唤醒矩阵按冻结分母验收。
+- 回退以各阶段提交为边界，R8 不通过时不得把此前局部 PASS 外推为 V2.0 完成。
+
+## 8. R3 具体执行预案（R2 收尾按实际结果再冻结契约）
+
+1. **建立调用地图**：从 `VoiceSession`、`MemoryDecisionSystem`、`MemoryConsolidator`、`ContextBuilder` 和 `MemoryActivity` 记录公开入口、Android/DB/模型依赖与写操作；不先改策略。
+2. **定义最小端口**：只抽实际使用的记忆文本命令/查询、存储、模型、时钟和 ID 能力；业务数据类保持唯一，接口数量由调用点决定。
+3. **先建文字红测**：在不启动麦克风、扬声器、Realtime 和 UI 的入口中，用隔离 DB + Mock 模型覆盖提取→整理→检索→纠正→遗忘，证明迁移前缺少独立所有权或独立入口，而不是用编译错误当红测。
+4. **迁移权威实现**：优先纯 Kotlin 决策/规则，再接 storage/model 适配；app 与文字入口注入不同外部适配但调用同一正式记忆核心。
+5. **数据兼容**：复制或构造临时测试库，固定 schema/迁移测试；vivo 真实库只读，破坏性写入仅限 WSA 且 `--allow-destructive`，但 R3 默认不需要。
+6. **分级验收**：JVM/隔离集成 → app 全量回归 → vivo 只读兼容与语音 Mock → 用户授权后进行最小真实模型文字测试，记录模型、prompt 摘要、结果与费用。
+7. **完成条件**：文字入口不加载语音/UI 即可运行正式逻辑；没有第二套算法；既有记忆数据库、提示词、纠正/遗忘和人格关联不回退；独立提交和回退点完整。

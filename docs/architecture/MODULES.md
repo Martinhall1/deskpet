@@ -1,7 +1,7 @@
 # DeskPet 模块现状与目标职责
 
 更新时间：2027-01-01
-当前阶段：R0（真实工程盘点）
+当前阶段：R1（模块职责与依赖规范已冻结）
 
 > 本文同时保存“当前真实结构”和后续 R1 冻结的目标结构。当前事实不能被目标目录替代；迁移状态以 `REFACTOR_PROGRESS.md` 为准。
 
@@ -71,6 +71,38 @@
 - 视觉：`engine` + 根包视图 + BoopFace 资产。
 - 平台与业务：`platform`、`core/household`、`core/tools`、`core/tasks`、`core/agent`、`core/proactive`、`server`。
 
-## 7. 目标模块职责（R1 待冻结）
+## 7. R1 目标模块职责（已冻结）
 
-R1 将在这里补充 12 个业务目录、4 个基础目录与 app 的职责、允许依赖和独立验收方式。目标目录不等于必须创建 16 个 Gradle 模块；只有独立编译、独立测试或依赖隔离能带来实际收益时才建立模块。
+### 7.1 业务模块
+
+| 唯一目录 | 职责 | 明确不负责 | 独立验收重点 |
+|---|---|---|---|
+| `modules/audio` | PCM 值对象、AGC、帧缓冲、音频计时；R5 再界定 Android 采集/播放适配 | 唤醒决策、Realtime 会话、记忆 | 纯 JVM 算法/并发测试；设备音频单独 L2 |
+| `modules/wakeword` | KWS 关键词、唤醒/关闭判定、模型与会话交接 | 通用 PCM 算法、对话状态 | 关键词/负例 JVM；sherpa 真机唤醒矩阵 |
+| `modules/speech` | 声纹 embedding、说话人轮次协调与识别 | 家庭成员资料权威存储、通用对话 | 隔离声纹样本测试；真机拾音与 CampPlus 验证 |
+| `modules/conversation` | 文字/Realtime 会话、Provider、轮次/取消/追问、对话历史应用逻辑 | 原始音频设备、记忆内部策略、UI | 文字与 Mock Realtime 独立测试；端到端语音回归 |
+| `modules/memory` | 提取、整理、检索、纠正、遗忘、审计与上下文组装 | 通用数据库连接、模型 HTTP 实现、语音输入 | 同一正式逻辑的纯文字入口 + 隔离 DB + Mock/授权真实模型 |
+| `modules/identity` | 家庭成员、身份资料、声纹档案与学习归属策略 | 声纹信号处理、人格生成 | 隔离资料库测试；真实家庭数据只读兼容 |
+| `modules/personality` | 人格状态、成长、情绪/表达策略 | 3D 渲染、记忆存储、主动调度 | 确定性状态测试；人格数据升级兼容 |
+| `modules/face` | 眼睛/表情状态、动画与动作语义 | Android 视图/WebView 宿主、会话调度 | 纯状态/动画轨迹测试；视觉效果由 display 验收 |
+| `modules/display` | `EyeView`、BoopFace/WebView 与覆盖层渲染适配 | 表情业务决策、摄像头识别 | 截图/录屏与 JS bridge 真机回归 |
+| `modules/tools` | 工具注册/执行、天气/搜索/时间/定位等信息能力 | 调度触发、会话轮次、模型连接所有权 | Mock 工具契约、隐私分流、失败/超时与预算测试 |
+| `modules/scheduler` | 本地/服务器任务、提醒、闹钟、备用计划与恢复 | 自主行为决策、通用工具实现 | 假时钟、幂等、离线/重连、重启恢复与真机响铃 |
+| `modules/autonomy` | Agent、世界状态、反思、主动行为与动作意图 | 底层任务触发、UI、原始记忆策略 | 固定世界状态/时钟下的决策与动作边界测试 |
+
+### 7.2 基础模块与应用入口
+
+| 目录 | 唯一职责 | 边界 |
+|---|---|---|
+| `foundation/model` | 文本/向量/本地 llama 等通用模型端口与适配、模型配置 | 不拥有对话轮次或记忆业务策略；Realtime Provider 归 conversation |
+| `foundation/storage` | SQLite/Repository、偏好与文件存储适配、schema 升级基础设施 | 不解释记忆、人格或家庭业务规则 |
+| `foundation/platform` | Android 系统服务、时钟、权限、网络、功耗、摄像头及服务器传输适配 | 不包含语音轮次和业务决策 |
+| `foundation/diagnostics` | Capture、事件、运行/延迟统计、诊断协议 | 不反向控制业务；不得让诊断开关改变算法语义 |
+| `app` | Manifest、Activity、权限、Debug 入口、依赖组装和跨模块编排 | 不保留第二套业务算法，不作为业务模块的实现依赖 |
+
+### 7.3 目录与 Gradle 模块的决策
+
+- 以上是 **16 个能力目录 + app**，不是立即创建 16 个 Gradle 模块的命令。
+- R2 只建立 `:modules:audio` 一个 Kotlin JVM 模块。其余目录在对应阶段有真实迁移文件和独立验收需求时才创建，当前不建空目录。
+- Android 音频适配在 R5 根据 `AudioEngine` 实际依赖决定留在 app、并入 Android library，或增加有明确必要的 Android 子模块；不得预先扩大模块数。
+- 一个能力只有一个权威实现。测试入口、Mock 和真实适配复用同一业务核心，不建立“app 版 / 模块版 / 测试版”三套实现。

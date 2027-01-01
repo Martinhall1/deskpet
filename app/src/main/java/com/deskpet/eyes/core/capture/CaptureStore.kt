@@ -11,6 +11,7 @@ import com.deskpet.eyes.voice.AudioFrameMetadata
 import com.deskpet.eyes.voice.UplinkFrame
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -178,6 +179,99 @@ object CaptureStore {
         val effective = com.deskpet.eyes.BuildConfig.DEBUG && on
         prefs(ctx).edit().putBoolean("full_diagnostics", effective).apply()
         Log.i(TAG, "CAPTURE_FULL_DIAGNOSTICS $effective")
+    }
+
+    // Phase 10.8：仅 Debug 且显式开启的一次性 KWS 实际输入采集；默认关闭，最长 12 秒。
+    private const val KWS_ONCE_MAX_BYTES = 16_000 * 2 * 12
+    private val kwsOnceLock = Any()
+    private var kwsOnceBuffer = ByteArrayOutputStream(KWS_ONCE_MAX_BYTES)
+    @Volatile private var kwsOnceActive = false
+    @Volatile private var kwsOnceStartedAt = 0L
+    @Volatile private var kwsOnceBytes = 0
+    @Volatile private var kwsOncePath = ""
+    @Volatile private var kwsOnceSaved = false
+    @Volatile private var kwsOnceReason = ""
+    @Volatile private var kwsOnceError = ""
+
+    fun setKwsInputOnce(ctx: Context, on: Boolean): JSONObject {
+        val c = ctx.applicationContext
+        if (on && (!com.deskpet.eyes.BuildConfig.DEBUG || !isEnabled(c))) {
+            return JSONObject().put("ok", false).put("error", "requires_debug_capture_on")
+        }
+        synchronized(kwsOnceLock) {
+            kwsOnceActive = on
+            if (on) {
+                kwsOnceBuffer = ByteArrayOutputStream(KWS_ONCE_MAX_BYTES)
+                kwsOnceStartedAt = System.currentTimeMillis()
+                kwsOnceBytes = 0
+                kwsOncePath = ""
+                kwsOnceSaved = false
+                kwsOnceReason = ""
+                kwsOnceError = ""
+            }
+        }
+        Log.i(TAG, "CAPTURE_KWS_INPUT_ONCE $on")
+        return kwsInputOnceStatus().put("ok", true)
+    }
+
+    fun kwsInputOnceStatus(): JSONObject = JSONObject()
+        .put("active", kwsOnceActive).put("started_at", kwsOnceStartedAt)
+        .put("bytes", kwsOnceBytes).put("duration_ms", kwsOnceBytes / 32)
+        .put("max_duration_ms", KWS_ONCE_MAX_BYTES / 32)
+        .put("path", kwsOncePath).put("saved", kwsOnceSaved)
+        .put("reason", kwsOnceReason).put("error", kwsOnceError)
+
+    fun kwsInputFrame(ctx: Context, bytes: ByteArray, len: Int) {
+        if (!kwsOnceActive || len <= 0 || bytes.isEmpty()) return
+        val safeLen = minOf(len, bytes.size)
+        var limitReached = false
+        synchronized(kwsOnceLock) {
+            if (!kwsOnceActive) return
+            val count = minOf(safeLen, KWS_ONCE_MAX_BYTES - kwsOnceBuffer.size())
+            if (count > 0) kwsOnceBuffer.write(bytes, 0, count)
+            kwsOnceBytes = kwsOnceBuffer.size()
+            limitReached = kwsOnceBuffer.size() >= KWS_ONCE_MAX_BYTES
+        }
+        if (limitReached) finishKwsInputOnce(ctx, "limit_12s")
+    }
+
+    fun kwsInputFrame(ctx: Context, samples: FloatArray, n: Int) {
+        if (!kwsOnceActive) return
+        val count = minOf(n, samples.size)
+        val bytes = ByteArray(count * 2)
+        for (i in 0 until count) {
+            val value = (samples[i] * 32768f).toInt().coerceIn(-32768, 32767)
+            bytes[i * 2] = (value and 0xFF).toByte()
+            bytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
+        }
+        kwsInputFrame(ctx, bytes, bytes.size)
+    }
+
+    fun finishKwsInputOnce(ctx: Context, reason: String) {
+        val c = ctx.applicationContext
+        val snapshot: ByteArray
+        val file: File
+        synchronized(kwsOnceLock) {
+            if (!kwsOnceActive) return
+            kwsOnceActive = false
+            snapshot = kwsOnceBuffer.toByteArray()
+            file = File(audioDir(c, dayKey()), "kws_input_${System.currentTimeMillis()}.wav")
+            kwsOncePath = file.absolutePath
+            kwsOnceReason = reason
+        }
+        queued.incrementAndGet()
+        worker.execute {
+            try {
+                writeWholeWav(file, snapshot, 16000)
+                kwsOnceSaved = file.isFile && file.length() == snapshot.size + 44L
+                Log.i(TAG, "CAPTURE_KWS_INPUT_SAVED reason=$reason ms=${snapshot.size / 32}")
+            } catch (e: Exception) {
+                kwsOnceError = e.javaClass.simpleName
+                writeErrors++
+            } finally {
+                queued.decrementAndGet()
+            }
+        }
     }
 
     fun retentionDays(ctx: Context): Int = prefs(ctx).getInt("retention_days", 30).coerceIn(1, 365)
@@ -1027,6 +1121,7 @@ object CaptureStore {
             .put("write_errors", writeErrors)
             .put("avg_write_ms", if (writeFrames > 0) (writeMsTotal.toDouble() / writeFrames) else 0.0)
             .put("root", rootDir(c).absolutePath)
+            .put("kws_input_once", kwsInputOnceStatus())
         try {
             val db = helper?.readableDatabase
             if (db != null) {

@@ -1,0 +1,57 @@
+{
+  "task_id": "WF-1",
+  "attempt": 1,
+  "user_problem": "回答开始播放时，手机可能把自身声音送入上行，形成额外对话轮次。",
+  "observable_goal": "stable 模式下，从首个音频分片进入播放开始，上行在首次 AudioTrack.write 返回前已经关闭。",
+  "non_goals": [
+    "不调整 VAD、KWS、AGC 或提示词",
+    "不改变 natural 模式",
+    "不处理 cancelled 契约和追问状态",
+    "不进行真实设备或真实云端验收"
+  ],
+  "current_evidence": "docs/PROGRESS.md 的 Phase 10.8 只读审查记录了 AudioEngine 首分片 write 与 isPlaying 置位顺序；该静态缺陷的真实贡献仍为 UNKNOWN，尚无本任务的确定性红测。",
+  "hypothesis": "isPlaying 在首次 write 返回后才置位，使采集线程在首个写入窗口按旧状态放行；若完全相同时序下修复前未放行，或修复后仍按同一机制放行，则该假设被推翻。",
+  "allowed_changes": [
+    "app/src/main/java/com/deskpet/eyes/voice/AudioEngine.kt"
+  ],
+  "fixed_config": {
+    "audio_mode": "stable",
+    "natural_unchanged": true,
+    "cloud_calls": false
+  },
+  "fixed_config_paths": [
+    "app/src/main/java/com/deskpet/eyes/voice/VoiceSession.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioTiming.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/RealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/QwenOmniProvider.kt",
+    "app/build.gradle",
+    "gradle.properties"
+  ],
+  "acceptance": {
+    "command": [
+      "{python}",
+      "tools/run_jvm_tests.py",
+      "com.deskpet.eyes.voice.AudioEngineWriteWindowTest"
+    ],
+    "red_pattern": "stable uplink leaked before first write returned",
+    "test_paths": [
+      "app/src/test/java/com/deskpet/eyes/voice/AudioEngineWriteWindowTest.kt",
+      "app/src/test/java/com/deskpet/eyes/voice/AudioTimingTest.kt"
+    ],
+    "regression_commands": [
+      [
+        "{python}",
+        "tools/run_jvm_tests.py",
+        "--no-build"
+      ]
+    ],
+    "timeout_seconds": 600
+  },
+  "requires": {},
+  "evidence_root": "tools/output/task_gate/WF-1/attempt-1",
+  "restore": "本任务只允许 JVM/构建证据，不改变设备、云端或运行时配置；若未来新增物理命令，必须新建契约并明确设备恢复。",
+  "budget": {
+    "cloud_calls": false,
+    "cap_cny": 0
+  }
+}

@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
@@ -66,6 +67,37 @@ class AudioEngine(private val ctx: Context) {
         private set
     @Volatile var halfDuplex = false
     @Volatile var isPlaying = false
+        private set
+    /** 实际AudioTrack呈现诊断：只记录元数据，不影响播放/门控。 */
+    @Volatile var playbackWrittenFrames = 0L
+        private set
+    @Volatile var playbackHeadPosition = 0L
+        private set
+    @Volatile var playbackTimestampFrame = -1L
+        private set
+    @Volatile var playbackTimestampNanoTime = -1L
+        private set
+    @Volatile var playbackLastWriteAtMs = 0L
+        private set
+    @Volatile var playbackLastWriteBytes = 0
+        private set
+    @Volatile var playbackFirstWriteAtMs = 0L
+        private set
+    @Volatile var playbackAccumulatedWriteBytes = 0L
+        private set
+    @Volatile var playbackGateTransitions = 0
+        private set
+    @Volatile var playbackLastGateCloseAtMs = 0L
+        private set
+    @Volatile var playbackLastGateCloseReason = ""
+        private set
+    @Volatile var playbackLastGateOpenAtMs = 0L
+        private set
+    @Volatile var playbackLastGateOpenReason = ""
+        private set
+    @Volatile var playbackNaturalEndAtMs = 0L
+        private set
+    @Volatile var playbackGateOpenReason = "stopped"
         private set
     /** 播放期间是否允许本地人声检测触发快速停播（自然打断模式）。 */
     @Volatile var localBargeIn = false
@@ -436,7 +468,7 @@ class AudioEngine(private val ctx: Context) {
             "unavailable"
         }
         val clipPct = if (captureSamples > 0) clippedSamples * 100.0 / captureSamples else 0.0
-        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_mode":"${agcMode.id}","agc_protected_samples":$agcProtectedSamples,"agc_soft_limited_samples":$agcSoftLimitedSamples,"agc_process_avg_us":${if (captureSamples > 0) agcProcessNanosTotal / 1000 * (SAMPLE_RATE_IN * FRAME_MS / 1000) / captureSamples else 0},"agc_process_max_us":${agcProcessNanosMax / 1000},"capture_generation":$captureGeneration,"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"local_barge_in":$localBargeIn,"output_muted":$outputMuted,"stale_dropped":$staleDropped,"echo_baseline":$echoBaseline,"barge_count":$localBargeCount,"last_barge_peak":$lastBargePeak,"last_barge_echo":$lastBargeEcho,"last_barge_confirm_ms":$lastBargeConfirmMs,"last_stop_ms":$lastStopMs,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
+        return """{"profile":"${profile.id}","source":${profile.source},"source_name":"${sourceName(profile.source)}","audio_mode":${am?.mode ?: -1},"in_rate":${SAMPLE_RATE_IN},"out_rate":${SAMPLE_RATE_OUT},"route":${org.json.JSONObject.quote(route)},"aec_available":$aecAvailable,"aec_enabled":$aecEnabled,"ns_available":$nsAvailable,"ns_enabled":$nsEnabled,"agc_available":$agcAvailable,"agc_enabled":false,"soft_gain":${"%.2f".format(captureGain)},"agc_mode":"${agcMode.id}","agc_protected_samples":$agcProtectedSamples,"agc_soft_limited_samples":$agcSoftLimitedSamples,"agc_process_avg_us":${if (captureSamples > 0) agcProcessNanosTotal / 1000 * (SAMPLE_RATE_IN * FRAME_MS / 1000) / captureSamples else 0},"agc_process_max_us":${agcProcessNanosMax / 1000},"capture_generation":$captureGeneration,"agc_max":${profile.agcMax},"agc_target":${profile.agcTarget},"vad":${profile.vadThreshold},"half_duplex":$halfDuplex,"clip_pct":${"%.3f".format(clipPct)},"raw_peak":$lastRawPeak,"session_id":$inputSessionId,"uploading":$uploading,"playing":$isPlaying,"playback_written_frames":$playbackWrittenFrames,"playback_head_position":$playbackHeadPosition,"playback_timestamp_frame":$playbackTimestampFrame,"playback_timestamp_nano_time":$playbackTimestampNanoTime,"playback_first_write_at_ms":$playbackFirstWriteAtMs,"playback_last_write_at_ms":$playbackLastWriteAtMs,"playback_last_write_bytes":$playbackLastWriteBytes,"playback_accumulated_write_bytes":$playbackAccumulatedWriteBytes,"playback_natural_end_at_ms":$playbackNaturalEndAtMs,"playback_gate_open_reason":${org.json.JSONObject.quote(playbackGateOpenReason)},"playback_gate_transitions":$playbackGateTransitions,"playback_last_gate_close_at_ms":$playbackLastGateCloseAtMs,"playback_last_gate_close_reason":${org.json.JSONObject.quote(playbackLastGateCloseReason)},"playback_last_gate_open_at_ms":$playbackLastGateOpenAtMs,"playback_last_gate_open_reason":${org.json.JSONObject.quote(playbackLastGateOpenReason)},"local_barge_in":$localBargeIn,"output_muted":$outputMuted,"stale_dropped":$staleDropped,"echo_baseline":$echoBaseline,"barge_count":$localBargeCount,"last_barge_peak":$lastBargePeak,"last_barge_echo":$lastBargeEcho,"last_barge_confirm_ms":$lastBargeConfirmMs,"last_stop_ms":$lastStopMs,"aec_desc":${org.json.JSONObject.quote(profile.desc)}}"""
     }
 
     private fun sourceName(src: Int): String = when (src) {
@@ -668,12 +700,14 @@ class AudioEngine(private val ctx: Context) {
                 }
                 // 本地关闭口令检测与云端上行门控完全独立：stable 播放期只喂 KWS，不上传。
                 onMicFrame?.invoke(buf, n)
-                val allowed = (uploading || buffered) && !(halfDuplex && isPlaying)
+                val playbackBlocked = shouldBlockPlaybackUplink(halfDuplex, isPlaying)
+                recordPlaybackGate(SystemClock.elapsedRealtime())
+                val allowed = (uploading || buffered) && !playbackBlocked
                 frameMeta.gated = !allowed
                 if (allowed) {
                     frameMeta.queued = onInput?.invoke(buf, n, frameMeta) == true
                 } else {
-                    frameMeta.dropReason = if (halfDuplex && isPlaying) "playback_gate" else "upload_gate"
+                    frameMeta.dropReason = if (playbackBlocked) "playback_gate" else "upload_gate"
                 }
                 // proc 始终对应同序号 raw；queued/ws_accepted 只描述后续阶段，不改变 proc 语义。
                 try {
@@ -692,6 +726,7 @@ class AudioEngine(private val ctx: Context) {
         playThread = Thread({
             while (running) {
                 var chunk: ByteArray? = null
+                var openingNewPlay = false
                 synchronized(queueLock) {
                     if (queue.isEmpty()) {
                         try {
@@ -701,7 +736,18 @@ class AudioEngine(private val ctx: Context) {
                         }
                         if (!running) return@Thread
                     }
-                    if (queue.isNotEmpty()) chunk = queue.removeFirst()
+                    if (queue.isNotEmpty()) {
+                        chunk = queue.removeFirst()
+                        openingNewPlay = !isPlaying
+                    }
+                }
+                if (openingNewPlay) {
+                    playbackGateOpenReason = "stream_first_chunk_queued"
+                    playbackGateTransitions++
+                    playbackLastGateCloseReason = ""
+                    playbackLastGateCloseAtMs = 0L
+                    playbackLastGateOpenAtMs = 0L
+                    playbackLastGateOpenReason = ""
                 }
                 val data = chunk
                 if (data == null) {
@@ -709,7 +755,7 @@ class AudioEngine(private val ctx: Context) {
                     // 旧逻辑用 level 衰减兼作播放状态，最坏会在可听播放结束后再阻塞上行约两秒。
                     level *= 0.8f
                     if (level < 0.02f) level = 0f
-                    val remainingMs = remainingPlaybackMs(playbackWriteClock.currentGenerationBytes(), trk.playbackHeadPosition)
+                    val remainingMs = playbackWriteClock.remainingMs(trk.playbackHeadPosition, SystemClock.elapsedRealtime())
                     if (remainingMs <= 0L) {
                         val wasPlaying = isPlaying
                         isPlaying = false
@@ -728,13 +774,30 @@ class AudioEngine(private val ctx: Context) {
                 }
                 val epoch = outputEpoch
                 val wasPlaying = isPlaying
+                val requestBytes = data.size
                 try {
                     if (outputGain != 1f) applyGain(data, data.size, outputGain)
+                    // 记录整片写入及实际播放头；partial-write由独立切片测试覆盖，不把它当作旧缺陷证据。
                     val wrote = synchronized(playbackWriteClock) {
-                        val count = trk.write(data, 0, data.size)
+                        val nowMs = SystemClock.elapsedRealtime()
+                        playbackWriteClock.onWriteStarted(nowMs, trk.playbackHeadPosition)
+                        val count = trk.write(data, 0, requestBytes)
                         if (count > 0) {
                             writtenBytes += count
                             playbackWriteClock.onWritten(count)
+                            playbackWrittenFrames = writtenBytes / 2
+                            playbackHeadPosition = trk.playbackHeadPosition.toLong()
+                            playbackAccumulatedWriteBytes += count
+                            if (playbackLastWriteAtMs == 0L) playbackFirstWriteAtMs = nowMs
+                            playbackLastWriteAtMs = nowMs
+                            playbackLastWriteBytes = count
+                            playbackNaturalEndAtMs = nowMs + remainingPlaybackMs(
+                                playbackWriteClock.currentGenerationBytes(), trk.playbackHeadPosition).toInt()
+                            val timestamp = AudioTimestamp()
+                            if (trk.getTimestamp(timestamp)) {
+                                playbackTimestampFrame = timestamp.framePosition
+                                playbackTimestampNanoTime = timestamp.nanoTime
+                            }
                         }
                         count
                     }
@@ -748,6 +811,19 @@ class AudioEngine(private val ctx: Context) {
                         // 写入期间被打断：这一帧可能仍被播放，但不再计入播放状态
                         staleDropped++
                         continue
+                    }
+                    if (wasPlaying) {
+                        val playAt = SystemClock.elapsedRealtime()
+                        playbackLastGateCloseAtMs = playAt
+                        playbackLastGateCloseReason = playbackGateOpenReason
+                        playbackGateOpenReason = "stopped"
+                        playbackNaturalEndAtMs = playAt
+                        playbackHeadPosition = trk.playbackHeadPosition.toLong()
+                        val timestamp = AudioTimestamp()
+                        if (trk.getTimestamp(timestamp)) {
+                            playbackTimestampFrame = timestamp.framePosition
+                            playbackTimestampNanoTime = timestamp.nanoTime
+                        }
                     }
                     if (!wasPlaying) {
                         val now = SystemClock.elapsedRealtime()
@@ -810,11 +886,37 @@ class AudioEngine(private val ctx: Context) {
                             i += 2
                         }
                     }
+                    playbackGateOpenReason = if (wrote > 0) "pcm_written_and_head_or_natural_tail"
+                    else "chunk_waiting_audio_track"
                 } catch (e: Exception) {
-                    Log.w(TAG, "TRACK_WRITE_FAIL ${e.javaClass.simpleName}")
+                    Log.w(TAG, "TRACK_WRITE_FAIL ${e.javaClass.simpleName}", e)
                 }
             }
         }, "deskpet-player").apply { isDaemon = true; start() }
+    }
+
+    private fun recordPlaybackGate(capturedMonoMs: Long) {
+        val trk = track
+        if (trk != null) {
+            playbackHeadPosition = trk.playbackHeadPosition.toLong()
+            val timestamp = AudioTimestamp()
+            if (trk.getTimestamp(timestamp)) {
+                playbackTimestampFrame = timestamp.framePosition
+                playbackTimestampNanoTime = timestamp.nanoTime
+            }
+        }
+        if (!isPlaying) {
+            if (playbackGateOpenReason != "stopped") {
+                playbackLastGateOpenAtMs = capturedMonoMs
+                playbackLastGateOpenReason = playbackGateOpenReason
+            }
+            playbackGateOpenReason = "stopped"
+            return
+        }
+        if (playbackLastGateOpenReason.isEmpty()) {
+            playbackLastGateOpenReason = "observed_playing_while_capture"
+            playbackLastGateOpenAtMs = capturedMonoMs
+        }
     }
 
     /** 原地软增益（int16，饱和裁剪）。 */
@@ -1029,9 +1131,11 @@ class AudioEngine(private val ctx: Context) {
         val rms = sqrt(sum / (chunk.size / 2).coerceAtLeast(1))
         val v = (rms / 6000.0).coerceIn(0.0, 1.0).toFloat()
         level = maxOf(v, level * 0.82f) // 轻微平滑，避免眼睛抖动
-        if (level < 0.02f) {
-            isPlaying = false
+        val trk = track
+        val remainingMs = if (trk == null) 0L else {
+            playbackWriteClock.remainingMs(trk.playbackHeadPosition, SystemClock.elapsedRealtime())
         }
+        isPlaying = playbackActiveAfterVisualLevel(isPlaying, remainingMs, level)
     }
 
     private fun releaseRecord(am: AudioManager?) {

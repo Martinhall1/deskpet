@@ -21,6 +21,86 @@ class OrderedUplinkBufferTest {
     }
 
     @Test
+    fun `底层接受后的诊断异常不导致重发且后续帧有序`() {
+        val queue = OrderedUplinkBuffer(1, 1, 6400, 3000)
+        for (seq in 1L..3L) queue.offer(frame(1, 1, seq), seq)
+        val accepted = ArrayList<Long>()
+        var throwAfterAccept = true
+        fun runFlush() = queue.flush(sender = { frame ->
+            accepted += frame.frameSequence
+            true
+        }, nowMs = 100, afterAccept = { frame ->
+            if (throwAfterAccept && frame.frameSequence == 1L) {
+                throwAfterAccept = false
+                throw IllegalStateException("after_accept_diagnostic")
+            }
+        })
+
+        val first = runFlush()
+        val second = runFlush()
+        assertEquals(listOf(1L, 2L, 3L), accepted)
+        assertEquals(OrderedUplinkBuffer.FlushResult.COMPLETE, first)
+        assertEquals(OrderedUplinkBuffer.FlushResult.EMPTY, second)
+        assertEquals(emptyList<Long>(), queue.pendingSequences())
+        assertEquals(0, queue.stats().rejectedAttempts)
+    }
+
+    @Test
+    fun `flush诊断记录锁内耗时帧数及恢复期间入队丢弃`() {
+        var nowNanos = 0L
+        val queue = OrderedUplinkBuffer(
+            1, 1, maxBytes = 1920, maxWaitMs = 3000, nanoTime = { nowNanos },
+        )
+        for (seq in 1L..2L) {
+            assertTrue(queue.offer(frame(1, 1, seq).copy(wasBuffered = true), seq))
+        }
+        val accepted = ArrayList<Long>()
+        val result = queue.flush(sender = { frame ->
+            accepted += frame.frameSequence
+            nowNanos += 100
+            true
+        }, nowMs = 100, afterAccept = { frame ->
+            nowNanos += 20
+            when (frame.frameSequence) {
+                1L -> {
+                    assertTrue(queue.offer(frame(1, 1, 3), 100))
+                    assertTrue(queue.offer(frame(1, 1, 4), 100))
+                }
+                2L -> {
+                    assertTrue(queue.offer(frame(1, 1, 5), 100))
+                    assertTrue(queue.offer(frame(1, 1, 6), 100))
+                }
+            }
+        })
+
+        assertEquals(OrderedUplinkBuffer.FlushResult.COMPLETE, result)
+        assertEquals(listOf(1L, 2L, 4L, 5L, 6L), accepted)
+        var stats = queue.stats()
+        assertEquals(600L, stats.lastFlushDurationNanos)
+        assertEquals(600L, stats.maxFlushDurationNanos)
+        assertEquals(5, stats.lastFlushAcceptedFrames)
+        assertEquals(5, stats.maxRecoveryAcceptedFrames)
+        assertEquals(3200L, stats.maxRecoveryAcceptedBytes)
+        assertEquals(4L, stats.recoveryEnqueuedFramesTotal)
+        assertEquals(1L, stats.recoveryDroppedFramesTotal)
+        assertEquals(1L, stats.droppedFrames)
+        assertEquals(0, stats.pendingFrames)
+
+        assertTrue(queue.offer(frame(1, 1, 7), 120))
+        assertEquals(OrderedUplinkBuffer.FlushResult.COMPLETE, queue.flush({
+            nowNanos += 5
+            true
+        }, 120))
+        stats = queue.stats()
+        assertEquals(5L, stats.lastFlushDurationNanos)
+        assertEquals(600L, stats.maxFlushDurationNanos)
+        assertEquals(1, stats.lastFlushAcceptedFrames)
+        assertEquals(5, stats.maxRecoveryAcceptedFrames)
+        assertEquals(4L, stats.recoveryEnqueuedFramesTotal)
+        assertEquals(1L, stats.recoveryDroppedFramesTotal)
+    }
+
+    @Test
     fun `首帧拒收后保留队首后续帧不能越过`() {
         val queue = OrderedUplinkBuffer(1, 1, 6400, 3000)
         val attempts = ArrayList<Long>()

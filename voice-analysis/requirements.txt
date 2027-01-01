@@ -13,3 +13,4 @@ pandas>=2,<3
 imageio-ffmpeg>=0.5,<1
 faster-whisper>=1.1,<2
 pytest>=8,<10
+sherpa-onnx==1.12.38

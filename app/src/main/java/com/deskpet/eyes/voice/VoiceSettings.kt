@@ -36,6 +36,8 @@ data class VoiceSettings(
     /** 业务空间 ID（新模型必需；留空则走通用 dashscope 域名，仅旧模型可用） */
     var workspaceId: String = "",
     var voice: String = DEFAULT_VOICE,
+    /** auto | server_vad | smart_turn_v2；仅 Debug 对照命令显式覆盖，auto 保持模型默认。 */
+    var turnDetection: String = "auto",
     var systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
     /** 无有效交互自动断开秒数 */
     var idleTimeoutSec: Int = 60,
@@ -356,6 +358,7 @@ class VoiceStore(private val ctx: Context) {
         region = prefs.getString("region", "beijing") ?: "beijing",
         workspaceId = prefs.getString("workspace", "") ?: "",
         voice = prefs.getString("voice", DEFAULT_VOICE) ?: DEFAULT_VOICE,
+        turnDetection = prefs.getString("turn_detection", "auto") ?: "auto",
         systemPrompt = prefs.getString("prompt", DEFAULT_SYSTEM_PROMPT) ?: DEFAULT_SYSTEM_PROMPT,
         idleTimeoutSec = prefs.getInt("idle_timeout", 60),
         halfDuplex = prefs.getBoolean("half_duplex", false),
@@ -422,6 +425,7 @@ class VoiceStore(private val ctx: Context) {
             .putString("region", s.region)
             .putString("workspace", s.workspaceId.trim())
             .putString("voice", s.voice.trim())
+            .putString("turn_detection", s.turnDetection)
             .putString("prompt", s.systemPrompt)
             .putInt("idle_timeout", s.idleTimeoutSec.coerceIn(10, 600))
             .putBoolean("half_duplex", s.halfDuplex)

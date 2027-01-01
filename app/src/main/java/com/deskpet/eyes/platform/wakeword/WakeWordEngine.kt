@@ -14,8 +14,12 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.sqrt
+
+internal fun isOfficialWakeKeyword(keyword: String): Boolean = keyword == "你好朵朵" || keyword == "朵朵你好"
 
 /**
  * P3.1 本地离线语音唤醒（sherpa-onnx KWS，中文 zipformer 3.3M int8 模型）。
@@ -101,6 +105,9 @@ class WakeWordEngine(private val ctx: Context) {
     private var inferSumMs = 0.0
     private var inferCount = 0L
     private var inferMaxMs = 0L
+    private var testFeedSamples = 0L
+    private var testFeedFrames = 0L
+    private val liveTrace = ArrayList<JSONObject>()
 
     /** 默认唤醒词（拼音格式与模型 tokens 一致；显示文本在 @ 后面）。 */
     var keywordsPinyin: String = DEFAULT_KEYWORDS_PINYIN
@@ -143,6 +150,9 @@ class WakeWordEngine(private val ctx: Context) {
             inferSumMs = 0.0
             inferCount = 0
             inferMaxMs = 0
+            testFeedSamples = 0
+            testFeedFrames = 0
+            liveTrace.clear()
         }
         handoff = false
         lastWakeAt = 0L
@@ -327,7 +337,9 @@ class WakeWordEngine(private val ctx: Context) {
                     .append(",\"matched\":").append(h.matched)
                     .append('}')
             }
-            sb.append("]}")
+            sb.append("],\"live_trace_path_score_available\":false,\"live_trace\":")
+            sb.append(JSONArray(liveTrace).toString())
+            sb.append("}")
             return sb.toString()
         }
     }
@@ -359,6 +371,7 @@ class WakeWordEngine(private val ctx: Context) {
     }
 
     fun stop() {
+        com.deskpet.eyes.core.capture.CaptureStore.finishKwsInputOnce(appCtx, "engine_stop")
         if (!running && thread == null) return
         val stopStartedAt = SystemClock.elapsedRealtime()
         if (running) {
@@ -561,22 +574,37 @@ class WakeWordEngine(private val ctx: Context) {
                 appendPending(floats, buf, n, frameAt, g)
                 continue
             }
+            com.deskpet.eyes.core.capture.CaptureStore.kwsInputFrame(appCtx, floats, n)
             try {
                 // Phase 9.6：解码调用与 feedShared/detectFile 串行化（sherpa-onnx 非线程安全）
                 synchronized(decodeLock) {
                     val inferStartNs = System.nanoTime()
+                    val traceSampleStart = testFeedSamples
+                    val traceFrameIndex = testFeedFrames
+                    testFeedSamples += n
+                    testFeedFrames++
                     st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
                     var hitKeyword = ""
                     var hitKwDurMs = 0L
+                    var traceKeyword = ""
+                    var traceDecodes = 0
+                    val traceTokens = JSONArray()
+                    val traceTimestamps = JSONArray()
                     while (kws.isReady(st)) {
                         kws.decode(st)
+                        traceDecodes++
                         val res = kws.getResult(st)
                         val keyword = res.keyword
                         if (keyword.isNotBlank()) {
+                            traceKeyword = keyword
+                            res.tokens?.forEach { traceTokens.put(it) }
+                            res.timestamps?.forEach { traceTimestamps.put(it.toDouble()) }
                             kws.reset(st)
                             if (keyword.startsWith(REJECT_PREFIX)) {
                                 // 负样本只丢弃本次结果，不占用正式唤醒冷却，避免紧接着的正确呼叫被屏蔽。
                                 Log.i(TAG, "WAKE_GUARD_REJECT label=$keyword")
+                            } else if (!isOfficialWakeKeyword(keyword)) {
+                                Log.i(TAG, "WAKE_UNLISTED_REJECT label=$keyword")
                             } else {
                                 val ts = res.timestamps
                                 if (ts != null && ts.size >= 2) {
@@ -588,6 +616,26 @@ class WakeWordEngine(private val ctx: Context) {
                         }
                     }
                     val inferCostMs = (System.nanoTime() - inferStartNs) / 1_000_000L
+                    if (testMode) {
+                        synchronized(statsLock) {
+                            if (liveTrace.size < 1500) {
+                                liveTrace.add(JSONObject()
+                                    .put("frame_index", traceFrameIndex)
+                                    .put("input_sample_start", traceSampleStart)
+                                    .put("input_sample_end", traceSampleStart + n)
+                                    .put("feed_start_ms", traceSampleStart / 16)
+                                    .put("feed_end_ms", (traceSampleStart + n) / 16)
+                                    .put("raw_peak", peak).put("gain", g.toDouble())
+                                    .put("decode_count", traceDecodes)
+                                    .put("configured_score", score.toDouble())
+                                    .put("configured_threshold", threshold.toDouble())
+                                    .put("path_score", JSONObject.NULL)
+                                    .put("keyword", traceKeyword)
+                                    .put("decision", if (traceKeyword.isBlank()) "none" else if (traceKeyword.startsWith(REJECT_PREFIX)) "guard_reject" else if (!isOfficialWakeKeyword(traceKeyword)) "unlisted_reject" else "official_candidate")
+                                    .put("tokens", traceTokens).put("timestamps", traceTimestamps))
+                            }
+                        }
+                    }
                     synchronized(statsLock) {
                         inferCount++
                         inferSumMs += inferCostMs
@@ -602,6 +650,7 @@ class WakeWordEngine(private val ctx: Context) {
                             Log.i(TAG, "WAKE_COOLDOWN_SKIP keyword=$hitKeyword left_ms=${cooldown - (now - lastWakeAt)}")
                         } else {
                             lastWakeAt = now
+                            com.deskpet.eyes.core.capture.CaptureStore.finishKwsInputOnce(appCtx, "accepted_hit")
                             recordHit(hitKeyword, now, peak, g, hitKwDurMs)
                             if (!testMode) {
                                 handoff = true
@@ -664,6 +713,7 @@ class WakeWordEngine(private val ctx: Context) {
     private var sharedStream: com.k2fsa.sherpa.onnx.OnlineStream? = null
     private var sharedLastHitAt = 0L
     @Volatile private var sharedReady = false
+    @Volatile private var sharedOfficialWakeOnly = false
 
     /**
      * 准备共享 KWS（不单独占用麦克风，由 DesktopListener 逐帧喂入已做软件增益的 16k PCM16）。
@@ -676,6 +726,7 @@ class WakeWordEngine(private val ctx: Context) {
             this.keywordsPinyin = keywords
             this.threshold = threshold
             this.score = score
+            sharedOfficialWakeOnly = keywords == DEFAULT_KEYWORDS_PINYIN || keywords == OFFICIAL_WAKE_KEYWORDS_PINYIN
             if (!sameConfig) {
                 // Phase 9.6：先安全停止独立采集线程（join 后再动 spotter），
                 // 否则安静模式独立 KWS 正在解码时释放模型会导致 deskpet-wake 线程 SIGSEGV
@@ -722,6 +773,7 @@ class WakeWordEngine(private val ctx: Context) {
         val kws = sharedSpotter ?: return null
         val st = sharedStream ?: return null
         if (!sharedReady || len < 2) return null
+        com.deskpet.eyes.core.capture.CaptureStore.kwsInputFrame(appCtx, pcm16, len)
         val n = len / 2
         val floats = FloatArray(n) { i ->
             val lo = pcm16[i * 2].toInt() and 0xFF
@@ -741,6 +793,8 @@ class WakeWordEngine(private val ctx: Context) {
                         kws.reset(st)
                         if (kw.startsWith(REJECT_PREFIX)) {
                             Log.i(TAG, "WAKE_SHARED_GUARD_REJECT label=$kw")
+                        } else if (sharedOfficialWakeOnly && !isOfficialWakeKeyword(kw)) {
+                            Log.i(TAG, "WAKE_SHARED_UNLISTED_REJECT label=$kw")
                         } else {
                             hit = kw
                         }
@@ -751,6 +805,7 @@ class WakeWordEngine(private val ctx: Context) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - sharedLastHitAt >= 700L) {
                         sharedLastHitAt = now
+                        com.deskpet.eyes.core.capture.CaptureStore.finishKwsInputOnce(appCtx, "accepted_hit")
                         hit
                     } else null
                 } else null
@@ -798,6 +853,95 @@ class WakeWordEngine(private val ctx: Context) {
     }
 
     /**
+     * 只读逐帧诊断：绑定仅暴露 keyword/tokens/timestamps，score/threshold 是模型配置，不是路径置信度。
+     * 使用独立临时引擎；非空 guard/正式词均按实时路径 reset 后继续，不改变生产检测行为。
+     */
+    fun detectFileDetailed(path: String, frameBytes: Int = FRAME_BYTES): String {
+        val kws = ensureSpotter() ?: return """{"ok":false,"error":"no_model"}"""
+        val file = File(path).let { if (it.isAbsolute) it else File(appCtx.filesDir, path) }
+        if (!file.exists() || !file.canRead()) return """{"ok":false,"error":"file_not_found"}"""
+        val pcm = PcmLoader.to16kMonoPcm16(file.readBytes()) ?: return """{"ok":false,"error":"format_unsupported"}"""
+        val chunkBytes = frameBytes.coerceIn(2, 6400) / 2 * 2
+        val st = kws.createStream(keywordsPinyin)
+        if (st.ptr == 0L) return """{"ok":false,"error":"stream_failed"}"""
+        val framesOut = JSONArray()
+        var off = 0
+        var index = 0
+        var officialHits = 0
+        var guardHits = 0
+        var unlistedHits = 0
+        try {
+            synchronized(decodeLock) {
+                while (off + 2 <= pcm.size) {
+                    val n = minOf(chunkBytes / 2, (pcm.size - off) / 2)
+                    var peak = 0
+                    var sumSquares = 0.0
+                    val floats = FloatArray(n) { i ->
+                        val lo = pcm[off + i * 2].toInt() and 0xFF
+                        val hi = pcm[off + i * 2 + 1].toInt()
+                        val value = ((hi shl 8) or lo).toShort().toInt()
+                        peak = maxOf(peak, abs(value))
+                        sumSquares += value.toDouble() * value.toDouble()
+                        value / 32768f
+                    }
+                    st.acceptWaveform(floats, sampleRate = SAMPLE_RATE)
+                    var decodes = 0
+                    var keyword = ""
+                    var tokens = JSONArray()
+                    var timestamps = JSONArray()
+                    while (kws.isReady(st)) {
+                        kws.decode(st)
+                        decodes++
+                        val result = kws.getResult(st)
+                        if (result.keyword.isNotBlank()) {
+                            keyword = result.keyword
+                            result.tokens?.forEach { tokens.put(it) }
+                            result.timestamps?.forEach { timestamps.put(it.toDouble()) }
+                            kws.reset(st)
+                            when {
+                                keyword.startsWith(REJECT_PREFIX) -> guardHits++
+                                !isOfficialWakeKeyword(keyword) -> unlistedHits++
+                                else -> officialHits++
+                            }
+                            break
+                        }
+                    }
+                    framesOut.put(JSONObject()
+                        .put("frame_index", index)
+                        .put("input_byte_offset", off)
+                        .put("input_sample_start", off / 2)
+                        .put("input_sample_end", off / 2 + n)
+                        .put("feed_start_ms", off / 32)
+                        .put("feed_end_ms", (off + n * 2) / 32)
+                        .put("raw_peak", peak)
+                        .put("raw_rms", sqrt(sumSquares / n))
+                        .put("decode_count", decodes)
+                        .put("configured_score", score.toDouble())
+                        .put("configured_threshold", threshold.toDouble())
+                        .put("path_score", JSONObject.NULL)
+                        .put("keyword", keyword)
+                        .put("decision", if (keyword.isBlank()) "none" else if (keyword.startsWith(REJECT_PREFIX)) "guard_reject" else if (!isOfficialWakeKeyword(keyword)) "unlisted_reject" else "official_hit")
+                        .put("tokens", tokens)
+                        .put("timestamps", timestamps))
+                    off += n * 2
+                    index++
+                }
+            }
+        } catch (e: Throwable) {
+            return JSONObject().put("ok", false).put("error", e.javaClass.simpleName).toString()
+        } finally {
+            try { st.release() } catch (_: Exception) {}
+        }
+        return JSONObject().put("ok", true).put("file", file.name).put("bytes", pcm.size)
+            .put("frame_bytes", chunkBytes).put("frames", framesOut.length())
+            .put("keywords", keywordsPinyin).put("configured_score", score.toDouble())
+            .put("configured_threshold", threshold.toDouble())
+            .put("path_score_available", false)
+            .put("official_hits", officialHits).put("guard_hits", guardHits).put("unlisted_hits", unlistedHits)
+            .put("trace", framesOut).toString()
+    }
+
+    /**
      * Debug / 自动化：把本地 WAV/PCM 文件喂给同一个 KWS 模型，返回检测到的关键词。
      * 仅用于验证模型加载与关键词识别，不经过麦克风。
      * Phase 9.6：与实时采集线程共用 decodeLock，避免多线程并发调用同一 spotter（sherpa-onnx 非线程安全）。
@@ -814,6 +958,7 @@ class WakeWordEngine(private val ctx: Context) {
         if (st.ptr == 0L) { Log.w(TAG, "KWS_FILE stream_failed words=${keywordsPinyin.take(50)}"); return "" }
         var hit = ""
         var rejected = false
+        val officialOnly = keywordsPinyin == DEFAULT_KEYWORDS_PINYIN || keywordsPinyin == OFFICIAL_WAKE_KEYWORDS_PINYIN
         var off = 0
         try {
             synchronized(decodeLock) {
@@ -830,7 +975,10 @@ class WakeWordEngine(private val ctx: Context) {
                         val kw = kws.getResult(st).keyword
                         if (kw.isNotBlank()) {
                             if (kw.startsWith(REJECT_PREFIX)) rejected = true
-                            else if (hit.isEmpty()) hit = kw
+                            else if (officialOnly && !isOfficialWakeKeyword(kw)) {
+                                rejected = true
+                                Log.i(TAG, "KWS_UNLISTED_REJECT label=$kw")
+                            } else if (hit.isEmpty()) hit = kw
                             kws.reset(st)
                         }
                     }

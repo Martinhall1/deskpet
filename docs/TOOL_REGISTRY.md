@@ -10,7 +10,7 @@
 | systematic-debugging | 证据驱动调试（已更新：同一方案连续失败 3 次切换方案，不等于整个任务停止） | 已加载，录屏/设备排障使用 |
 | android-development | Android 开发要点（已补充非 PATH 环境探测纪律） | 已加载，工程创建/构建使用 |
 | adb-device-control | ADB 日常操作 | 已加载，部署/截图/点击/日志/指标使用 |
-| test-driven-development | 验证与回归策略 | 已发现（嫌疑：本次未单独加载，冒烟测试入口体现） |
+| test-driven-development | 验证与回归策略 | 已通过 Skill 工具加载；任务门禁先红测后实现 |
 | android-ui-review | UI/动画检查 | 已发现（本次用截图+录屏关键帧人工核对） |
 | android-power-optimization | 功耗性能分析 | 已加载，collect_metrics 使用 |
 | realtime-ai-integration | 实时语音方案 | 已发现（本阶段未涉及） |
@@ -48,11 +48,33 @@
 | phase3_regression.py | `python tools/phase3_regression.py --target wsa` | Phase 3 自动化回归（架构自检/唤醒/状态机/上下文/记忆/存在/休眠/工具），零付费 | PASS（WSA 30/30） |
 | power_probe.py | `python tools/power_probe.py --target wsa\|vivo --duration 600 --interval 5 --output ...` | 功耗与运行指标采样（电量/温度/CPU/PSS/网络/FPS/WakeLock） | PASS（WSA 15s 相对采样）；真机待采 |
 
+## Phase 10.8 真实物理云端会话
+
+| 工具/入口 | 命令 | 用途 | 验证状态 |
+|---|---|---|---|
+| `tools/phase108/p108_cloud_physical.py` | `python tools/phase108/p108_cloud_physical.py [--run-name 目录 --reserve-id ID] prepare` / `check` / `restore` | 保存原配置并暂停唤醒；零云端校验单轮/60s/固定模型音色/真实 MIC/重连 0；收尾恢复 | vivo 两次 prepare/check 均云端调用 0，restore 回读通过 |
+| 同一驱动的零云端 preflight | `python tools/phase108/p108_cloud_physical.py preflight [--config all\|c1\|c2\|c3]` | 默认三配置，仅配置/分项回读/finally 恢复；无 reserve/run 锁/prepare/speaker/素材/会话导出/真实会话 | vivo c1/c2/c3 全 PASS，三提示词 actual/expected 全匹配；恢复全 PASS；真实矩阵见 R3 行 |
+| 同一驱动的物理会话 | 同参数 + `run` | 小爱 WAV→空气→vivo MIC→KWS→真实 WS→AudioTrack；各证据目录独立原子单次锁、预算结算、五路 PCM/logcat | `cloud_physical` 原始严格单轮 FAIL；`cloud_physical_fix1` 修复后 1 会话/1 轮 PASS。两个目录均禁止重跑 |
+| 同一驱动的离线分析 | `... analyze` / `rootcause` / `verify` | T0~T15、双 ASR/CER、帧级根因、修复前后同口径轮次/漏帧对照、usage 官方价 | 根因 11 帧即时漏传；修复后 0 漏帧/1 轮；问题段双 ASR=unknown |
+| 固定 VAD 矩阵（每轮一次性） | `python tools/phase108/p108_cloud_physical.py [--matrix-attempt r1\|r2\|r3] matrix` | 同一 3 配置×2 源，每条 reserve=0.30 元；轮次仅切换独立证据目录/前缀，prep/check失败立即停止，进网失败不重跑 | R1 六条预留 ID 错误；R2 前三条 fixed_prompt=false 后停止、第四条仅预留后收尾、c3 未规划。两轮均 0 云端会话/0 元新增结算；R3 见下行 |
+| 矩阵离线分析/汇总 | `voice-analysis/.venv/Scripts/python.exe tools/phase108/p108_cloud_physical.py [--matrix-attempt r1\|r2\|r3] matrix-analyze` / `matrix-summary` | 批量 T0~T15、双 GPU ASR、逐案例/配置/模型成本与失败；无 diagnostic 明确 NOT TESTED；勿用缺 torch 的系统 Python | R3 六条分析完成，5/6严格PASS；本轮结算0.305576元；KWS双模型完成，用户段unknown；Python 20/20 |
+| c2_a证据分析/受限复测 | `voice-analysis/.venv/Scripts/python.exe tools/phase108/p108_cloud_physical.py c2-evidence`；`python ... c2-followup --stage default [--stage silence --silence-ms N]` | 对实际uplink做逐帧/T0-T15/双GPU ASR/Silero VAD；default仅一次，silence须默认仍零轮次、双ASR确认完整上行且无本地提前停止；每次调用最多一条、两条/0.60元硬停止 | 原c2_a归本地门控截断；default完整上行并回答但额外自我语音轮次，严格false；第二条被禁止，本轮n=1/0.30元，不推荐server_vad调参；Python 22/22 |
+| 矩阵外部停止收尾 | `... --matrix-attempt r2 matrix-finalize-stop` | 仅对无 run 锁的 active 预留 abort，写入重复预备失败停止证据 | R2 第四条预留已 abort，reserved=0；设备 restore 回读通过 |
+| Debug 单次会话配置 | `voice reconnect <0..6>` / `voice voice <id>` / `voice vad auto\|server_vad\|smart_turn_v2` / `voice promptminimal on\|off` / `voice promptfixed on\|off` / `voice wakehint on\|off` / `capture kwsinput on\|off` / `capture kwsinput state` | 下次会话重连上限、音色、受控 VAD、固定提示词及默认关闭的一次性 KWS 实际输入采集（最长 12s）；提示词写入返回真实 set 结果和 enabled 回读 | 已部署 vivo；三配置 preflight 逐项回读 PASS；3.7s KWS WAV 实测 PASS；R3 真实 VAD 对照 5/6 严格 PASS |
+| 证据目录 | `tools/output/p108/cloud_physical{,_fix1}/`、`tools/output/p108/vad_matrix{,_r2,_r3}/` | 前两者含 run_result、五路 PCM、KWS 输入、diagnostic/frames/logcat/analysis；矩阵目录含单次锁、matrix_state 与 results/summary | 修复前保守 0.60 元；修复后实际 0.001695 元；R1/R2 进网前停止；R3 六条真实会话5/6严格PASS，本轮结算0.305576元，实际播放头仍unknown |
+| 连续交流素材与零云端预检 | `python tools/phase108/p108_conversation.py prepare` / `preflight --scenario all` | 生成5场景21段 manifest；D 300/600/1000/1500ms 精确插入零采样；逐场景配置/素材/HTTP/恢复预检 | Python 33/33；21段均≤6s；五场景 preflight 全 PASS，cloud/real/physical/reserve=0 |
+| 连续交流单次真实物理会话 | `python tools/phase108/p108_conversation.py run --scenario bc\|d\|e\|f\|h` | 每场景一把原子锁、reserve=0.70、失败不重试；真实 MIC，禁止数字注入；`restore --scenario ...` 恢复，`collect-kws` 只补拉无云端会话的KWS证据 | 3云端会话、6/21物理请求，整体 FAIL；B/C、D600~1500、F短句未测；E quiet=0/1，H误插话=1/1；G NOT TESTED |
+| 连续交流离线双 ASR/时序/费用分析 | `voice-analysis/.venv/Scripts/python.exe tools/phase108/p108_conversation.py analyze --device cuda` | raw/KWS 源WAV相关定位、可靠用户段双 GPU ASR、逐轮T0~T15分组、VAD可测/unknown、usage成本；哈希缓存避免重复模型推理 | 4个可靠用户段+4个整KWS窗；D0/E1分段unknown；新增结算0.702531元；汇总 `tools/output/p108/conversation/analysis/summary.json` |
+| 连续交流驱动纯状态核心 | `tools/phase108/p108_driver_core.py` | campaign内计划ID一次性claim、独立回复时长/done边界、瞬态与恢复相位、固定容差、补偿计划与模拟时钟 | Python 53/53；无真实云端/物理播放/预算新增 |
+| 连续交流驱动假设备全模拟 | `python tools/phase108/p108_driver_offline.py --mode simulate` | FakeVoice/FakeSpeaker覆盖B/C/D/F18计划ID、重复运行、去重、累计downlink与失败分支 | 两次18/18、唯一请求18、重复HTTP=0、累计126000ms而单回复超限=0；证据 `tools/output/p108/conversation_driver_offline/sim_summary.json` |
+| D额外轮次离线归因 | `voice-analysis/.venv/Scripts/python.exe tools/phase108/p108_driver_offline.py --mode d` | 使用D保存raw/uplink/played、T0/T7/T8/T9/T11及源文本做短窗相关和时序归因 | 自身回声优先但非排他；raw/uplink短窗NCC=0.521279/0.517172；证据 `conversation_fix_validation/d/analysis/extra_turn_attribution.json` |
+
 ## Phase 5.DEV 新增（真机优先开发基础设施）
 
 | 入口 | 命令 | 用途 | 状态 |
 |---|---|---|---|
-| dev.py | `python tools/dev.py status\|build\|deploy\|quick [--force]` | 默认 vivo/arm64；源码摘要+APK SHA1+安装记录三重校验，未变化跳过编译/安装；掉线重连 | PASS（vivo 实装 12.6s；无修改构建 34s；跳过 0s） |
+| dev.py | `python tools/dev.py status`；`python tools/dev.py --task ID --attempt N build\|deploy\|quick [--force]` | 默认 vivo/arm64；源码摘要+APK SHA1+安装记录三重校验；受保护操作要求有效任务门禁 | 既有设备链 PASS；新任务门禁见下一行 |
+| dev.py gate / task_gate.py | `python tools/dev.py gate start\|red\|local\|physical\|final\|verdict ID --attempt N` | 契约校验、命令执行证据、状态跃迁、指纹失效、独立 verdict；真实 B/C `cmd_run` 拒绝无门禁直连 | PASS（16 项对抗单测）；WF-1 当前 DEFINED/NOT_TESTED，真实功能未测 |
 | dev.py test | `python tools/dev.py test speaker\|household\|memory\|persona\|smoke` | L1 模块测试：vivo 默认只读，破坏性步骤仅 `--target wsa --allow-destructive` | PASS（vivo 只读 4 套） |
 | dev.py regression | `python tools/dev.py regression` | L3：smoke + speaker + household | PARTIAL（vivo 下自动只读；完整破坏性套件待 WSA） |
 | dev.py logs | `python tools/dev.py logs [--follow] [--crash] [--lines N]` | 增量/崩溃日志摘要，原始日志落 raw | PASS（-t 截断 5.2s） |

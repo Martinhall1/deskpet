@@ -52,8 +52,8 @@ class DebugReceiver : BroadcastReceiver() {
             cmd.startsWith("voice desktop feed ") || cmd.startsWith("voice kws feed ") ||
             cmd.startsWith("voice desktop sim ") ||
             // Phase 9.6：整段离线 KWS 检测（10~30s 素材）耗时较长，放后台线程避免主线程 ANR
-            cmd.startsWith("wake kws ") || cmd.startsWith("wake kwsraw ") ||
-            cmd.startsWith("playback close detect ")
+            cmd.startsWith("wake kws ") || cmd.startsWith("wake kwsraw ") || cmd.startsWith("wake kwstrace ") ||
+            cmd.startsWith("playback close detect ") || cmd.startsWith("playback close feed ")
         if (slow) {
             Thread({
                 // Phase 9.4：慢命令串行化——并发执行会共享/竞争唤醒引擎与桌面监听状态导致死锁；
@@ -453,6 +453,10 @@ class DebugReceiver : BroadcastReceiver() {
                 rest == "off" -> cs.setEnabled(context, false).let { cs.statusJson(context).toString() }
                 rest == "diag on" -> cs.setFullDiagnostics(context, true).let { cs.statusJson(context).toString() }
                 rest == "diag off" -> cs.setFullDiagnostics(context, false).let { cs.statusJson(context).toString() }
+                rest == "kwsinput on" -> cs.setKwsInputOnce(context, true).toString()
+                rest == "kwsinput off" -> cs.setKwsInputOnce(context, false).toString()
+                rest == "kwsinput finish" -> { cs.finishKwsInputOnce(context, "manual_physical_round"); cs.kwsInputOnceStatus().put("ok", true).toString() }
+                rest == "kwsinput" || rest == "kwsinput state" -> cs.kwsInputOnceStatus().put("ok", true).toString()
                 rest == "latest" -> cs.exportLatestDiagnostic(context).toString()
                 rest == "export" || rest.startsWith("export ") -> {
                     val n = rest.removePrefix("export").trim().toIntOrNull() ?: 30
@@ -687,10 +691,35 @@ class DebugReceiver : BroadcastReceiver() {
             }
             cmd == "voice wakehint on" || cmd == "voice wakehint off" ->
                 com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_wake_hint_enabled", cmd.endsWith(" on").toString())
-                    .let { """{"ok":true,"voice_wake_hint_enabled":${cmd.endsWith(" on")}}""" }
+                    .let {
+                        org.json.JSONObject(it).put("enabled", com.deskpet.eyes.core.dev.DevConfig.bool(context, "voice_wake_hint_enabled", true)).toString()
+                    }
             cmd == "voice promptminimal on" || cmd == "voice promptminimal off" ->
                 com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_prompt_minimal", cmd.endsWith(" on").toString())
-                    .let { """{"ok":true,"voice_prompt_minimal":${cmd.endsWith(" on")}}""" }
+                    .let {
+                        org.json.JSONObject(it).put("enabled", com.deskpet.eyes.core.dev.DevConfig.bool(context, "voice_prompt_minimal", false)).toString()
+                    }
+            cmd == "voice promptminimal" -> """{"ok":true,"enabled":${com.deskpet.eyes.core.dev.DevConfig.bool(context, "voice_prompt_minimal", false)}}"""
+            cmd == "voice promptfixed on" || cmd == "voice promptfixed off" ->
+                com.deskpet.eyes.core.dev.DevConfig.set(context, "voice_prompt_fixed", cmd.endsWith(" on").toString())
+                    .let {
+                        org.json.JSONObject(it).put("enabled", com.deskpet.eyes.core.dev.DevConfig.bool(context, "voice_prompt_fixed", false)).toString()
+                    }
+            cmd == "voice promptfixed" -> """{"ok":true,"enabled":${com.deskpet.eyes.core.dev.DevConfig.bool(context, "voice_prompt_fixed", false)}}"""
+            cmd == "voice wakehint" -> """{"ok":true,"enabled":${com.deskpet.eyes.core.dev.DevConfig.bool(context, "voice_wake_hint_enabled", true)}}"""
+            cmd.startsWith("voice vad ") -> {
+                val mode = cmd.removePrefix("voice vad ").trim()
+                if (mode !in setOf("auto", "server_vad", "smart_turn_v2")) {
+                    """{"ok":false,"error":"vad_must_be_auto_server_vad_or_smart_turn_v2"}"""
+                } else {
+                    val store = com.deskpet.eyes.voice.VoiceStore(context)
+                    val s = store.load()
+                    s.turnDetection = mode
+                    store.save(s)
+                    voice.onSettingsChanged()
+                    """{"ok":true,"turn_detection":"$mode","note":"下一次会话生效"}"""
+                }
+            }
 
             // ---- P4.0 DESKTOP 模式（无唤醒词）调试入口 ----
             cmd == "voice desktop on" || cmd == "voice desktop off" ->
@@ -714,7 +743,7 @@ class DebugReceiver : BroadcastReceiver() {
             // Phase 7.11 单次“朵朵”KWS 唤醒（与 VAD 复用同一音频流）调试
             cmd == "voice desktop kws state" -> {
                 val s = com.deskpet.eyes.voice.VoiceStore(context).load()
-                """{"ok":true,"desktop_kws_enabled":${s.desktopKwsEnabled}}"""
+                """{"ok":true,"desktop_kws_enabled":${s.desktopKwsEnabled},"threshold":${s.desktopKwsThreshold},"score":${s.desktopKwsScore},"saved_keywords":${org.json.JSONObject.quote(s.desktopKwsKeywords)},"effective_keywords":${org.json.JSONObject.quote(com.deskpet.eyes.platform.wakeword.WakeWordEngine.DEFAULT_KEYWORDS_PINYIN)}}"""
             }
             cmd == "voice desktop kws on" || cmd == "voice desktop kws off" ->
                 voice.applyDesktopKws(cmd.endsWith(" on"), null, null)
@@ -745,12 +774,28 @@ class DebugReceiver : BroadcastReceiver() {
                 voice.applySessionLimits(cmd.removePrefix("voice max turns ").trim().toIntOrNull(), null)
             cmd.startsWith("voice max sec ") ->
                 voice.applySessionLimits(null, cmd.removePrefix("voice max sec ").trim().toIntOrNull())
+            cmd.startsWith("voice reconnect ") -> {
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.reconnectMax = (cmd.removePrefix("voice reconnect ").trim().toIntOrNull() ?: 3).coerceIn(0, 6)
+                store.save(s)
+                voice.onSettingsChanged()
+                """{"ok":true,"reconnect_max":${s.reconnectMax},"note":"下一次会话生效"}"""
+            }
 
             // 模型选择：voice models 列出模型目录/免费额度；voice model auto 或具体模型 ID
             cmd.trim() == "voice models" -> voice.applyModel(null)
 
             cmd.startsWith("voice model ") ->
                 voice.applyModel(cmd.removePrefix("voice model ").trim())
+            cmd.startsWith("voice voice ") -> {
+                val store = com.deskpet.eyes.voice.VoiceStore(context)
+                val s = store.load()
+                s.voice = cmd.removePrefix("voice voice ").trim()
+                store.save(s)
+                voice.onSettingsChanged()
+                """{"ok":true,"voice":${org.json.JSONObject.quote(s.voice)},"note":"下一次会话生效"}"""
+            }
 
             cmd == "voice desktop state" || cmd == "voice desktop stats" ->
                 """{"ok":true,"desktop":${voice.desktopStatsJson()},"session":${voice.stateJson()}}"""
@@ -874,7 +919,7 @@ class DebugReceiver : BroadcastReceiver() {
                     bcLen > 0 -> "build_config"
                     else -> "none"
                 }
-                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold},"desktop_require_name":${s.desktopRequireName},"desktop_semantic_gate":${s.desktopSemanticGate},"proactive_voice":${s.proactiveVoice},"proactive_expression":${s.proactiveExpression},"proactive_enabled":${s.proactiveEnabled},"max_turns":${s.maxTurnsPerSession},"max_session_sec":${s.maxSessionSec}}"""
+                """{"ok":true,"configured":${s.isConfigured()},"key_source":"$src","key_len":$bcLen,"secure_len":$secureLen,"model":${org.json.JSONObject.quote(s.model)},"region":"${s.region}","voice":${org.json.JSONObject.quote(s.voice)},"ws_url":${org.json.JSONObject.quote(s.webSocketUrl().substringBefore("?"))},"wake":{"enabled":${s.wakeEnabled},"threshold":${s.wakeThreshold},"score":${s.wakeScore},"privacy":${s.privacyMode}},"camera_enabled":${s.cameraEnabled},"audio_profile":"${s.audioProfile}","follow_up":${s.followUpSec},"memory":${s.memoryEnabled},"tools":${s.toolsEnabled},"desktop_mode":${s.desktopMode},"desktop_vad":${s.desktopVadThreshold},"desktop_require_name":${s.desktopRequireName},"desktop_semantic_gate":${s.desktopSemanticGate},"proactive_voice":${s.proactiveVoice},"proactive_expression":${s.proactiveExpression},"proactive_enabled":${s.proactiveEnabled},"max_turns":${s.maxTurnsPerSession},"max_session_sec":${s.maxSessionSec},"reconnect_max":${s.reconnectMax},"turn_detection":"${s.turnDetection}","vad_silence_ms":${s.vadSilenceMs}}"""
             }
             cmd == "voice start" -> """{"ok":true,"started":${voice.start()},"session":${voice.stateJson()}}"""
             cmd == "voice stats" -> """{"ok":true,"stats":${voice.statsJson()}}"""
@@ -2285,11 +2330,13 @@ class DebugReceiver : BroadcastReceiver() {
             cmd == "wake test start" || cmd.startsWith("wake test start ") -> {
                 val v = voice ?: return """{"ok":false,"error":"voice_not_ready"}"""
                 val p = cmd.removePrefix("wake test start").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                val expected = p.getOrNull(0)?.toIntOrNull() ?: 0
-                val distance = p.getOrNull(1) ?: ""
-                val env = p.getOrNull(2) ?: ""
-                val ok = v.startWakeTest(expected, distance, env)
-                """{"ok":$ok,"stats":${v.wakeTestStatsJson()}}"""
+                val captureInput = p.lastOrNull() == "capture"
+                val args = if (captureInput) p.dropLast(1) else p
+                val expected = args.getOrNull(0)?.toIntOrNull() ?: 0
+                val distance = args.getOrNull(1) ?: ""
+                val env = args.getOrNull(2) ?: ""
+                val ok = v.startWakeTest(expected, distance, env, captureInput)
+                """{"ok":$ok,"capture_requested":$captureInput,"capture":${com.deskpet.eyes.core.capture.CaptureStore.kwsInputOnceStatus()},"stats":${v.wakeTestStatsJson()}}"""
             }
 
             cmd == "wake test mark" || cmd.startsWith("wake test mark ") -> {
@@ -2347,6 +2394,14 @@ class DebugReceiver : BroadcastReceiver() {
                 """{"ok":true,"count":${arr.length()},"keywords":$arr,"desktop_same":${desk == raw}}"""
             }
 
+            cmd.startsWith("wake kwstrace ") -> {
+                val parts = cmd.removePrefix("wake kwstrace ").trim().split(Regex("\\s+"))
+                val path = parts.getOrNull(0) ?: ""
+                val frameBytes = parts.getOrNull(1)?.toIntOrNull() ?: 3200
+                voice?.kwsDetailedFile(path, frameBytes, parts.getOrNull(2)?.toFloatOrNull(), parts.getOrNull(3)?.toFloatOrNull())
+                    ?: """{"ok":false,"error":"voice_unavailable"}"""
+            }
+
             // 自定义关键词串检测（Base64 UTF-8，避免空格/斜杠转义问题），仅用于调参验证
             cmd.startsWith("wake kwsraw ") -> {
                 val parts = cmd.removePrefix("wake kwsraw ").trim().split(Regex("\\s+"))
@@ -2370,6 +2425,18 @@ class DebugReceiver : BroadcastReceiver() {
                     com.deskpet.eyes.platform.wakeword.WakeWordEngine.PLAYBACK_CLOSE_SCORE,
                 ) ?: ""
                 """{"ok":true,"keyword":${org.json.JSONObject.quote(kw)},"path":${org.json.JSONObject.quote(path)}}"""
+            }
+            cmd.startsWith("playback close feed ") -> {
+                val parts = cmd.removePrefix("playback close feed ").trim().split(Regex("\\s+"))
+                val path = parts.getOrNull(0) ?: ""
+                val frameBytes = parts.getOrNull(1)?.toIntOrNull() ?: 640
+                val threshold = parts.getOrNull(2)?.toFloatOrNull()
+                val score = parts.getOrNull(3)?.toFloatOrNull()
+                voice?.playbackCloseFeedTest(
+                    path, frameBytes,
+                    threshold ?: com.deskpet.eyes.platform.wakeword.WakeWordEngine.PLAYBACK_CLOSE_THRESHOLD,
+                    score ?: com.deskpet.eyes.platform.wakeword.WakeWordEngine.PLAYBACK_CLOSE_SCORE,
+                ) ?: """{"ok":false,"error":"voice_unavailable"}"""
             }
             cmd.startsWith("wake kws ") -> {
                 val parts = cmd.removePrefix("wake kws ").trim().split(Regex("\\s+"))

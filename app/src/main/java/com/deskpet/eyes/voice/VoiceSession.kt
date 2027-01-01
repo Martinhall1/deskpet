@@ -28,6 +28,31 @@ import com.deskpet.eyes.engine.VoiceVisualState
 import com.deskpet.eyes.platform.wakeword.WakeWordEngine
 import org.json.JSONObject
 
+/** 当前回复在播放期使用的文本快照；最终转录到达后不能随流式 assistantBuf 一起清空。 */
+internal fun isPlaybackCloseCommand(keyword: String): Boolean = keyword == "闭嘴" || keyword == "别说了"
+
+internal class PlaybackCloseTextTracker {
+    private val streaming = StringBuilder()
+    private var completed = ""
+
+    fun beginResponse() {
+        streaming.setLength(0)
+        completed = ""
+    }
+
+    fun append(text: String) {
+        streaming.append(text)
+    }
+
+    fun finish(text: String) {
+        completed = text.ifBlank { streaming.toString() }
+        streaming.setLength(0)
+    }
+
+    fun contains(keyword: String): Boolean =
+        keyword.isNotBlank() && (if (completed.isNotEmpty()) completed else streaming).contains(keyword)
+}
+
 /**
  * 统一对话编排层（Phase 3）：
  *
@@ -233,6 +258,7 @@ class VoiceSession(
     private var usageSplitSeen = false
     private var reconnectAttempt = 0
     private var assistantBuf = StringBuilder()
+    private val playbackCloseText = PlaybackCloseTextTracker()
     private var followUpStart = 0L
     @Volatile private var followUpAwaitingPlayback = false
     @Volatile private var responsePlayStarted = false
@@ -693,12 +719,7 @@ class VoiceSession(
             val injectedReject = debugUplinkRejectRemaining > 0
             if (injectedReject) debugUplinkRejectRemaining--
             val accepted = if (injectedReject) false else try { p.sendAudio(frame.pcm, frame.pcm.size) } catch (_: Exception) { false }
-            if (accepted) {
-                if (currentMeta != null && currentMeta.frameSequence == frame.frameSequence && frame.source == currentMeta.source) {
-                    currentMeta.webSocketAccepted = true
-                }
-                onUplinkAccepted(frame, ring = frame.source != "inject")
-            } else {
+            if (!accepted) {
                 uplinkRejected += frame.pcm.size
                 if (uplinkRejected == frame.pcm.size.toLong()) {
                     Log.w(TAG, "UPLINK_REJECT source=${frame.source} seq=${frame.frameSequence} bytes=${frame.pcm.size}")
@@ -721,6 +742,11 @@ class VoiceSession(
                 closing -> "closing"
                 else -> ""
             }
+        }, afterAccept = { frame ->
+            if (currentMeta != null && currentMeta.frameSequence == frame.frameSequence && frame.source == currentMeta.source) {
+                currentMeta.webSocketAccepted = true
+            }
+            onUplinkAccepted(frame, ring = frame.source != "inject")
         })
         reportUplinkDrops()
         if (result == OrderedUplinkBuffer.FlushResult.BACKPRESSURED) {
@@ -903,6 +929,13 @@ class VoiceSession(
                 .put("dropped_frames", queue.droppedFrames)
                 .put("accepted_frames", queue.acceptedFrames)
                 .put("rejected_attempts", queue.rejectedAttempts)
+                .put("flush_last_duration_ns", queue.lastFlushDurationNanos)
+                .put("flush_max_duration_ns", queue.maxFlushDurationNanos)
+                .put("flush_last_accepted_frames", queue.lastFlushAcceptedFrames)
+                .put("recovery_max_accepted_frames", queue.maxRecoveryAcceptedFrames)
+                .put("recovery_max_accepted_bytes", queue.maxRecoveryAcceptedBytes)
+                .put("recovery_enqueued_frames_total", queue.recoveryEnqueuedFramesTotal)
+                .put("recovery_dropped_frames_total", queue.recoveryDroppedFramesTotal)
                 .put("ring_ms", uplinkRingBytes / 32)
                 .put("buffering", uplinkBuffering)
                 .put("debug_hold", debugUplinkHold)
@@ -1182,9 +1215,11 @@ class VoiceSession(
             }
             val p = provider
             if (p is QwenOmniProvider) {
+                val fixedPrompt = audioTestMode && com.deskpet.eyes.core.dev.DevConfig.bool(appCtx, "voice_prompt_fixed", false)
                 p.updateInstructions(
-                    settings.systemPrompt + com.deskpet.eyes.core.assistant.TimeProvider.promptContext() +
-                        sessionPersonaSuffix + sessionCtxSuffix + sessionToolSuffix + sessionGateSuffix,
+                    if (fixedPrompt) MINIMAL_CHAT_PROMPT else
+                        settings.systemPrompt + com.deskpet.eyes.core.assistant.TimeProvider.promptContext() +
+                            sessionPersonaSuffix + sessionCtxSuffix + sessionToolSuffix + sessionGateSuffix,
                 )
             }
             Log.i(TAG, "IDENTITY_CONTEXT_REFRESH speaker=${identitySpeaker.id} ctx=${sessionCtxSuffix.length}")
@@ -1554,7 +1589,9 @@ class VoiceSession(
             // P5.2.1 修复3：回答真实播完、交流窗口已打开 → 重试此前被暂缓的家庭留言
             main.postDelayed({
                 try {
-                    household.onConversationWindow()
+                    if (!audioTestMode && !com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()) {
+                        household.onConversationWindow()
+                    }
                 } catch (_: Exception) {
                 }
             }, 1200L)
@@ -1722,7 +1759,14 @@ class VoiceSession(
             playbackCloseLatched = false
             return
         }
-        if ((audio.isPlaying || responseActive || state == State.SPEAKING) && assistantBuf.contains(keyword)) {
+        // sherpa 的 keyword 字段可能是自由识别文本，并不保证等于配置词表；非明确关闭口令不得进入 quiet。
+        if (!isPlaybackCloseCommand(keyword)) {
+            playbackCloseLatched = false
+            wake.resetShared()
+            Log.i(TAG, "PLAYBACK_CLOSE_NON_COMMAND_REJECT keyword=$keyword")
+            return
+        }
+        if ((audio.isPlaying || responseActive || state == State.SPEAKING) && playbackCloseText.contains(keyword)) {
             playbackCloseTextRejected++
             playbackCloseLatched = false
             wake.resetShared()
@@ -2624,7 +2668,7 @@ class VoiceSession(
         // Phase 7.11：复用同一音频流的本地 KWS（单次“朵朵”等自然呼叫），与 VAD 并行，命中优先唤醒
         if (settings.desktopKwsEnabled) {
             val kwsOk = try {
-                wake.prepareShared(settings.desktopKwsKeywords, settings.desktopKwsThreshold, settings.desktopKwsScore)
+                wake.prepareShared(WakeWordEngine.DEFAULT_KEYWORDS_PINYIN, settings.desktopKwsThreshold, settings.desktopKwsScore)
             } catch (_: Exception) {
                 false
             }
@@ -2964,7 +3008,7 @@ class VoiceSession(
         var hit = ""
         try {
             val s = VoiceStore(appCtx).load()
-            ok = wake.prepareShared(s.desktopKwsKeywords, s.desktopKwsThreshold, s.desktopKwsScore)
+            ok = wake.prepareShared(WakeWordEngine.DEFAULT_KEYWORDS_PINYIN, s.desktopKwsThreshold, s.desktopKwsScore)
             if (ok) {
                 var off = 0
                 var hits = 0
@@ -2984,7 +3028,69 @@ class VoiceSession(
             wake.releaseShared()
         }
         if (appForeground && !isActive) refreshWakeState()
-        return JSONObject().put("ok", ok).put("keyword", hit).put("file", file.name).toString()
+        val effective = VoiceStore(appCtx).load()
+        return JSONObject().put("ok", ok).put("keyword", hit).put("file", file.name)
+            .put("keywords", WakeWordEngine.DEFAULT_KEYWORDS_PINYIN)
+            .put("threshold", effective.desktopKwsThreshold.toDouble())
+            .put("score", effective.desktopKwsScore.toDouble()).toString()
+    }
+
+    /** 关闭词共享 KWS 的离线分帧对照；只读既有 WAV，不建立云端会话。 */
+    fun playbackCloseFeedTest(
+        path: String,
+        frameBytes: Int = 640,
+        threshold: Float = WakeWordEngine.PLAYBACK_CLOSE_THRESHOLD,
+        score: Float = WakeWordEngine.PLAYBACK_CLOSE_SCORE,
+    ): String {
+        val file = resolveInputFile(path)
+        if (!file.exists() || !file.canRead()) return """{"ok":false,"error":"file_not_found"}"""
+        val pcm = PcmLoader.to16kMonoPcm16(file.readBytes()) ?: return """{"ok":false,"error":"format_unsupported"}"""
+        val chunkBytes = frameBytes.coerceIn(2, 3200) / 2 * 2
+        val testThreshold = threshold.coerceIn(0.01f, 1.0f)
+        val testScore = score.coerceIn(0.1f, 10.0f)
+        val wasListening = desktopListening
+        if (wasListening) stopDesktopOnly()
+        var ok = false
+        var hit = ""
+        var hits = 0
+        var frames = 0
+        var firstHitFrame = 0
+        var firstHitMs = 0L
+        try {
+            ok = wake.prepareShared(
+                WakeWordEngine.PLAYBACK_CLOSE_KEYWORDS_PINYIN,
+                testThreshold,
+                testScore,
+            )
+            if (ok) {
+                var off = 0
+                while (off + 1 < pcm.size) {
+                    val n = minOf(chunkBytes, pcm.size - off)
+                    val kw = wake.feedShared(pcm.copyOfRange(off, off + n), n)
+                    frames++
+                    if (!kw.isNullOrBlank()) {
+                        hits++
+                        if (hit.isBlank()) {
+                            hit = kw
+                            firstHitFrame = frames
+                            firstHitMs = (off + n) / 32L
+                        }
+                    }
+                    off += n
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            wake.releaseShared()
+        }
+        if (appForeground && !isActive) refreshWakeState()
+        return JSONObject().put("ok", ok).put("keyword", hit).put("hits", hits)
+            .put("file", file.name).put("bytes", pcm.size).put("frames", frames)
+            .put("first_hit_frame", firstHitFrame).put("first_hit_ms", firstHitMs)
+            .put("frame_bytes", chunkBytes)
+            .put("keywords", WakeWordEngine.PLAYBACK_CLOSE_KEYWORDS_PINYIN)
+            .put("threshold", testThreshold.toDouble())
+            .put("score", testScore.toDouble()).toString()
     }
 
     // ---------------- P4.11 打断模式配置与调试 ----------------
@@ -3120,8 +3226,9 @@ class VoiceSession(
      * @param expected 预计呼叫次数（用于命中率/漏唤醒/多命中统计）
      * @param distance 测试距离标签（如 30cm/1m/2m）
      * @param env 环境噪声标签（quiet/keyboard/music/tv/chat）
+     * @param captureInput 仅测试模式：在旧引擎停止后预先开启一次性实际 KWS 输入采集
      */
-    fun startWakeTest(expected: Int = 0, distance: String = "", env: String = ""): Boolean {
+    fun startWakeTest(expected: Int = 0, distance: String = "", env: String = "", captureInput: Boolean = false): Boolean {
         if (isActive) return false
         if (!hasMicPermission()) {
             onNotice?.invoke("需要麦克风权限才能测试唤醒")
@@ -3129,6 +3236,10 @@ class VoiceSession(
         }
         settings = VoiceStore(appCtx).load()
         stopWakeOnly()
+        if (captureInput) {
+            val armed = com.deskpet.eyes.core.capture.CaptureStore.setKwsInputOnce(appCtx, true)
+            if (!armed.optBoolean("ok")) return false
+        }
         wakeTestSnapshot = null
         wakeMicRetry = 0
         wake.keywordsPinyin = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
@@ -3152,6 +3263,8 @@ class VoiceSession(
             wakeTestActive = true
             setState(State.LOCAL_LISTENING)
             Log.i(TAG, "WAKE_TEST_START threshold=${settings.wakeThreshold} score=${settings.wakeScore} expected=$expected distance=$distance env=$env")
+        } else if (captureInput) {
+            com.deskpet.eyes.core.capture.CaptureStore.setKwsInputOnce(appCtx, false)
         }
         return ok
     }
@@ -3546,6 +3659,7 @@ class VoiceSession(
         usageSplitSeen = false
         reconnectAttempt = 0
         assistantBuf = StringBuilder()
+        playbackCloseText.beginResponse()
         lastActivity = connectStartedAt
         tSpeechStopped = 0L
         followUpStart = 0L
@@ -3580,6 +3694,7 @@ class VoiceSession(
             return
         }
         if (state == State.PRIVACY) return
+        val protectedSession = audioTestMode || com.deskpet.eyes.core.capture.CaptureStore.isProtectedData()
         quietStopPending = false
         main.removeCallbacks(quietStopRunnable)
         closing = true
@@ -3632,7 +3747,11 @@ class VoiceSession(
         main.removeCallbacks(deliveryPlaybackTimeout)
         // P5.2.1 修复9：会话结束的记忆整理按本次会话最后确认的身份归属；身份未知则记为未归属
         val endedSpeaker = sessionLastKnownSpeaker
-        com.deskpet.eyes.core.household.MemoryScopeContext.owner = endedSpeaker.id.takeIf { it != "unknown" } ?: ""
+        if (protectedSession) {
+            com.deskpet.eyes.core.household.MemoryScopeContext.reset()
+        } else {
+            com.deskpet.eyes.core.household.MemoryScopeContext.owner = endedSpeaker.id.takeIf { it != "unknown" } ?: ""
+        }
         identitySpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         sessionLastKnownSpeaker = com.deskpet.eyes.core.household.SpeakerId.UNKNOWN
         try {
@@ -3646,6 +3765,7 @@ class VoiceSession(
         }
         playbackCloseReady = false
         playbackCloseLatched = false
+        playbackCloseText.beginResponse()
         wake.releaseShared()
 
         val now = SystemClock.elapsedRealtime()
@@ -3679,8 +3799,8 @@ class VoiceSession(
         } catch (_: Exception) {
         }
         EventBus.emit(EventBus.Types.CONVERSATION_ENDED, JSONObject().put("conversation", endedConversation).put("reason", reason).put("turns", endedTurns))
-        persona.onEvent(PersonaEvent.SESSION_END, turns = endedTurns)
-        if (endedTurns > 0 && endedSession > 0) {
+        if (!protectedSession) persona.onEvent(PersonaEvent.SESSION_END, turns = endedTurns)
+        if (!protectedSession && endedTurns > 0 && endedSession > 0) {
             // 异步本地规则提取 + 摘要 + 服务器用量/记忆同步，不阻塞会话收尾
             val model = activeModel.ifBlank { settings.model }
             val tin = tokenIn
@@ -3775,6 +3895,19 @@ class VoiceSession(
 
     fun stateJson(): String =
         """{"state":"${state.name}","wake_listening":$wakeListening,"wake_test":$wakeTestActive,"wake_loaded":${wake.isLoaded()},"privacy":${settings.privacyMode},"desktop_mode":${settings.desktopMode},"desktop_listening":$desktopListening,"desktop_vad":${settings.desktopVadThreshold},"desktop_require_name":${settings.desktopRequireName},"desktop_semantic_gate":${settings.desktopSemanticGate},"gate_armed":$semanticGateArmed,"ambient_name_gate":${ambientNameGateUntil > SystemClock.elapsedRealtime()},"quiet_streak":$gateQuietStreak,"quiet_mode":${quietNow()},"quiet_finish_pending":$quietStopPending,"quiet_listening":$quietListening,"max_turns":${settings.maxTurnsPerSession},"max_session_sec":${settings.maxSessionSec},"audio_profile":"${settings.audioProfile}","interrupt_mode":"${settings.interruptMode}","vad_silence_ms":${settings.vadSilenceMs},"aec":${audio.aecEnabled},"ns":${audio.nsEnabled},"half_duplex":${audio.halfDuplex},"local_barge_in":${audio.localBargeIn},"output_muted":${audio.outputMuted},"stale_dropped":${audio.staleDropped},"gain":${audio.lastGain},"playing":${audio.isPlaying},"uplink_ms":${uplinkBytes / 32},"downlink_ms":${downlinkBytes / 48},"turns":$turns,"follow_up_sec":${settings.followUpSec},"follow_up_start":$followUpStart,"follow_up_age_ms":${if (followUpStart > 0L) SystemClock.elapsedRealtime() - followUpStart else 0L},"follow_up_awaiting_playback":$followUpAwaitingPlayback,"reconnect_attempt":$reconnectAttempt,"conversation":"$conversationId","tools_enabled":${settings.toolsEnabled},"alarm_ringing":$alarmRinging,"model":"${activeModel.ifBlank { settings.model }}","configured_model":"${settings.model}","uplink":${uplinkStatsJson()},"soft_agc":${audio.softAgcEnabled},"buffered":${audio.buffered},"audio_test":$audioTestMode,"inject_only":$uplinkInjectOnly,"playback_close_ready":$playbackCloseReady,"playback_close_active":${playbackCloseActive()},"playback_close_hits":$playbackCloseHits,"playback_close_candidates":$playbackCloseCandidates,"playback_close_frames":$playbackCloseFrames,"playback_close_fed_ms":$playbackCloseFedMs,"playback_close_play_starts":$playbackClosePlayStarts,"playback_close_deferred":$playbackCloseDeferred,"playback_close_echo_rejected":$playbackCloseEchoRejected,"playback_close_text_rejected":$playbackCloseTextRejected,"playback_close_ncc":$lastPlaybackCloseNcc,"quiet":${quietJson()}}"""
+
+    fun kwsDetailedFile(path: String, frameBytes: Int, threshold: Float?, score: Float?): String {
+        val tmp = WakeWordEngine(appCtx)
+        val effective = VoiceStore(appCtx).load()
+        tmp.keywordsPinyin = WakeWordEngine.DEFAULT_KEYWORDS_PINYIN
+        tmp.threshold = threshold ?: effective.wakeThreshold
+        tmp.score = score ?: effective.wakeScore
+        return try {
+            tmp.detectFileDetailed(path, frameBytes)
+        } finally {
+            tmp.release()
+        }
+    }
 
     fun kwsDetectFile(
         path: String,
@@ -3966,9 +4099,11 @@ class VoiceSession(
         val minimalPromptOn = try {
             com.deskpet.eyes.core.dev.DevConfig.bool(appCtx, "voice_prompt_minimal", false)
         } catch (_: Exception) { false }
-        val baseSystemPrompt = if (minimalPromptOn) MINIMAL_CHAT_PROMPT else settings.systemPrompt
+        val fixedPrompt = audioTestMode && com.deskpet.eyes.core.dev.DevConfig.bool(appCtx, "voice_prompt_fixed", false)
+        val baseSystemPrompt = if (minimalPromptOn || fixedPrompt) MINIMAL_CHAT_PROMPT else settings.systemPrompt
         val effective = sessionSettings.copy(
-            systemPrompt = baseSystemPrompt + timeSuffix + sessionPersonaSuffix + ctxSuffix + toolSuffix + sessionGateSuffix,
+            systemPrompt = if (fixedPrompt) baseSystemPrompt else
+                baseSystemPrompt + timeSuffix + sessionPersonaSuffix + ctxSuffix + toolSuffix + sessionGateSuffix,
         )
         Log.i(
             TAG,
@@ -4557,6 +4692,7 @@ class VoiceSession(
                         return@post
                     }
                     assistantBuf = StringBuilder()
+                    playbackCloseText.beginResponse()
                     responseActive = true
                     interruptedResponse = false
                     quietResponse = false
@@ -4654,9 +4790,11 @@ class VoiceSession(
                         store.addMessage(sessionId, "assistant", text)
                         persona.noteAnswerLength(text.length, false)
                         EventBus.emit(EventBus.Types.MESSAGE_CREATED, JSONObject().put("role", "assistant"))
+                        playbackCloseText.finish(text)
                         assistantBuf = StringBuilder()
                     } else {
                         assistantBuf.append(text)
+                        playbackCloseText.append(text)
                     }
                 }
             }

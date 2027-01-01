@@ -150,7 +150,7 @@ class QwenOmniProvider : RealtimeProvider {
                         put("output_audio", JSONObject().put("language", "zh"))
                     }
                     put("turn_detection", JSONObject().apply {
-                        if (VoiceModels.supportsSmartTurnV2(settings.model)) {
+                        if (VoiceModels.resolveTurnDetectionType(settings.model, settings.turnDetection) == "smart_turn_v2") {
                             // 语义轮次检测：过滤“嗯/啊”等无意义声音与旁人插话，减少误触发与费用
                             put("type", "smart_turn_v2")
                             put("threshold", profile.vadThreshold)
@@ -194,7 +194,9 @@ class QwenOmniProvider : RealtimeProvider {
             }
             Log.i(
                 TAG,
-                "SESSION_UPDATE model=${settings.model} family=$family voice=$voice turn=${session.optJSONObject("turn_detection")?.optString("type")} tools=${settings.toolsEnabled}",
+                "SESSION_UPDATE model=${settings.model} family=$family voice=$voice turn=${session.optJSONObject("turn_detection")?.optString("type")} " +
+                    "vad_threshold=${session.optJSONObject("turn_detection")?.optDouble("threshold")} " +
+                    "vad_silence_ms=${session.optJSONObject("turn_detection")?.optInt("silence_duration_ms")} tools=${settings.toolsEnabled}",
             )
             val payload = JSONObject().put("type", "session.update").put("session", session)
             webSocket.send(payload.toString())
@@ -650,7 +652,7 @@ class QwenOmniProvider : RealtimeProvider {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .pingInterval(20, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(true)
+                .retryOnConnectionFailure(false)
                 .build()
             client = c
             return c

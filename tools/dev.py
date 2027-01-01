@@ -3,8 +3,10 @@
 """Phase 5.DEV 统一开发入口（真机优先、增量构建、增量部署、分级测试、日志与调参）。
 
 用法：
+  python tools/dev.py gate start WF-1 --attempt 1
+  python tools/dev.py gate red|local|verdict WF-1 --attempt 1
   python tools/dev.py status                 # 设备/应用/APK/源码摘要/上次构建部署
-  python tools/dev.py build [--force]        # 默认 vivo arm64 增量构建；源码未变化直接跳过
+  python tools/dev.py --task WF-1 --attempt 1 build [--force]
   python tools/dev.py deploy [--force]       # APK 未变化且已安装同一份则跳过
   python tools/dev.py quick [--test speaker] # 构建+部署（+可选 L1 测试），日常最常用
   python tools/dev.py test speaker|household|memory|persona|smoke
@@ -23,6 +25,7 @@
 import argparse
 import hashlib
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -33,6 +36,7 @@ TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 from common import find_adb, list_devices, require_target, run, save_raw  # noqa: E402
+from task_gate import GateError, TaskGate, main as task_gate_main  # noqa: E402
 
 PKG = "com.deskpet.eyes"
 STATE_DIR = ROOT / ".dev"
@@ -135,6 +139,16 @@ def device_info(adb, serial):
 
 # ---------------- 子命令 ----------------
 
+def require_task(args, operation):
+    task_id = getattr(args, "task", None) or os.environ.get("DESKPET_GATE_TASK")
+    if not task_id:
+        raise GateError("gate_context_required", "受保护操作需要 --task/--attempt，或由 dev.py gate 启动")
+    raw_attempt = os.environ.get("DESKPET_GATE_ATTEMPT") if not getattr(args, "task", None) else None
+    attempt = int(raw_attempt) if raw_attempt else args.attempt
+    phase = os.environ.get("DESKPET_GATE_PHASE") if os.environ.get("DESKPET_GATE_ACTIVE") == "1" else None
+    return TaskGate(ROOT).authorize(task_id, attempt, operation, phase)
+
+
 def cmd_status(args):
     adb, serial = ensure_device(args)
     st = load_state()
@@ -158,6 +172,7 @@ def cmd_status(args):
 
 
 def cmd_build(args):
+    require_task(args, "build")
     digest = source_digest()
     st = load_state()
     apk = find_apk(release=args.release)
@@ -195,6 +210,7 @@ def cmd_build(args):
 
 
 def cmd_deploy(args):
+    require_task(args, "device")
     adb, serial = ensure_device(args)
     apk = find_apk(release=args.release)
     if not apk:
@@ -257,6 +273,7 @@ def _read_only_test(adb, serial, pairs):
 
 
 def cmd_test(args):
+    require_task(args, "device")
     module = args.module
     destructive = bool(args.allow_destructive) and args.target == "wsa"
     if args.target == "vivo" and args.allow_destructive:
@@ -297,6 +314,7 @@ def _print_results(name, results):
 
 
 def cmd_smoke(args):
+    require_task(args, "device")
     cmd = [sys.executable, str(TOOLS / "run_tests.py"), "--smoke", "--target", args.target]
     if args.serial:
         cmd += ["-s", args.serial]
@@ -314,8 +332,9 @@ def cmd_smoke(args):
 def cmd_regression(args):
     rc1 = cmd_smoke(argparse.Namespace(
         target=args.target, serial=args.serial, build=False, skip_install=True,
+        task=args.task, attempt=args.attempt,
     ))
-    base = dict(target=args.target, serial=args.serial,
+    base = dict(target=args.target, serial=args.serial, task=args.task, attempt=args.attempt,
                 allow_destructive=args.allow_destructive, build=False, skip_install=True)
     rc2 = cmd_test(argparse.Namespace(module="speaker", **base))
     rc3 = cmd_test(argparse.Namespace(module="household", **base))
@@ -414,6 +433,8 @@ def main():
     p.add_argument("--target", choices=["vivo", "wsa", "auto"], default="vivo", help="默认 vivo 真机")
     p.add_argument("-s", "--serial", help="ADB 序列号（优先于 --target）")
     p.add_argument("--allow-destructive", action="store_true", help="允许清空/覆盖声纹等破坏性测试（仅 wsa 生效）")
+    p.add_argument("--task", help="受保护操作对应的任务 ID（须先 dev.py gate start）")
+    p.add_argument("--attempt", type=int, default=1, help="任务尝试序号")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="设备/应用/APK/源码状态")
@@ -452,7 +473,12 @@ def main():
     pc = sub.add_parser("config", help="运行时参数：list/get/set/reset/export/import")
     pc.add_argument("raw", nargs=argparse.REMAINDER)
 
+    pg = sub.add_parser("gate", help="任务契约/红测/分级证据门禁")
+    pg.add_argument("gate_args", nargs=argparse.REMAINDER)
+
     args = p.parse_args()
+    if args.cmd == "gate":
+        return task_gate_main(args.gate_args)
     if args.cmd == "config":
         args.raw = " ".join(args.raw).strip()
         return cmd_config(args)
@@ -467,7 +493,11 @@ def main():
         "logs": cmd_logs,
         "perf": cmd_perf,
     }
-    return handlers[args.cmd](args)
+    try:
+        return handlers[args.cmd](args)
+    except GateError as exc:
+        print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, ensure_ascii=False))
+        return 3
 
 
 if __name__ == "__main__":

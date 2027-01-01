@@ -1,6 +1,313 @@
 # 项目进度
 
-更新时间：2026-12-30（Phase 10.7 工程修复与验证完成；物理KWS/关闭词遗留项见下）
+更新时间：2026-12-31（项目开发文档体系）
+
+> 项目总纲见 `docs/PROJECT_CONTEXT.md`；统一开发流程见 `docs/DEVELOPMENT_WORKFLOW.md`；本文件只记录动态任务、执行状态与实际证据。
+
+## 2026-12-31 AI 开发强制门禁最小落地
+
+- **已将文档要求落成 AI 规则 + 可执行门禁 + 独立 verdict，但不宣称绝对防 Shell 绕过。** `.trae/rules/project_rules.md` 新增第 42～46 条：无契约不得改代码/测试/配置，红测先行，禁止覆盖旧 attempt 和证据，受保护构建/设备/真实云端必须带任务上下文，PASS 后指纹变化即失效。绝对强制仍需外部 CI、分支保护和权限隔离。
+- 新增 `tools/task_gate.py`、16 项对抗测试 `tools/test_task_gate.py` 和实际契约 `task_contracts/WF-1.attempt-1.json`；`dev.py` 新增 `gate` 及 `--task/--attempt`，构建、部署、设备测试接入授权。Phase 10.8 连续对话真实 `cmd_run` 已在场景检查、设备或网络动作前检查云端门禁，原预算与请求去重模块保持复用。
+- **验证：门禁 16/16 PASS，Phase 10.8 Python 57/57 PASS；Python 语法编译与 `git diff --check` 无错误（仅既有换行提示）。** 实际 CLI：无任务 `dev.py build` 返回 3/`gate_context_required`，重复 WF-1 start 返回 3/`duplicate_attempt`，真实 B/C 直连返回 1/`gate_context_required`；均未进入编译、设备或云端执行。
+- 当前 WF-1=`DEFINED / NOT_TESTED`，原因 `red_reproduction_not_recorded`，事件数 0；未运行其红测、未做 Android 编译或设备/真实云端验证。最新真实 B/C 仍为 FAIL，WF-2～WF-6 不变。本任务未修改 Android 生产代码，工作区既有生产改动保持原样。
+- 强制边界已写入 `DEVELOPMENT_WORKFLOW.md` 第 15 节：指纹只覆盖契约声明路径，不等于完整 diff 审查；本地状态可被高权限 Agent 篡改，规则明确禁止；当前只接入 Phase 10.8 连续对话云端入口，其他历史付费入口仍须遵守授权和预算，新增真实云端入口必须先接门禁。
+
+## 2026-12-31 项目开发文档体系
+
+- 已形成三层文档：`PROJECT_CONTEXT.md` 定义需求/方案/验收边界，`DEVELOPMENT_WORKFLOW.md` 定义任务契约、状态机、七步闭环、自监督硬规则、证据层级、当前WF门和WF-1示例，`PROGRESS.md` 只记录当前执行与证据。
+- 新指南明确区分文档约束和待实现机器监督器；`task_contract.json`、自动 verdict 和状态机代码均 **NOT IMPLEMENTED**。本次仅文档交付，WF-1～WF-6 状态不变，真实 B/C 仍 FAIL，未修改生产逻辑或调用设备/云端。
+
+## 2026-12-31 自监督闭环调研结论
+
+- **采用轻量 MAPE-K 反馈环 + 验收状态机 + vivo 硬件在环，不新建重型平台。** 外部方法依据：MAPE-K 的监测/分析/规划/执行/知识环；SRE 以用户结果 SLI/SLO 驱动可靠性优先级；分布式 Trace 的跨线程因果关联；HIL 的真实硬件在环。只借鉴原则，不引入 OpenTelemetry/SDK 或新服务。
+- **建议任务状态：DEFINED → REPRODUCED → LOCAL_PASS → PHYSICAL_PASS → ACCEPTED；FAIL/BLOCKED/NOT_TESTED 独立保留。** 每次跃迁必须绑定机器可读证据；修改生产、驱动、配置或验收定义后，使受影响的后续状态失效。campaign 中禁止修改验收定义。
+- **监督对象是开发过程而不只是测试结果**：需求/验收冻结、唯一假设、红测先行、最小 diff、证据完整、禁止跳级、禁止重复运行洗 PASS、失败保留、设备恢复均应由确定性检查监督。实现 Agent 可以执行修复，但最终 verdict 应由独立只读评估器从原始证据计算，不能由实现者口头覆盖。
+- **最小落地不新增 dashboard/数据库**：后续可复用 `dev.py + PlanRequestLedger + capture + 现有原始PCM/事件`，只补一个任务契约和只读 verdict；先在 WF-1 单任务试点，证明监督有效后再复用，不一次建设全部框架。本轮仅调研，未修改生产逻辑、未新增脚本或云端调用。
+
+## 2026-12-31 Phase 10.8 最小闭环工作流程（后续默认）
+
+**目标：每次只推进一个可观察、可复现、可物理验收的基础能力；未通过当前门禁，不扩大场景、不调无关参数、不增加新架构。** 本流程不新增平台、角色或繁重审批，沿用现有 tools、预算账本和证据目录。
+
+### 固定七步
+
+1. **定义唯一目标与不做项**：用一句话写清用户可观察目标、固定配置、验收分母和证据目录；同时列出本阶段冻结项。完成条件：目标能用 PASS/FAIL/NOT_TESTED 判定，不能使用“优化一下/继续看看”。当前唯一目标是 stable 下 B0→完整回答→B1，无额外轮次/误 quiet，并能播放期精确关闭；冻结 natural、新模型/VAD/KWS 调参、新语料和其他业务功能。
+2. **先保留证据再归因**：保存相关 raw/proc/uplink/assistant/played、事件、配置、状态与精简日志；将问题区分为驱动、产品代码、物理声学、云端或 UNKNOWN。缺少决定性数据时只补观测，不改行为。完成条件：有一条带时间的失败链和下一项决定性测量，不把猜测写成根因。
+3. **在最低有效层级复现红测**：代码竞态用确定性线程/事件序列，声学问题用保存 PCM + vivo 物理 Mock；必须覆盖真实生产边界，不能只测一个脱离生产的 helper。完成条件：修复前测试稳定失败且失败机制与原始证据一致；无法复现则回到第 2 步，不直接修。
+4. **单假设、最小修复**：一次只改一个因果假设；生产修复与测试驱动修复分开，修复运行与测量 campaign 分开。不顺手重构、不新增模式/框架、不用参数变化掩盖状态缺陷。完成条件：改动只涉及该机制，并能逐项说明每处修改对应哪条红测。
+5. **按证据层级逐级晋升**：L0 编译/JVM/Python 只证明逻辑；L1 用真实 capture/PCM 回放起音、尾音、cancelled、迟到、重复和乱序；L2 用 vivo 真实 AudioRecord/AudioTrack + Mock 验证物理链；L3 才允许最小真实云端 campaign；L4 才扩展大矩阵、20 轮和长期稳定性。任何一级失败都停在该级，本地全绿不得跳称真实通过。
+6. **真实 campaign 保持测量纯洁**：使用新 campaign、固定配置/容差、唯一计划 ID、预算预留和单次运行锁；进网后不改代码、不补播凑通过。生产异常即停，剩余项保留 NOT_TESTED；驱动异常单独修复，不改写产品结果。完成条件：每项均有实际执行、明确失败或未执行的独立记录及费用。
+7. **收尾并只解冻一个下一项**：恢复设备/配置，核对 diff 和证据，更新当前状态与遗留问题。只有当前物理门通过才解冻下一场景；同一假设连续失败 3 次则标记 blocked，停止重复并更换取证路径。
+
+### 每轮开始前的五个检查问题
+
+- 当前是否只有一个阻塞目标？
+- 上一轮是否产生了新的决定性证据，而非只增加代码/脚本？
+- 测试层级是否真的能覆盖所声称的结论？
+- 改动是否仍对应同一个红测和因果假设？
+- 是否把编译、JVM 或 Mock 结果误写成了真实物理验收？
+
+任一答案为“否”，不得扩大修改或测试范围。
+
+### 当前任务清单与门禁
+
+| ID | 状态 | 任务 | 明确完成条件 | 依赖 |
+|---|---|---|---|---|
+| WF-1 | DEFINED / NOT_TESTED | 起音写窗的确定性红测与最小修复 | 首分片 write 期间采集在修复前稳定红、修复后绿；stable 在首次写入前已阻断上行，natural 行为不被顺手改变；只改起音门控相关代码 | 无 |
+| WF-2 | pending | cancelled 终态契约的红测与最小修复 | cancelled/迟到/重复 done 修复前红、修复后绿；responseId/status/generation 明确关联，cancelled 不走普通成功收尾；不与起音修复混为同一改动 | WF-1 |
+| WF-3 | pending | 播放结束与 response.done 交错的红测与最小修复 | 两种先后顺序及并发交错均有确定性回归；追问窗口既不丢失也不提前开始；不引入新状态机框架 | WF-2 |
+| WF-4 | pending | 零云端分级回归 | 相关及完整 JVM/Python PASS；真实事件/PCM 回放覆盖起音与尾音；vivo 物理 Mock 连续 3 轮均无播放高幅帧漏入上行、播放后可立即上行，且精确关闭/自身复述保护通过；恢复 PASS | WF-1～3 |
+| WF-5 | pending | 最小真实 B/C 复验 | 新 campaign，保持既定模型、提示词、容差、预算和 8 段上限；无额外轮次/误 quiet，cancelled 正确收尾；已执行项有时延证据，未执行项保留 NOT_TESTED | WF-4 |
+| WF-6 | pending | 解冻后续场景 | B/C 真实门禁通过后，一次只恢复 D/F、E/H 或 G 中的一组；不得同时恢复参数矩阵和非语音功能 | WF-5 |
+
+## 2026-12-31 Phase 10.8 项目过度设计与基础故障只读审查
+
+- **结论：存在明确的补丁式过度设计和开发顺序失控，是基础语音问题反复的重要放大器，但不是所有声学/硬件问题的唯一根因。** 本轮三路只读审查并由主会话复核关键代码；未修改生产逻辑、未执行新设备/云端测试，以下静态缺陷不等同于已量化其在最新失败中的占比。
+- **体量与职责失控**：Android 主代码 121 个 Kotlin 文件约 49,582 行；`VoiceSession.kt` 5,293 行，直接持有音频、唤醒、Desktop、会话、数据库、记忆、人格、家庭等职责。Phase 10.8 另有 18 个 Python 文件约 8,853 行；`xiaoqi-core` 约 5,738 行且当前手机独立链路并不依赖它。问题不是行数本身，而是边界和状态所有权随功能扩张失去约束。
+- **P0 起音门控缺口（静态确定，真实贡献 UNKNOWN）**：`AudioEngine.kt:741-784,842` 首个分片先阻塞 `AudioTrack.write`，返回后才置 `isPlaying=true`；采集线程 `:701-710` 同期按旧值放行。此前修复只覆盖视觉电平/尾窗（见历史“播放回声门控根因与唯一修复验证”节），没有覆盖完整播放生命周期，符合“修尾音、漏起音”的边界割裂。
+- **P0 response 契约缺状态（静态确定）**：`RealtimeProvider.kt:42-43` 的完成回调只有 usage；`QwenOmniProvider.kt:578-620` 虽读取 status，却只把 failed 转错误，cancelled 仍进入普通 `onResponseDone`；`VoiceSession.kt:4802-4846` 只能依赖本地 seq/interruptedResponse 推测终态。最新真实 `cancelled/turn_detected` 因而不是一个显式、可关联 responseId 的产品终态。
+- **P0 多线程状态所有权分散**：`AudioEngine.isPlaying`、`VoiceSession.state/responseActive/responsePlayStarted/responsePlayEndedAt/followUpAwaitingPlayback` 共同决定播放与追问。音频线程 `VoiceSession.kt:590-599` 与主线程 `:1577-1588` 以非原子的检查—设置顺序握手，存在追问窗口丢失交错；这不是最新自回声的已证实根因，但证明当前不是靠一个轮次终态驱动。
+- **测试门禁错配**：`app/src/test` 无 AudioEngine/VoiceSession 并发集成测试，也无 androidTest；`AudioTimingTest` 只测计时 helper，`MockRealtimeProvider.kt:36-89,117-120` 使用固定事件序列、无 status 的 done，sendAudio 只计数且不分析回声。故 JVM/Python 全绿不能覆盖起音写窗、真实 mixer/硬件延迟、cancelled/迟到转录交错。
+- **必要复杂度应保留**：有界 FIFO/唤醒交接、response 幂等、原始 PCM/事件证据、精确唤醒/关闭白名单、预算预留/去重/单次运行锁/恢复与 NOT_TESTED 均直接保护可靠性、费用和真实数据；不应以“简化”为由删除。冻结新增语料、双 GPU 聚合、大矩阵和 natural/高级回声策略，先保留 stable 最小链。
+- **范围与入口漂移**：`PROJECT_CONTEXT.md:11-24` 和 `ARCHITECTURE.md:3-24` 仍停留 Phase 4；`dev.py:314-322,433-442` 的 regression 不含当前基础语音门。记忆、人格、主动关怀、家庭和服务器功能有价值，但在 B/C 未闭环前持续扩大状态与回归面，属于开发顺序失控，不建议推倒重写或删除既有功能。
+- **收敛顺序**：冻结非语音新功能与参数矩阵 → 为起音写窗和 cancelled 终态补确定性红测 → 统一播放门控与 responseId/status/代次 → stable 下完成 B0→完整回答→B1、播放期精确关闭、无额外轮次的最小物理门 → 通过后才恢复大矩阵和其他场景。当前最新 B/C 仍 FAIL，未宣称任何修复已生效。
+
+## 2026-12-31 Phase 10.8 B/C真实capture回放与新campaign复验
+
+- **结论：新campaign B/C FAIL，不能进入D/F；D/F/E/H/G均NOT TESTED。** 新campaign=`p108-bc-real-20261231-v2`，独立目录 `conversation_bc_real_v2`，上一campaign及B0失败证据完整保留；本campaign未修改生产逻辑、固定容差或调度参数，未重试/补播。
+- **进网前真实capture回放通过**：直接读取上一s1423的 `diagnostic.json + run_result.json`，`capture events`解析出 `SRV_RESPONSE_DONE=completed` 和T15，真实状态回放产生且仅产生一次 `ready`跃迁；B0重复claim被拦截，ready后才允许B1一次模拟请求。证据 `conversation_bc_real_v2/replay_previous_capture.json`。两次8段模拟均8/8、唯一HTTP=8、重复HTTP=0；零云端preflight及 `capture events`读取探针通过，预算不变。Python **57/57 PASS**。
+- **真实执行只用1次会话**（上限2次）、reserve=0.70，建连无重连；新计划账本仅B0一次请求，第二次会话未用。B0物理HTTP与双ASR均正确：NCC=0.384369，SenseVoice/Paraformer「你是谁」、CER=0；首句完整=1/1实测（1/8计划）。
+- **生产/声学异常即停**：首回复 `resp_O63ymDScl8WNkYnOBn27Q` 的 `status=cancelled / reason=turn_detected`，驱动正确读到并以 `response_not_completed` 停止；随后出现额外云端用户转录「我是我」及第二回复「你好呀」（`resp_Q4X6cnyvADrgo3rfVWH8P status=completed`）。额外/自身语音候选轮次=1，重复response候选=1，误quiet=0。不是capture读取失败，不在本campaign修后续跑。
+- 8段时延：B0无上一回答目标不适用；B1/B2/C0及C200/500/1000/2000ms共7段均未播放、NOT TESTED，实际时延不可计算。B0 raw/proc/uplink/assistant/played、KWS、T0–T15、全部response.done状态、云文本/回复、usage与双GPU证据保存 `conversation_bc_real_v2/`；汇总 `analysis/summary.json`。
+- **费用**：首轮usage缺失，不能只用第二轮usage少算，按整笔reserve保守结算 **0.70元≤1.40元**；总账本spent=4.713977，active/reserved=0。最终restore PASS，`LOCAL_LISTENING / wake_listening=true / privacy=false`，音量45。
+- **D/F准入=NO**：B/C仅1/8物理覆盖，首回复被取消且存在额外云端轮次，B/C全部实际时序仍未测。需要新的授权与campaign，先解释/验证额外轮次且保持原验收口径，不得复用本campaign或补播其B0。未提交Git。
+
+## 2026-12-31 Phase 10.8 仅B/C真实物理复验
+
+- **结论：B/C FAIL，不能继续 D/F；D/F/E/H/G 均 NOT TESTED。** 新 campaign=`p108-bc-real-20261231-v1`，8个唯一计划ID：B0「你是谁」、B1「为什么」、B2「再说一遍」、C 0/200/500/1000/2000ms；不修改生产逻辑、模型/VAD、容差或历史失败。固定 Audio3.1、smart_turn_v2、全部防写/工具/搜索配置、reconnect=0、3903.75ms调度估计及0ms±500ms/其他±300ms。
+- **真实准入先通过**：新campaign两次假设备模拟均8/8、唯一HTTP=8、重复HTTP=0、累计downlink=56000ms而单回复超限=0；零云端preflight通过且预算前后完全相同。真实仅使用1次会话（最多2次中的第1次），reserve=0.70，建连成功、无重连；第二次会话未使用。
+- **实际只播放 B0，其他7段全部 NOT TESTED。** B0云端转录「你是谁？」、助手「我是朵朵，你桌面上的 AI 陪伴小伙伴。」；可切分用户段NCC=0.418522，SenseVoice/Paraformer均为「你是谁」、CER=0。首句完整=1/1实测（1/8计划）；自身回声额外轮次=0、误quiet=0、重复response候选=0，以上仅覆盖B0，不能外推B1/B2/C。
+- **精确停止原因是测试驱动错误，不是生产缺done。** s1423诊断/logcat明确有 `SRV_RESPONSE_DONE status=completed`，但等待逻辑用了不含事件流的 `capture export 1`，把 done 错报为 `response_done_missing_after_playback` 并停止；已改为 `capture events 500` 且兼容字符串data，新增离线回归。原campaign唯一账本只有bc_00一次claim，B0未重放、第二次会话未启用；不能把离线补读改写为本轮通过。
+- 8段时延：B0无上一回答目标不适用；B1/B2/C0（均0ms）及C200/500/1000/2000ms全部未播放、实际时延 NOT TESTED。固定容差未改，未命中项未删除。B0 raw/proc/uplink/assistant/played、KWS、T0–T15、云文本/回复、usage及双GPU结果均保存于 `tools/output/p108/conversation_bc_real/`；汇总 `analysis/summary.json`。
+- **费用**：本轮1轮usage完整，官方token计算0.0008145元，账本结算 **0.000815元≤1.40元**；总账本spent=4.013977，reserved/active=0。驱动与分析修改后Python **55/55 PASS**；最终restore PASS，`LOCAL_LISTENING / wake_listening=true / privacy=false`，音量45。
+- **D/F准入=NO**：B/C仅1/8物理覆盖，B/C实际时序完全未测，且需先验证 `capture events` 修复后的完整done/播放结束双边界。后续若获授权必须使用新campaign、重新模拟/preflight，不能复用本campaign或补播7段冒充本轮成功。未提交Git。
+
+## 2026-12-31 Phase 10.8 连续交流测试驱动离线修复与D归因
+
+- **本轮严格无真实云端、无物理播放、无预算新增。** 未调用 reserve/commit、未启动真实会话、未向小爱发 play_url；账本复核 spent=4.013162、reserved/active=0，预算新增 **0 元**。只修改 `tools/phase108` 测试驱动和离线证据脚本，未修改生产逻辑、KWS阈值或帧长。
+- 新增 `p108_driver_core.py`：计划ID持久化一次性 claim（`PlanRequestLedger`）、独立 `ReplyProgress`、瞬态/恢复相位判定、固定容差与模拟时钟。真实驱动在进网前检查 campaign 重复，HTTP 请求前先落盘 claim；同一计划 ID 即使换 run_label 也不能重复请求，解决 B0 误判重复 HTTP。
+- `p108_conversation.py` 的回复等待不再以会话累计 `downlink_ms` 判断单回复；每个请求记录基线，独立计算本轮音频时长。必须同时有 **response.done=completed + AudioTrack 播放结束** 才允许下一轮；9.36s 有下行但缺 done 只进入 `waiting_response_done`，超过事先 2s 完成宽限明确 `response_done_missing_after_playback`，120s 超时明确 `response_boundary_timeout`，均不补播。`RESTORING` 阶段测试停止不再归为生产故障。
+- `not_attempted`/重复计划ID均标 **NOT_TESTED**，不再计入算法失败或“需重唤醒”；已播放但云端文本不符才列算法失败，覆盖缺口单独统计。假事件测试覆盖：瞬态 LOCAL_LISTENING/accepted_hit 不停止、首轮未完成绝不播下一条、同ID跨 run_label 仅一次、每轮时长独立、超时失败不补播、恢复停止不算生产故障。
+- `p108_driver_offline.py` 使用 FakeVoice/FakeSpeaker 和18个真实计划ID完成 B/C/D/F 全模拟，**两次运行均18/18、唯一请求18、重复HTTP=0、累计downlink=126000ms而单回复超限=0、可重复结果一致**；无任何真实HTTP、设备或音箱调用。证据 `tools/output/p108/conversation_driver_offline/sim_summary.json`。
+- 物理启动补偿仅做调度设计：`INITIAL_PHYSICAL_STARTUP_MS=3903.75`（B1=4036.25/C0=3771.25中位数），仅当 response.done 已完成且仍有预计播放剩余时可提前发 play_url；无可靠剩余时间则等待真实播放结束，不伪造提前量。最终仍以手机MIC声学起点相对真实播放结束计算。**事先声明容差固定：0ms±500ms，200/500/1000/2000ms±300ms**，不得在结果出来后调整；`SimClock` 验证调度不调用真实 sleep/播放。
+- **D额外“你还告诉我”归因：自身回声优先但非排他。** 额外文本不在 D0「你觉得这个主意怎么样」或 D1「我想知道明天天气怎么样」源文本，不能由300ms停顿直接拆分；同一 s1420 仅一组 T7/T8/T9，无第二次建连。第二 T0=278307980、T11=278309396，与第一回答播放尾窗重叠；raw 对第一回答200ms短窗 NCC=**0.521279**，uplink 对第一回答短窗 NCC=**0.517172**，但整段 NCC 仅 **0.034748/0.025479**。因此不是用户句按停顿拆分，自身回声有支持，其他人声未被独立识别或完全排除。证据 `conversation_fix_validation/d/analysis/extra_turn_attribution.json`。
+- D后续只允许单变量验证：保持 smart_turn_v2、阈值、帧长、提示词、D0素材不变，仅改变测试输出静音开关（正常外放 vs 测试静音），比较额外T0/T11及转录是否消失；若仍存在再查其他人声，本轮不调生产参数。
+- **验证：Python 53/53 PASS，JVM 67/67 PASS。** 修复后零云端 preflight（B/C/D/F 三场景）全 PASS，素材本地HTTP校验成功、speaker_http_pulls=0、real_sessions=0、physical_playback=0、reservations=0，恢复全部通过。真实修复效果仍 NOT TESTED。
+- **下一轮真实测试准入**：必须使用新 campaign，先确认18计划ID账本为空/无重复、模拟18/18与失败序列全绿、零云端preflight通过、固定容差和3903.75ms调度估计已写入计划、回复done/播放结束双证据可用、预算reserve与设备目标显式设置。然后才允许按 B/C→D→F 各自一次会话；生产缺陷/超时即停止相关场景，D另做一次上述静音单变量复验。未达到任一准入条件不得进网。
+
+## 2026-12-31 Phase 10.8 B/C/D/F 真实连续修复验证
+
+- **结论：整体 FAIL，暂不能进入 20 轮 G。** 本轮只复验 B/C/D/F，E/H/G 均 NOT TESTED；没有修改生产逻辑、KWS 阈值或帧长。复核另一任务尾窗“实际播放头与未播 PCM 自然时长取较晚”、关闭/主唤醒精确白名单均在，主/close 阈值均 0.25。arm64 增量构建 100.5s、vivo 安装启动 PASS；修正 preflight 对 IDLE 残留 `half_duplex` 的误判后，三场景零云端 preflight 全 PASS（云端/物理播放/预留均 0）。Phase 10.8 Python **45/45 PASS**。
+- 固定 `qwen-audio-3.1-realtime-flash + longanqian_v3.1 + smart_turn_v2`、固定提示词、防写/工具/搜索、reconnect=0、stable half-duplex 物理 MIC；沿用首轮 18 段 WAV 及哈希。四次真实会话均建连、无 reconnect、各自 reserve=0.70，达到本会话上限后未再调用。计划覆盖 **8/18 段**，实际物理 HTTP 请求 **9 次**（含一次驱动误判后的 B0 重复）；未播放段全部 NOT TESTED。
+- **驱动问题与修复（非生产改动）**：第一次 BC 在 KWS `accepted_hit` 后已经 SESSION_READY/SRV_SPEECH_START，旧驱动却把录音保存误判为未唤醒关闭，1.6s 上行即 debug stop；保留失败目录，使用四次上限内 `bc_r2` 独立锁复验。`accepted_hit` 不再等同窗口关闭，Python 回归通过。D/F 的“单回复10s”驱动护栏读取了会话累计 `downlink_ms`；D 各轮实际 PCM=1.2/2.0/9.92s，不能宣称单轮超10s，F 第三轮实际 11.6s 才构成真实超限。
+- **修复前后量化（同 B/C/D/F 计划口径）**：物理覆盖 **3/18→8/18**；BC 自身语音第二轮 **1→0**、非预期 quiet 会话 **1→0**；D 完整云端转录 **0/4→2/4**；F 连续短句 **0/6→2/6**。B 的云端追问回复由无变为有，但立即性仍未达标；C 可测物理段 **0/5→1/5**，不能称 B/C 通过。
+- **BC_r2**：B0/B1/C0 三段均获完整云端用户转录，无额外轮次、无误 quiet、无重复 response。B1 文本回复正常，raw MIC 源起点相对真实播放结束/FOLLOW_UP 为 **+4036.25ms**（NCC=0.494145），C0 为 **+3771.25ms**（NCC=0.511079），均 `timing_not_met`。请求前均 `playing=false`，所以不是尾窗继续阻塞，而是物理播放请求到声学起点仍有约4s延迟。第三轮「对」收到 9.36s 下行 PCM但 response.done/usage未完成，直到120s未形成下一边界；C200/500/1000/2000 四段未播放。
+- **D**：300/600ms 两段获完整云端转录，但两次物理输入之间出现额外「你还告诉我」轮次，额外/自我语音候选=1；1000/1500ms NOT TESTED。D 因累计下行护栏停止，非单回复PCM>10s；额外轮次仍是进入 G 的阻塞。**F**：F0、「对」「不对」三轮转录及回复正常、无额外轮次/quiet；第三轮「不对」回复 11.6s 超单轮上限，之后「好的/不要/为什么/然后呢」未播放，短句成功 2/6。
+- RTX 3060 Ti 双 GPU ASR：8 个已覆盖物理段中 **5 段可靠切分**，SenseVoice/Paraformer 均 **5/5 exact、mean CER=0**；D0/D1/F0 的 3 段切分 unknown，不纳入 CER。三个整 KWS 窗另存但不计用户段 CER。各会话保存 raw/proc/uplink/assistant/played、KWS、T0–T15、云文本/回复、usage 与原始 logcat；汇总 `tools/output/p108/conversation_fix_validation/analysis/summary.json`、`dual_asr.jsonl`。
+- **费用**：第一次 BC 0.70（驱动提前停止、零轮次保守结算）、D 0.70（首轮 usage 缺失）、F 0.003360（usage完整）、BC_r2 0.70（第三轮 usage 缺失），新增结算 **2.103360 元≤2.80 元**；账本总 spent=4.013162，active/reserved/replay=0。四次 restore 均 PASS；最终 `LOCAL_LISTENING / wake=true / privacy=false`，小爱音量 45。
+- **G 准入=NO**：8/18 覆盖不足、B/C 实际时延未达标、BC 第三轮未完成、D 额外轮次、F 2/6 且单轮11.6s。需先解决物理声学调度延迟、回复完成边界和额外轮次，再按相同条件复验未播放段；不得将本轮局部改善冒充连续交流全通过。未提交 Git。
+
+## 2026-12-31 Phase 10.8 保存 PCM 受控矩阵与完整前缀采集
+
+- 全程显式 `--target vivo`，真实云端/付费 API=0，未提交 Git。新增 `tools/phase108/p108_saved_pcm.py`、8 项纯 Python 指标/支配测试，以及同版本 PC 复核脚本 `p108_saved_pcm_pc.py`（sherpa-onnx **1.12.38**、相同 int8 模型/词表/maxActivePaths=64）。主唤醒使用 `20261231_151231_wake_physical` 的 **60 份实际 PCM**，close 使用既定核心 **38 份**：新八条件正词 24、自身复述 8、普通讲话 3、背景新闻 3；close 决策分母为 24 正+8 负，另 6 份自身复述因文本不一致或修复前状态保留诊断/NOT TESTED，不进入支配筛选。
+- **主唤醒 Android 600/600 解码完成、0 NOT TESTED；100ms 与 20ms 各阈值计数一致**：0.15/0.20 均正 17/30、负样本误命中 15/30；0.25 正 17/30、负 14/30；0.30 正 16/30、负 14/30；0.35 正 13/30、负 13/30。没有任何“正不降低且负改善，或 D/F 改善且负不恶化”的候选，故未改生产阈值/帧长，也未做无依据物理 A/B。旧 60 份 PCM 均在 start 后才 arm，缺约 600~800ms 前缀，以上 17/30 只用于同 PCM 相对对照，绝不替代此前物理 29/30。PC 复核 600/600，与 Android **598/600 一致**；仅慢速「朵朵」0.35 的两个临界结果不同，未合并成收益。
+- D/F 既有完整实际 PCM 起点相位对照（仅 2 份、不是物理通过率）：当前 0.25 下，0ms 为正式命中 0/2；20ms 为 1/2，D 返回非正式「朵朵你好呀」并被白名单拒绝；40/60/80ms 均为 2/2。证实起始特征/相位敏感，不证明可以靠生产帧长或阈值修复。证据为 `saved_pcm/wake_offsets_{20,40,60,80}ms_summary.json` 与既有 `kws_matrix/extra_traces/summary.json`。
+- **close Android 380/380 解码完成、0 NOT TESTED；100ms/20ms 各阈值计数一致**：0.15 正 16/24、负样本候选 4/8；0.20/0.25/0.30/0.35 均正 15/24、负 2/8。0.15 虽多 1 个正词，却新增普通讲话 2 个候选且 phone2 由 6/6 降为 5/6；0.20 还有 phone0/phone2 之间的 trade-off；其余配置无净改善。高音量 phone15 在所有组合均仅 2/6 预期窗口命中，**无任何支配候选，不调整 close 阈值/帧长，NCC 不动**。自身复述 raw candidate 与最终文本守卫分开记录，离线候选不能宣称最终 quiet 安全。PC 复核 **378/380 一致**，两份差异均为 phone7/+12dB/0.15 的临界样本。
+- 新增仅 Debug `wake test start ... capture`：`VoiceSession.startWakeTest` 在 stop 旧引擎后、start 新引擎前 arm 一次性 KWS 输入，启动失败撤销，默认 false 不改生产。`20261231_162115_wake_physical` 冒烟 **1/1 PASS**：arm 比播放请求早约 700ms、比 HTTP 拉流早约 6.5s，保存 8.2s 完整 PCM，实时与保存 WAV 离线均命中「你好朵朵」。只证明采集修复，不冒充主唤醒或 close 物理 A/B；因两组均无候选，A/B 为 **NOT TESTED（按规则不执行）**。
+- 全阈值不可分后的本地二级确认评估：现有资产只有 KWS zipformer 与 CampPlus 说话人 embedding，没有通用本地 ASR；CampPlus 判断“谁在说”而非“是否说了唤醒词”，不能消除近音误唤醒，且 vivo 真实数据默认只读，未做新 enrollment。保留现有精确关键词白名单/文本守卫，不集成大模型，不虚构二级确认收益；新增本地 ASR/双模型二级确认仍 **NOT TESTED**。
+- 最终直接 JDK/JUnit **67/67 PASS**，Phase 10.8 Python **44/44 PASS**；arm64 增量构建与 vivo 部署 PASS，`git diff --check` 无空白错误。恢复证据 `tools/output/p108/saved_pcm/final_restore.json`：`LOCAL_LISTENING / wake=true / playing=false / quiet=false`，手机音量 7、小爱停止、capture diag=false、一次性 KWS 输入 inactive。主矩阵证据 `saved_pcm/{wake_summary,close_summary,pc_wake_summary,pc_close_summary,inventory}.json`，逐样本命中/失败均保留。
+
+## 2026-12-31 Phase 10.8 主唤醒逐帧诊断与精确白名单
+
+- 全程显式 `--target vivo`，真实云端/付费 API=0。112 条源 WAV 仅用于离线敏感性：100ms/0.25、20ms/0.25、20ms/0.20 三配置均完成 **112/112**，每配置正式正样本 **24/24**、负样本 **86/88 无误报**（near05/06 各误报），guard=3；数字配置结果无差异，不能替代物理回归。逐帧 trace 保存输入样本/字节/ms 坐标、raw RMS/peak、decode 次数、keyword/tokens/timestamps 及配置 score/threshold；sherpa 绑定不暴露路径声学分数，所有 `path_score=UNKNOWN`，配置的 score=1.5 不冒充置信度。
+- **D/F 旧实际 PCM 的确定根因边界**：0ms 起点在 100ms 与 20ms 下均 0 候选；只改变送样起点到 20/40/60/80ms 后均出现候选，证明存在起始特征/相位敏感性，不是阈值数字或 guard 拒绝可解释。旧 D 20ms 曾返回非正式自由文本「朵朵你好呀」并被旧逻辑当正式命中；因此新增 `isOfficialWakeKeyword`，独立主唤醒、Desktop 共享及默认离线入口只接受精确「你好朵朵/朵朵你好」，自由文本记录 `unlisted_reject`。播放期 close 的共享路径不启用该主唤醒白名单，仍把候选交给 NCC/文本守卫。新 APK 对同一 D20 实测 `official=0 / guard=0 / unlisted=1`，Desktop normal/D 命中、single/halou 不命中，feed **4/4 PASS**。
+- 修复前完整物理基线 **84/84、HTTP 全有效、云端会话 0**：正 **41/42**，唯一失败低增益「你好朵朵」2/3；负 **22/42**。逐样本负例通过数：near01=0/3、near02=1/3、near03=2/3、near04=0/3、near05=0/3、near06=0/3，ordinary01~05 与 household_overlap 均 3/3，legacy_single=0/3、legacy_halou=1/3。所有 61 次实际命中文本都已是两个正式词，故这些历史结果不包含自由文本误计；98% 正 / 95% 负目标均未达到。
+- liveTrace 诊断复测：低增益正样本 **3/3**，normal/D/F 各 **1/1**；near01/02 各误报 **1/1**，8 条轨迹均为正式词候选、guard=0。实时命中但保存 WAV 离线漏检的表观矛盾有采集前缀缺失：`startWakeTest` 内部先 stop 旧引擎，脚本只能在其后 arm，实际丢约 600~800ms 起始 PCM；`20261231_112456` 反序实验更只保存 700/900ms，已标无效且不纳入指标。旧 `103827` 的 4 个无有效 HTTP 轮也为 **NOT TESTED**，不计算法分母。正负 rawPeak/gain 重叠，未加绝对门控；主阈值、帧长与 close 算法未因此调参。
+- 证据：`tools/output/p108/kws_matrix/offline/summary.json`、`offsets/summary.json`、`offsets/D_20_main_100ms_whitelist.json`、`desktop_feed_regression.json`、`20261231_104225_wake_physical/summary.json`、`20261231_111910_wake_physical/`、`20261231_112056_wake_physical/`。新增 JVM 白名单回归位于 `app/src/test/java/com/deskpet/eyes/platform/wakeword/WakeWordKeywordTest.kt`。未提交 Git。
+
+### 白名单后新 APK 物理回归（10 正 + 10 负，各 3 轮）
+
+- `20261231_151231_wake_physical` 共 **60/60 轮完成，HTTP 全有效、NOT TESTED=0、真实云端会话=0**。正式正样本 **29/30=96.67%**，负样本 **12/30=40.00%**，合计 **19 FAIL**；98% 正 / 95% 负目标均未达到。所有 47 次命中仍仅为两个正式词，guard=1、unlisted=0；D/F 新源各 3/3 只证明 wake_test 物理路径，不冒充旧真实云端对话场景已修复。
+
+| 正样本 | 通过 | 负样本 | 通过（无误唤醒） |
+|---|---:|---|---:|
+| 你好普通 / 朵朵普通 | 3/3 / 3/3 | near_01 / near_02 | 0/3 / 2/3 |
+| 你好快速 / 朵朵快速 | 3/3 / **2/3** | near_03 / near_04 | 0/3 / 1/3 |
+| 你好慢速 / 朵朵慢速 | 3/3 / 3/3 | near_05 / near_06 | 0/3 / 0/3 |
+| 你好 -12dB / 朵朵 +6dB | 3/3 / 3/3 | ordinary_01 / ordinary_02 | 3/3 / 3/3 |
+| conversation_D / conversation_F | 3/3 / 3/3 | legacy_single / legacy_halou | 2/3 / 1/3 |
+
+- 独立与 Desktop 共享入口对 D20 均返回空，close 干净源仍返回「闭嘴」，`kws_matrix/whitelist_entrypoint_regression.json` PASS。完整直接 JDK/JUnit **67/67 PASS**，Phase 10.8 Python **36/36 PASS**；arm64 增量构建与 vivo 部署 PASS，`git diff --check` 无空白错误。
+- 最终恢复证据 `tools/output/p108/final_restore_whitelist_close.json`：`LOCAL_LISTENING / wake=true / playing=false / quiet=false / privacy=false`，手机音量 7、小爱停止、capture diag=false、一次性 KWS 输入采集 inactive。原 D/F 真实会话、真人长期稳定性和路径声学 score 均 **NOT TESTED/UNKNOWN**；未提交 Git。
+
+## 2026-12-31 Phase 10.8 close_bi 八条件连续物理矩阵
+
+- 全程显式 `--target vivo`、Mock/本地 KWS，真实云端/付费 API=0；复用中断前已经完成的 8 份 summary，不重复实验。手机音量 0/2/7/15 × 外部音源 0/+12dB，各 **3 轮**，小爱音量 45、中性回复重复 3 次；共 **24/24 轮完成且 HTTP 完整拉流有效、NOT TESTED=0**，每轮音量回读及口令 100% 落在 playing 区间均通过。总结果 **15/24 PASS、9 FAIL**，不凑分母。
+
+| 手机 STREAM_MUSIC | 源 0dB | 源 +12dB |
+|---|---:|---:|
+| 0 | 2/3 | 3/3 |
+| 2 | 3/3 | 3/3 |
+| 7 | 1/3 | 1/3 |
+| 15 | **0/3 FAIL** | **2/3 FAIL** |
+
+- 9 个失败轮均为 `candidates=0 / hits=0 / echo_rejected=0`，不是 NCC 拒绝、文本守卫或播放门控把已有候选吃掉；失败轮仍持续送帧约 20.18~21.30s。源 +12dB 总计 9/12、0dB 总计 6/12，但 normal 7 没有改善，高音量 15 也不稳定；这只是外部讲话源增益，不是已证明安全的播放期软件增益，故未改生产阈值、帧长、NCC 或 AGC，close 高音量继续 **FAIL**。
+- 既有高音量 6 份实际 playing-only 输入的 raw 0/+3/+6dB 与 proc 离线对照均为 **0/6 预期命中**，各对应负样本均 **0/6 误命中**，playing 区段 raw=proc；见 `close_physical/close_gain_diagnostics.json`。本矩阵文本拒绝分支未触发（中性文本），NCC 回声拒绝分支仍 **NOT TESTED**；既有自身复述文本保护与普通讲话/新闻负样本结论不被本次正词矩阵替代。
+- 证据：`tools/output/p108/close_physical/` 下 8 个 `cont_phone{0,2,7,15}_close_bi_gain{0,12}` 独立时间戳目录；逐轮实际路径、通过/失败/NOT TESTED 均由统一审计 `physical_audit.json` 索引（含历史与本轮共 78 轮）。未提交 Git。
+
+## 2026-12-31 Phase 10.8 BC 自我语音与非预期 quiet 根因修复
+
+- **范围：仅 BC；本轮真实云端调用=0，D/F/E/H 未处理。** 复用 s1372 已保存 raw/proc/uplink/assistant/played、frames、T0–T15、KWS 与恢复事件，不重跑任何加锁真实场景。
+- **根因一（生产尾窗缺陷）**：首轮写入 57600B=1.2s PCM，T15=247793618；旧逻辑仅信 AudioTrack 播放头，在 vivo 约一个 200ms 缓冲周期后提前得到 remaining=0。247793876 起 `playing=false` 再次放行，到 server barge=247794707 前接受 **31 个实时帧**（30 false+1 race true、 buffered=0），全部早于首轮 PCM 自然结束 247794818；第二次 T0=247794575，证明自身语音在 cancel 前已上行，不是 queued 旧帧。原始 playbackHeadPosition 数值未单独持久化，未伪造采样。VoiceSession 只有一个 AudioEngine，未见另一引擎路径。
+- **根因二（独立 quiet 白名单缺陷）**：quiet 原因为 `playback_kws_朵朵你好呀`，NCC=0.2429；同一 `played.wav` 离线送入明确“闭嘴/别说了”关闭词表仍返回 `朵朵你好呀`、hit=1，证明 sherpa keyword 可为自由文本。生产代码此前接受任意非空 keyword，且助手文本「你好呀朵朵」与该字符串不完全相等，未触发自文本拒绝。quiet 先于 `RESPONSE_CANCEL reason=quiet_mode`，并远早于驱动恢复；不是云端工具/指令或测试恢复触发，与根因一不是同一缺陷。
+- **最小生产修复**：`AudioTiming.kt:19-62` 让 `PlaybackWriteClock` 同时保留播放头与未播 PCM 自然时长下限，取较晚者；连续分片累计、空闲后新播放重新计时、flush 立即清零，不加固定长 sleep。`AudioEngine.kt:713,735,1036` 接入同一尾窗。`VoiceSession.kt:32,1758-1767` 仅允许精确「闭嘴/别说了」进入 quiet，其他 KWS 文本重置并拒绝；未调整 NCC、未关闭 quiet、未禁止 B 追问。
+- **修复前后证据**：红测 `raw/p108_bc_red_tests_before.txt` 确定性失败于尾窗/白名单 API 不存在；修复后完整 JVM **66/66 PASS**（既有 `tools/run_jvm_tests.py --no-build` 直接 JDK/JUnit，Gradle 中文路径 worker ClassNotFound 不掩盖），Phase 10.8 Python **33/33 PASS**。arm64 增量构建、vivo 安装启动均 PASS。
+- **物理 Mock（零云端）**：既有 review **6/6 PASS**（播放中关闭 KWS、播完才起 15s 窗、无音频立即起窗）。BC 同一 played PCM 的本地 Mock 完成首轮 FOLLOW_UP，KWS 候选 2、关闭命中 0、quiet=false；s1380 逐帧 **437 个 playing=true 帧全部 playback_gate、accepted=0**，201 个 accepted 全为 playing=false（17 个启动 buffered）。实际 played=8.92s、assistant=9.44s，二者不混用。证据 `conversation/bc/analysis/root_cause_fix.json`、`mock_played_after_capture3/`、`tools/output/p99/p990_review.json`；最终 restore PASS、LOCAL_LISTENING。
+- **真实云端修复验证 NOT TESTED**：仍需统一验证 BC 同一物理 B0 不再产生自我语音第二轮/误 quiet、B 回答结束自然 0ms 追问、C 0/200/500/1000/2000ms 的手机 MIC/播放结束实测。不得用本轮 Mock 结果宣称真实 BC/B/C 已通过。未提交 Git。
+
+## 2026-12-31 Phase 10.8 连续交流 A–F/H 第一轮真实物理测试
+
+- **结论：整体 FAIL，不能宣称完成 21 段或连续交流验收通过。** 新增 `tools/phase108/p108_conversation.py` 与模拟/离线测试，固定 `qwen-audio-3.1-realtime-flash + longanqian_v3.1 + smart_turn_v2`、固定提示词、tools/search/记忆写保护、reconnect=0、15s 追问窗；G(20轮)按要求 **NOT TESTED**。Python **33/33 PASS**，五场景 preflight 全 PASS且云端/真实会话/物理播放/预留均为 0；本轮未改 Android 生产代码。
+- 共使用 BC/D/E/F/H **五把单次锁**，失败不重试；实际真实云端会话 **3**（BC/E/H），D/F 未唤醒未建连。计划 21 段，实际发出 **6 次物理播放请求且小爱完整 HTTP 拉流 6 次**，其余 15 段因前序唤醒/会话终止未播放，保留 `not_attempted/not_tested`，没有数字注入或补播冒充完成。所有源≤5.607s；实际下行播放均<10s。BC/D 驱动观察窗 120.67s 含最后一次轮询开销，BC 实际云端会话约 14s、D 无云端会话；该驱动观察越界单独保留，不改写历史。
+- **A** 只引用既有 `cloud_physical_fix1` 成功（1/1），无新会话/费用。**BC** 仅 B0 播放，「你是谁」双 ASR及云端转录完整，随后出现自身语音第二轮「我是朵朵。」和非预期 quiet；B1 立即追问未播放，B=0/1，C 的 0/200/500/1000/2000ms **0/5 可测**，不拿请求时刻伪造 0ms。
+- **D** 仅 300ms 停顿源播放，600/1000/1500ms 未测。四段源 WAV 的分段文本、插入位置及精确零采样均校验；D0 整 KWS 窗双 ASR均能识别「你好朵朵，你觉得这个主意怎么样」，但未唤醒、无云端轮次，D 的精确用户切分/NCC=unknown，不归因云端 VAD。**F** 同样仅 F0 播放，整 KWS 窗双 ASR均完整识别「你好朵朵，我们明天去公园散步吧」但未唤醒；对/不对/好的/不要/为什么/然后呢 0/6 执行成功。
+- **E** 两次 HTTP 拉流成立、能力问题转录完整且仅 1 个云端轮次，但 quiet=**0/1**。关闭词请求时 `playing=true / playback_close_active=true / fed=720ms` 只是请求状态；raw MIC 对「别说了」源匹配 NCC=0.108013，实际声学起点/相对播放结束时差保持 **unknown**，不把请求当作已达标播放中口令。**H** 热会话播放无命令两人普通聊天，双 ASR及云端均识别「周末一起去公园走走吧」，却产生回答「好呀，周末去公园走走挺舒服的……」，故热会话误插话 **1/1、H FAIL**。旧未唤醒负样本仅引用 `close_physical/20261231_033730_final_phone7_negative_speech` 与 `...033916_final_phone7_background_news`（各 1/1、paid_api=false），不与 H 混算。
+- 统一口径：首句云端完整 **2/4 个已播放预期问题**；有效检测 **2/6 个已播放物理请求**；额外/自我语音轮 **1**；15 个计划后续音频均未进入下一轮，需重唤醒/新会话推断 **15**；过早判停 **0/3 个可测**，另 3 个已播放音频 unknown；明确非期望回答 **2**（BC自我语音、H误插话）；误 quiet **1**（BC）；E quiet 0/1。短反馈语义、长期稳定性与 C 实测延迟保持 NOT TESTED/unknown，不用缺失事件推断成功或失败。
+- RTX 3060 Ti 双 GPU ASR完成：4 个可靠 NCC 用户段 + 4 个整 KWS 窗；D0/E1 因 NCC<0.25 保留双模型 unknown。raw/proc/uplink/assistant/played、逐轮 T0–T15 分组、KWS、云端文本/回复、usage 和原始 logcat 均按场景保存。总证据 `tools/output/p108/conversation/analysis/summary.json`、`dual_asr.jsonl`，素材 `manifest.json/plan.json`，逐场景 `analysis/{summary,t0_t15,steps_with_acoustics}.json`。
+- 五次各 reserve=0.70；D/F 明确未建连均 abort=0，BC 因首轮 usage 缺失按整笔 **0.70** 保守结算，E/H usage 完整分别 **0.001373/0.001158**。本子任务新增结算 **0.702531 元≤4.20 元**，总账本 spent=1.909802，active/reserved/replay=0。五次 restore 均通过；最终回读 `auto/Tina/auto`、silence=600、reconnect=3、max_turns=30/max_session=900，`audio_test=false`，`LOCAL_LISTENING / wake_listening=true / privacy=false`，小爱音量 45。未提交 Git。
+
+## 2026-12-31 Phase 10.8 c2_a 上行截断证据复测与第二条门控
+
+- 先只做现有证据分析，再执行用户授权的最多 2 条、每条 reserve=0.30、总新增≤0.60 元真实会话。新增离线 `c2-evidence` 与单次 `c2-followup` 驱动，独立目录 `tools/output/p108/c2_a_followup` / `c2a_r4_default`；第二条由默认结果、完整上行、本地停止及 T11 共同门控，不自动追跑。Python **22/22 PASS**。
+- 原 `vad_r3_c2_a` 与对照 `vad_r3_c1_a/vad_r3_c2_b` 的 accepted 帧逐帧和 `uplink.wav` 样本数完全对齐；KWS、建连、session.ready 均正常。KWS raw_peak 分别 7/8/7，WAKE_FRAME_CALLBACK delay=229/193/200ms，说明不是简单“采集无声/KWS未交接”。三者 accepted 上行分别为 **1.000s/42帧/peak30000**、**2.940s/139帧/peak27284**、**4.160s/200帧/peak30000**。
+- 对实际 `uplink.wav` 运行 GPU SenseVoice/Paraformer：原 c2_a 分别为「你是。」「你 是」，均缺「谁」，CER=0.333333；c1_a 均完整识别「你是谁」，c2_b 均含「为什么」。Silero 在原 c2_a 仅测到末尾 592~1000ms 的 408ms speech，证明 PCM 末尾截在问题中间；c1_a/c2_b speech=992/1376ms。分段 RMS 估计 SNR=25.424/11.033/11.008dB，只作同算法参考，不是声学真值。
+- 原 c2_a：T0 speech_started 后仅 97ms 出现 `STATE DISCONNECTING`，随后 12 帧以 `cancelled` 丢弃，无 T11、无 SERVER_ERROR、无重连，WS_CLOSE=1000 在本地停止后。`SESSION_STOP reason=debug/session_ended` 是确定事实，归因为**本地门控/提前停止造成截断**，不是已证实的云 VAD；具体是哪一个 IDLE/LOCAL_LISTENING 轮询分支触发停止仍为 **unknown**，未凭静态代码补写历史。采集与 KWS 不支持为主因，实际上行只证本地队列接受、不是云端逐字节 ACK。
+- 默认复测 `c2a_r4_default` 保持 Audio3.1/longanqian/server_vad、threshold=0.35、silence=600、同一物理源 A，未改停止条件或云参数。它**未重现原零轮次症状**：实际 accepted 上行 5.340s/251帧，双 ASR 均含完整「你是谁」，Silero speech=2112ms、SNR估计14.730dB，T0→T11=1391ms，云端回答「我是朵朵，你桌面上的 AI 陪伴小伙伴。」。
+- 但默认复测在第一轮回答播放时又出现 `speech_started`，自我语音被转写为「我是多。」并产生第二轮回答「朵朵？那咱俩重名啦。」，最终 `max_turns` 停止。因此严格 `pass_preliminary=false`，不能称整条 PASS，也不能借调 VAD 掩盖额外轮次；这是独立回声/额外轮次候选，不与原上行截断混为同一根因。
+- 证据门控结果 `stop_not_cloud_vad_candidate`：默认已有 T11 和云端轮次，**第二条未预留、未创建运行目录、未进网**。本轮新增真实会话 **n=1**，无进网失败后重试，无任何 threshold/silence 改动，**不推荐变更生产 server_vad 参数**。
+- 默认复测仅第二轮有 usage（部分实际价 0.000618 元），第一轮 usage 缺失，故按用户规则整条 **0.30 元保守结算**，不把未知记 0；本轮新增结算 0.30/上限0.60 元，总账本 spent=1.207271 元，active/reserved/replay=0。restore_exit=0，最终 `auto/Tina/auto`、silence=600、reconnect=3、max_turns=30/max_session=900，`audio_test=false`，`LOCAL_LISTENING / wake_listening=true / privacy=false`。
+- 完整证据：`c2_a_followup/{evidence_comparison.json,rootcause.json,plan.json,cases/,frames/}` 与 `c2a_r4_default/{run_result.json,diagnostic.json,frames.jsonl,*.wav,restore.json}`；三次离线分析原始日志在 `tools/output/raw/p108_c2_evidence_*.log`。原 R3 结果未覆盖。Android 代码未改，未重复 JVM63/63；未提交 Git。
+
+## 2026-12-31 Phase 10.8 R3 六条真实物理矩阵完成
+
+- 用户明确授权本轮最多 6 会话、每条 reserve=0.30 元、总新增结算上限 1.80 元。新增独立 `--matrix-attempt r3`（`vad_matrix_r3 / vad_r3_*`）与通用 prep/check 失败立即停止驱动；fake 覆盖 check=false 后不得 run、预留必须 abort、后续案例不得执行。Python **20/20 PASS**；本轮 prep/check 全部通过，停止分支未在真机触发，R1/R2 原证据未覆盖。
+- 六条均完成 1 次物理播放请求、1 个小爱 HTTP 完整拉流、1 个真实 WS 会话，六把 run 锁均存在；全部 connected=true、`WS_OPEN=1 / RECONNECT=0`，进网后失败不重试。固定源 A/B 与 R1/R2 矩阵 SHA 完全一致，A=3.348187s、B=3.248125s；最大下行 4.24s（<8s），最大观察窗 12.599s（<60s），固定提示词、真实 MIC、tools/search=false、audio_test+memory_test=false 防写及单轮/60s 约束均沿用。五条成功会话各有 1 条 `MEMORY_SKIPPED_MOCK`；失败条无云端轮次。
+- 严格结果：**5/6 PASS，c1=2/2、c2=1/2、c3=2/2**。`vad_r3_c2_a` 已物理播放并建连，T0 speech_started=1，但 3.943s 后 session_ended，uplink=1.0s、response_created=0、云端用户轮次=0，标记 `failed_no_retry`，未修复或重跑。其余五条均恰好 1 轮，云端转录去标点/空白后 CER=0，自动问题匹配及回答规则通过；人工语义与事实正确性仍 `not_reviewed`。
+
+| 案例 | 云端转录 → 回复 | 严格结果 | T14-T11 / T15-T11 代理 | 账本结算（元） |
+|---|---|---|---:|---:|
+| c1_a | 你是谁？→ 我是朵朵，你桌面上的 AI 陪伴小伙伴。 | PASS | 39 / 195ms | 0.000839 |
+| c1_b | 为什么？→ 嗯？为什么什么呀？你好像没说完呢。 | PASS | 38 / 175ms | 0.000753 |
+| c2_a | 无云端轮次/回复 | FAIL，不重试 | unknown | 0.300000（保守） |
+| c2_b | 为什么。→ 嗯？什么为什么呀，你没说清楚呢。 | PASS | 901 / 1037ms | 0.000611 |
+| c3_a | 你是谁？→ 我是朵朵，你桌面上的 AI 陪伴小伙伴。 | PASS | 513 / 593ms | 0.001779 |
+| c3_b | 为什么？→ 你问的是哪方面的“为什么”呀？ | PASS | 476 / 554ms | 0.001594 |
+
+- 延迟仅为服务端事件单调时钟差：T14-T11 是首云音频代理，T15-T11 是 AudioTrack 首次 write 返回代理；**不是人耳可闻播放头或声学延迟**。每例 `analysis/t0_t15.json` 均保留 observed/unknown；T3-T5 无独立主 KWS 路径证据，c2_a 的后续响应节点为 unknown，不以缺失事件补零。
+- 双本地 ASR 首次误用系统 Python，24 个模型/区段结果报 `No module named torch`；原错误 CSV/JSON 保留为 `results_system_python_error.* / summary_system_python_error.json`。改用既有 `voice-analysis/.venv/Scripts/python.exe` 后，RTX 3060 Ti 上 12 次模型加载均为真实 cuda:0。六条 KWS 输入：SenseVoice 均识别「你好朵朵」、CER=0；Paraformer 均为「以 豪 朵 朵」、CER=0.5。实际用户问题段因服务端回调不是声学起点且 pre-roll 使裁切不可靠，双模型用户段与 CER 保持 **unknown**，不以整段 uplink 或固定源伪造结果。
+- 六条预留均已结算或关闭，active/reserved/replay=0。五条 usage 完整，官方价合计 **0.005576 元**；c2_a 无 usage，不能把未知记 0，按该条 0.30 元保守结算。本轮账本新增 **0.305576 元**（上限 1.80），总账本 spent 从 0.601695 增至 **0.907271 元**，n_calls=8。分配置 c1=0.001592（actual complete）、c2=0.300611（actual unknown，含 0.30 保守）、c3=0.003373（actual complete）。
+- 六次 restore 均 exit=0；最终回读 `model=auto / voice=Tina / turn_detection=auto / reconnect=3 / max_turns=30 / max_session=900`，提示词恢复 `minimal=false / fixed=false / wakehint=true`，`audio_test=false / inject_only=false`，capture diag=false；实时状态 `LOCAL_LISTENING / wake_listening=true / privacy=false`，无活动云端会话，小爱音量恢复 45。
+- 汇总 `tools/output/p108/vad_matrix_r3/{summary.json,results.csv,results.json,analysis_index.json}`，逐例原始 PCM/事件/usage/restore 位于 `vad_r3_*`。仅 n=2/配置，c1 可作为下一轮 smart_turn 参数单变量候选；**不得据此宣称长期、真人或全面最优**。实际扬声器可闻播放头、真人语音、长期稳定性、阈值扫描和人工听感仍 NOT TESTED。Android 代码本轮未改，未重复上一轮 JVM63/63；未提交 Git。
+
+## 2026-12-31 Phase 10.8 R2 fixed_prompt 根因修复与三配置零云端 preflight
+
+- **真实矩阵仍未执行，真实模型/VAD/ASR/搜索/记忆写行为均 NOT TESTED。** 本轮只修配置驱动并做可重复的设备 preflight；未 reserve、未创建 run 锁、未准备/播放素材、未访问小爱音箱、未建连或启动真实会话，新增真实 API 费用 **0 元**，未修改 R1/R2 历史证据。
+- R2 只保存聚合 `fixed_prompt=false`，没有三项查询回包，故历史 `minimal/fixed/wake_hint` actual 全部保留 **unknown**。静态确定的驱动缺陷为：`DevConfig.SPECS` 缺少 `voice_prompt_fixed`，`set()` 返回 `unknown_key`；`DebugReceiver` 丢弃该失败并伪报请求值 `ok=true`；Python 的 `all()` 短路且未保存分项，无法从旧 JSON 判断是哪一项失败。
+- 最小修复：`voice_prompt_fixed` 纳入白名单并按 Boolean effective/apply；三个提示词写入命令返回真实 `set()` 结果与回读 `enabled`。`configure()` 保存每项 `actual/expected/pass/raw`，严格拒绝 minimal=false、fixed=false/缺失、wakehint=true 及任何写入失败，未放宽固定提示词、`audio_test`、工具/记忆防写、单轮/60s 或 reconnect=0 条件。
+- 新增 `python tools/phase108/p108_cloud_physical.py preflight [--config all|c1|c2|c3]`，默认三配置；只配置、逐项回读和 finally 恢复，不调用 prepare/reservation/speaker/run，也不读取 `capture export`。fake 测试先红后绿，覆盖三种错误组合、写入失败、异常恢复、重复执行和禁止进入真实运行路径。
+- vivo 三组均 PASS：c1=`qwen-audio-3.1-realtime-flash / longanqian_v3.1 / smart_turn_v2`，c2=同模型音色 + `server_vad`，c3=`qwen3.8-omni-flash-realtime / Tina / server_vad`。三组逐项均为 `minimal actual=true/expected=true`、`fixed actual=true/expected=true`、`wake_hint actual=false/expected=false`，模型/音色/VAD/vad_silence=600/tools=false/max_turns=1/max_session=60/reconnect=0/audio_test/privacy/KWS 单次接口检查全 true。证据 `tools/output/p108/preflight/{c1,c2,c3}.json`。
+- 三组 `raw_global_memory_enabled=true` 是原全局配置，不误判为失败；有效保护依据为 `audio_test=true + memory_test=false`，并结合 `VoiceSession/CaptureStore` 的静态防写链。`tools=false` 使有效 extra tools/search 为 false，`QwenOmniProvider.session.update` 无 `enable_search` 字段；这些只是静态构造与设备标志证明，云端搜索和实际记忆写行为仍 NOT TESTED。
+- 恢复检查全 true：最终 `model=auto / voice=Tina / turn_detection=auto / reconnect=3 / max_turns=30 / max_session=900`，`audio_test=false / memory_test=false`，三提示词标志恢复 `false/false/true`，capture diag 恢复原 false，最终 `LOCAL_LISTENING / wake_listening=true / privacy=false`。完整恢复证据 `tools/output/p108/preflight/summary.json`。
+- 验证：Phase 10.8 Python **19/19 PASS**；arm64 Debug 构建并部署 vivo 成功。Gradle worker 因中文项目路径对 11 个测试类报初始化 `ClassNotFoundException`，复用既有 `tools/run_jvm_tests.py --no-build` 直接 JDK/JUnit 后 **63/63 PASS**，未改构建配置或 clean。真实矩阵配置前提已通过，但素材/音箱/预算本轮按要求 NOT TESTED，不代表真实矩阵已获授权或可以自动执行。未提交 Git。
+
+## 2026-12-31 Phase 10.8 R2 真实矩阵重复预备失败停止
+
+- **R2 真实会话 n=0，模型/VAD/ASR/时延/用量/T0~T15 均 NOT TESTED。** 使用完全相同的 3 配置×2 源、固定提示词、每案例 reserve=0.30 元及原验收口径，新结果独立写入 `vad_matrix_r2` 与 `vad_r2_c*_*`，R1 的六条 pre-network 失败记录未修改。R2 的 `RESERVE_ID` 传播正常，不再是 R1 的作用域错误。
+- `vad_r2_c1_a`、`vad_r2_c1_b`、`vad_r2_c2_a` 均在 `check` 得到 `fixed_prompt=false`，其余配置检查（模型/音色/VAD/真实 MIC/单轮/60s/reconnect=0）为 true；三条均未播放、未建连、无 run 锁。第三个相同预备失败后按要求停止；停止时 `vad_r2_c2_b` 仅有 active 预留，随后无 run 锁证据下 abort。`vad_r2_c3_a/b` 未规划、未预留、未进网。
+- R2 共创建 **4 笔** 0.30 元预留并全部 abort，新增结算 **0 元**；总账本仍为 `spent=0.601695 / reserved=0 / calls=2 / remaining=19.398305`。不存在真实会话音频或 diagnostic，因此未伪造双 ASR、文本、时延、usage、费用单价估算或 T0~T15。六行请求口径、四个实际规划案例和全部失败见 `vad_matrix_r2/{results.csv,results.json,summary.json}`。
+- 工具增加 `--matrix-attempt r2` 独立路径、相同预留错误的立即停止测试、`matrix-finalize-stop` 外部停止后账本收尾、`matrix-analyze` 批量离线入口；修复离线费用说明的局部变量引用及多轮缺 usage 保守结算。完全离线 Python **15/15 PASS**，覆盖 R2 新路径、六条预留传播与相同预备错误首条即停。
+- 最终 restore 回读全部通过：`model=auto / voice=Tina / turn_detection=auto / reconnect=3`，`LOCAL_LISTENING / wake_listening=true / privacy=false`，音箱音量 45。未再次运行真实矩阵，未提交 Git。
+
+## 2026-12-31 Phase 10.8 真实模型/VAD 矩阵进网前失败与驱动修复
+
+- **结论：本轮真实模型/VAD 对照 NOT TESTED，未获得任何新云端会话或 ASR 样本。** 新 APK 已部署 vivo；固定三配置（Audio 3.1 + smart_turn_v2、Audio 3.1 + server_vad、Omni 3.8 + server_vad）× A/B 两物理源的唯一矩阵共计划 6 条，但 `cmd_matrix` 将新预留 ID 赋给局部变量，未更新 `activate_experiment` 清空后的模块级 `RESERVE_ID`。六条均在 `prepare→reservation()` 以「既有预算预留不存在」中止，状态 `aborted_pre_network`，没有 `run_started.json`，云端会话/小爱物理播放/HTTP 拉流均为 0，严格遵循矩阵锁未重跑。
+- 六个预留各 0.30 元均已 `abort`，不是六笔消费；本子任务新增结算 **0 元**。总账本保持 `spent=0.601695 / reserved=0 / calls=2 / remaining=19.398305`，仅增加六组 reserve/abort 资金流动记录。Audio 计划 n=4、Omni 计划 n=2，实际会话均 n=0；每模型实际费用、首音代理、文本对应及双 ASR 均无数据，不据驱动失败推荐敏感参数，也不宣称任何模型/VAD 优劣。
+- 已补充 `global RESERVE_ID` 最小修复，并新增完全离线、临时账本的六案例模拟：每条 `prepare` 均能读取刚创建的唯一预留，六条独立 run 锁、结算合计 1.80 元且正式账本不受影响；Phase 10.8 Python **14/14 PASS**。该修复只经模拟验证，真实云端矩阵仍 **NOT TESTED**，既有 `vad_matrix/matrix_started.json` 继续禁止重跑。
+- 新增只读 `matrix-summary`，输出 `tools/output/p108/vad_matrix/{results.csv,results.json,summary.json}`：逐条保留六个 reserve ID、失败明细、计划/实际样本数、每配置/每模型成本与空指标；汇总语义规则不代表人工评审，实际会话为 0 时相关字段为 null。六条原始状态保存在 `vad_matrix/matrix_state.json`。
+- 验证与恢复：完整 JVM **63/63 PASS**；vivo `p107_device_regression.py` 八场景 PASS，`p990_accept.py --suite review` **6/6 PASS**，全程 Mock/无新增付费 API。恢复原 model=auto、Tina、turn_detection=auto、reconnect=3、原会话上限与音箱音量 45，最终 `LOCAL_LISTENING / wake_listening=true / privacy=false`。未提交 Git。
+
+## 2026-12-31 Phase 10.8 播放回声门控根因与唯一修复验证
+
+- **结论：根因已定位并最小修复，修复后唯一一次真实验证 PASS，自身尾音第二轮消除。** 修复前 `s1332` 为 2 个用户轮次/2 个 T0/2 次 response；修复后 `s1352` 为 1 个用户轮次/1 个 T0/1 次 response，`answered`、无 `turn_detected` 取消、无重连。两轮对照使用同一脚本、同一 3.348187s 物理源和同一帧口径，未删除第二轮历史或改判原结果。
+- **证据根因不是凭文本猜测。** 首轮首次 AudioTrack 写入为 mono `234731076`，写入 PCM 1.2s；第 144 帧仍 `playing=true/playback_gate`，第 156 帧（258ms 后）却变为 `playing=false`，随后第 157~167 帧共 11 个高幅帧（rawPeak 最大 14659）逐字节进入 uplink，队列延迟 0~2ms；第 171 帧再次门控。1.2s PCM 不可能在 258ms 内播完，证明门控在播放中提前打开。播放后实时上行延迟中位 1ms、最大 4ms、无 >100ms 帧，排除 FIFO 恢复/旧帧积压。
+- `response.done(cancelled/turn_detected)` 与第二个 T0 同毫秒返回；生产 `onResponseDone` 不清 `isPlaying`。随后 `onSpeechStarted→performBarge→AudioTrack pause/flush` 有真实日志，因此 turn_detected 是漏传回声的结果，不是提前清门控的根因。smart_turn_v2 只能对已上传 PCM 检测；stable 模式没有通用播放参考 NCC 上行过滤。既有 NCC 仅用于 natural 本地 barge 和 stable 关闭口令候选辅助，本轮 `localBarge=false`、关闭候选 0。离线麦克/播放 NCC 最高约 0.20，证据较弱，未拿它强行证明同源。
+- 本地已有半双工与实际尾窗：空播放队列时用 `PlaybackWriteClock` 当前代次写入量与 `AudioTrack.playbackHeadPosition` 计算 `remainingPlaybackMs`，无固定 sleep；失效点是 `updateLevel` 在视觉 `level<0.02` 时直接清 `isPlaying`，绕过播放头。修复让视觉电平只驱动表情，`isPlaying` 继续服从剩余播放帧；抽出 `shouldBlockPlaybackUplink` 保持 natural 全双工不受影响。未全局禁追问、未改 `follow_up=15`、未加固定尾窗 sleep、未改本地关闭口令逻辑。
+- 修改 `AudioTiming.kt`、`AudioEngine.kt` 和 `AudioTimingTest.kt`。修复前新增 JVM 序列测试先红（新决策接口 unresolved，3 条既有测试同时运行）；修复后该类 **5/5 PASS**，覆盖“播放中低视觉电平仍阻断 stable 上行、natural 仍可上传、播放头追平后 0ms 恢复追问”。完整 JVM **61/61 PASS**，报告 `tools/output/raw/jvm_tests.json`。
+- vivo 物理 Mock：`tools/p107_device_regression.py` 八场景 PASS，包含播放中上传 0/0ms、结束后 2s 窗口、natural 播放期仍可上行和实际 FIFO 恢复；`p990_accept.py --suite review` **6/6 PASS**，连续追问/播放尾窗均正常。`p991_physical.py --suite close` 保留 **4/7 PASS、2 FAIL、1 NOT TESTED**：高手机音量下 close_bi/close_bie 均零候选，未隐藏失败；既有受控 `phone-volume=0` 场景另跑 **1/1 PASS**，播放覆盖 100%、候选/命中=1。自身复述文本保护通过，NCC 回声拒绝分支仍 NOT TESTED。
+- 修复后真实调用前重新预留 **0.60 元**（`p108-f8655ee4877144959be6b60511665b54`），独立目录 `tools/output/p108/cloud_physical_fix1/` 原子单次锁；仍限 1 会话、1 轮、输入 3.348187s、播放 PCM 3.68s、观察窗 12.293s、重连 0。唯一回答：「我是朵朵，住在你家桌面上的小机器人。」；usage 完整：输入 687=文本675+音频12，输出59=文本13+音频46，官方价实际结算 **0.001695 元**。两次真实调用账本累计 **0.601695 元**，`reserved=0 / remaining=19.398305`。
+- 同口径修复对照：高幅 `playing=false` 已接受帧 **11→0**，高幅 `playing=true` 门控帧 **52→123**；证据 `cloud_physical_fix1/analysis/fix_verification.json`。旧会话完整根因 `cloud_physical/analysis/root_cause.json`。已恢复原 model=auto、Tina、重连3、原上限及音箱音量，最终 LOCAL_LISTENING。实际扬声器可闻播放头仍 unknown；高音量物理关闭稳定性、真人追问及长期误触发率仍 NOT TESTED。未提交 Git。
+
+## 2026-12-31 Phase 10.8 首个真实物理云端端到端会话
+
+- **结论：真实物理链路打通，但严格单轮验收 FAIL。** 全程仅 1 次小爱播放请求、1 个小爱 HTTP 完整拉流、1 个真实 WS 会话 `s1332`，`WS_OPEN=1 / SESSION_START=1 / RECONNECT=0`，无数字注入、无 Mock 供应商、无重跑。`audio_test/data_class=mock` 仅复用为保护性隔离标签；实际日志明确为 `QwenOmniProvider`、`wss://dashscope.aliyuncs.com`、固定 `qwen-audio-3.1-realtime-flash / longanqian_v3.1 / smart_turn_v2 / tools=false`。
+- 物理源为既有 `wake_nihao_normal.wav + daily_identity_01.wav`，拼接后 **3.348187s**、PCM16/16kHz、SHA-256 `52bf0b747d849326cf9a0914fe129b408fe271052c7e41ae1089ca7680d841`；小爱音量 45，HTTP 请求头 UA=`xiaoai` 且完整读取 107,186 bytes。实际唤醒前 KWS 输入单独落盘 **3.7s**，证明不是离线喂字或数字注入。运行观察窗 **13.273s**，低于 60s 硬上限。
+- 同一 WS 内实际出现 **2 个用户轮次/2 次 response**：① 用户「你是谁？」→「我是朵朵，住在你桌面上的小机器人。」，随后因 `turn_detected` 取消；② 用户「我是。」（自身播报尾音）→「嗯？你是？」。因此真实链路、speech/transcription/response/AudioTrack 均有证据，但“只允许 1 轮问答”未满足；未为修复该问题再次调用云端。
+- 已导出 raw/proc/uplink/assistant/played：`8.24 / 8.24 / 6.74 / 2.64 / 2.24s`，以及逐帧 `frames.jsonl`、42 个事件、完整 logcat。T0~T15 JSON 中 T0/T1/T2/T6~T15 有观察值；独立 KWS 路径未产生 T3/T4/T5，明确为 unknown。T1 只是小爱 HTTP GET、不是人耳可闻起点；T15 只是 `first_write_returned`，`played.wav` 不是扬声器播放头/实际可闻性证明。
+- ASR：云端首轮「你是谁？」对参考「你是谁」CER=0。由于 T0 是服务端回调估计且存在预卷缓冲，首轮实际上行段无法可靠做声学起止切分，**实际用户段 SenseVoice/Paraformer CER 均为 unknown**；曾生成的错误候选切分不计入指标。作为独立证据，实际 KWS 输入双 ASR：SenseVoice「你好朵朵。」CER=0，Paraformer「李豪朵朵」CER=0.5。使用既有 `voice-analysis/.venv` + RTX 3060 Ti，未调用其他付费服务。
+- 费用：首轮 interrupted 的 usage 为空；第二轮完整 usage 为输入 715（文本 697/音频 18）、输出 24（文本 6/音频 18），按官方价可确认部分费用 **0.0013965 元**。它不包含首轮已生成音频，不能冒充整次实际总费用；账本按既有预留 **0.60 元保守结算**，`spent=0.60 / reserved=0 / remaining=19.40 / calls=1`，未把未知费用记为 0。
+- 最小代码改动：受保护会话停止时跳过记忆总结/合并/同步、人格收尾和家庭会话窗；OkHttp 禁止透明连接重试；新增 Debug 重连次数/音色配置及一次性、最长 12 秒的实际 KWS 输入采集（默认关闭）。三次增量构建 PASS，最终 APK 部署 vivo；实际运行中 `MEMORY_SKIPPED_MOCK` 两次，未走本轮家庭记忆/提醒/设备/个人资料写入路径。
+- 已恢复原 `model=auto / voice=Tina / reconnect=3 / max_turns=30 / max_session=900`、原音箱音量 45、`audio_test=false`，最终 `LOCAL_LISTENING / wake_listening=true / privacy=false`。未提交 Git。完整证据：`tools/output/p108/cloud_physical/`，摘要为 `analysis/summary.json`，费用为 `analysis/usage_cost.json`，原始日志为 `tools/output/raw/p108_cloud_physical_logcat.txt`。驱动单次锁已存在，当前禁止直接重跑 `run`。
+
+## 2026-12-31 Phase 10.8 中文语音素材与本地 GPU ASR 对照
+
+- 新增 `tools/phase108/p108_dataset.py` 与 `test_p108_dataset.py`，复用 `phase412_huihui_tts.ps1` 本机 Huihui 离线 TTS、既有自身播放 TTS 缓存和 `voice-analysis` 双模型后端；`build / validate / asr` 支持幂等重建、全量校验、断点复用与指标重算。不足 100 条、缺参考文本、指定类别/语句缺失、WAV/SHA/组成时间异常均失败。连续两次重建 manifest 完全一致，SHA-256 `103b49722d6d3cef92c838196c951e462f770857ea0d664ad1ae172cc696de35`。
+- 实际生成 **112 条** 16kHz 单声道 PCM16 WAV，112 个稳定 id/非空参考文本/文件 SHA 全部校验 PASS；总时长 **320.75s**、10,268,940 bytes，正样本 83、负样本 29。来源为本机 TTS 80、明确增益变体 18、拼接/停顿/背景混合 11、既有 TTS 缓存 3；**物理录制 0**。
+- 类别：wake 22、daily 18、feedback 11、linguistic 19、close 11、household_chat 6、background 11、negative 11、self_playback 3。覆盖两种正式唤醒及音量/语速、连叫两次、唤醒后 0/800ms 讲话，身份/能力/情绪/天气/饮食/爱好/计划七类交流，指定短反馈与七类关闭口令，时间日期金额数字组合地名人名同音词，以及家庭聊天、电视新闻、程序化音乐背景下人声、相近发音、自身复述和无唤醒词讲话。混合音频保存前景/背景文本、源 SHA、增益和起止毫秒；背景不混入前景 ASR 参考，双模型一致不当真值。未执行这些语句的设备/家庭语义，未改 p990/p991 口径。
+- RTX 3060 Ti、`cuda:0` 实测两模型均 **112/112、执行错误 0**；结果仅为本地 GPU ASR，不是云端结果。CER 去除标点/空白但不吸收数字 ITN 差异，数字/专名另按 manifest aliases 计分；关键词按条目出现计分，不统计重复次数。
+
+| 本地模型 | 平均 CER | 完全匹配 | 关键词 | 数字/专名 | 平均/P95 延迟 | 音频实时倍速 |
+|---|---:|---:|---:|---:|---:|---:|
+| SenseVoiceSmall | 0.076855 | 78.5714% | 69/70 | 25/27 | 218.569/299.636ms | 13.1027× |
+| Paraformer large | 0.026573 | 91.0714% | 69/70 | 26/27 | 213.019/312.276ms | 13.4440× |
+
+- 双模型一致 **96/112=85.7143%**，仅为一致性。34 个模型行 CER 非零（含数字格式差异），关键词漏检 2 行、数字/专名漏检 3 行、执行错误 0。典型保留失败：`negative_near_01` 两模型均把「哈喽朵朵」识别为 hello 朵朵（CER 1.25，证明一致不等于正确）；两模型均把「幂次」写成「密次」、「沈悦」写成「沈月」；SenseVoice 把「一百零三元六角」写成「103元6元角」；`background_tv_wake` 两模型均把背景「是新闻」并入前景转录。逐条证据在 `asr/failures.json`，未删除或改判这些案例。
+- 输出：`tools/output/p108/dataset/{manifest.json,manifest.csv,validation.json,wavs/}` 与 `asr/{sensevoice.jsonl,paraformer.jsonl,results.csv,aggregate.json,aggregate.csv,failures.json}`；初始 GPU 原始日志为 `tools/output/raw/p108_dataset_asr_initial.log`。Python **13/13 PASS**（新增 5 + 既有预算 8），最终 build/validate PASS。真人/物理采集、真机 KWS/回声/功耗、人工听感及真实云端 ASR 均 **NOT TESTED**；未调用真实云端 API、未操作真实家庭数据、未提交 Git。
+
+## 2026-12-31 Phase 10.8 close_bi 物理声学定位与自身复述最小修复
+
+- 全程显式 `--target vivo`、Mock/离线 KWS，无真实云端/付费 API、无 Git 提交。新增 `tools/phase108/p108_close_physical.py`，逐轮保存 voice state、原始/关键 logcat、CaptureStore 清单及 raw/proc/played/uplink、HTTP 时序、素材文本/SHA、精确 playing 帧输入；统一审计位于 `tools/output/p108/close_physical/physical_audit.json`（53 轮，不覆盖原始报告）。
+- 原样 close_bi 基线 **0/3**：每轮 ready=true、约 13,020~13,040ms 送帧，candidates/hits/rejected 均 0。`playing=true` 帧数与 `playback_close_frames` 一致（第 2 轮均 652），播放期 software AGC target=1，故对应 raw/proc 字节一致；排除拾音断帧、active 门控和 AGC 改 PCM。raw 为软件 AGC 前、proc 为处理后，uplink 只含本地 WS 接受帧；播放半双工区段不上行。
+- 原物理时序有测试缺口：首轮手机实际 playing 在约 7.63s 结束，小爱 HTTP 拉流约 8.54s 才到，口令落在非播放间隙并跨下一回复。完整 raw 离线命中包含实时从未送入的非播放 PCM，不能冒充实时应命中。改为 3 倍中性回复后，所有计分正词均要求 HTTP 后 0~4s 命中；无 HTTP 拉流为 NOT TESTED，迟到命中保留但不计召回。
+- 干净源「闭嘴」20ms/100ms 均命中，但实际 playing-only 输入存在模型/声学边际波动。normal=7 原逻辑 0dB=0/3、+6dB=1/3、+12dB=2/3。阈值 0.1 出现非目标区段迟到命中，score=2.5 使完整中性回复误命中，100ms 零预注仅 6/12 且让部分原正样本退化；以上方案均未进入生产。SNR 仅保存为估算并明确 HTTP 不是可闻 T0，不用其伪造精确声学指标。
+- **实际生产修复**：助手最终转录原先清空 `assistantBuf`，播放期自身复述候选到达时文本守卫已看不到本回复。新增 `PlaybackCloseTextTracker`，流式期可用、final 后保留当前回复快照，`response.created` 与停止时清除；`handlePlaybackClose` 改用该快照。修复前严格同文素材自身复述 **0/2**（candidates=4/3、hits=1、text_rejected=0），修复后 **2/2**（每轮 candidates=4、text_rejected=4、hits=0），日志分别覆盖「闭嘴/别说了」。JVM **59/59 PASS**，新增 3 项文本生命周期回归。
+- 最终 APK 外部物理结果（音箱音量 45；讲话增益为独立源音频，不覆盖原始参考）：close_bi 手机静音/0dB=1/1，低音量 2/+12dB=1/1，normal 7/0dB=NOT TESTED（无 HTTP 拉流），normal 7/+12dB=1/2，高音量 15/0dB=0/1、15/+12dB=0/1；故 close_bi 高音量与稳定召回仍 **FAIL**，未宣称整体修复。close_bie 前序 0dB=0/2、+12dB=0/2，最终各 1/1，明确保留波动。
+- 最终普通讲话 1/1、背景新闻 1/1 均无误关闭；此前普通讲话另有 2/2。自身复述文本拒绝 2/2；NCC 在候选时有求值，但 `playback_close_echo_rejected` 始终 0，**NCC 回声拒绝分支 NOT TESTED**。真人讲话、长期误触发率 NOT TESTED。
+- FIFO 有效边界样本 `tools/output/p108/fifo/20261231_031952/result.json`：hold 2.86s，释放前 142 帧/2840ms；单次恢复 150 帧/96,000B，`flush_last=max=3.231615ms`，恢复期间新增 0、丢弃 0；取样至恢复间显式过期/容量丢弃 31 帧=620ms，账目一致，恢复后 pending=0。该耗时是 `@Synchronized flush` 方法体，不含等锁；无证据需要独立发送线程。前三次探针的超 3s/轮询扰动/播放门控失败目录均保留，未计入有效边界样本。
+- 证据：`20261231_010513_baseline`（原始 3 轮）、`20261231_030800_before_text_snapshot_valid_self`、`20261231_031623_after_text_snapshot_valid_self_v2`、`physical_audit.json`；长原始日志在 `tools/output/raw/p108_*`。最终恢复 `LOCAL_LISTENING/wake=true/quiet=false/playing=false`，手机音乐音量 7，停止小爱测试播放，capture diag 已关闭。
+
+## 2026-12-31 Phase 10.8 FIFO/上行可靠性
+
+- 修复本地 WebSocket 已接受、随后 `onUplinkAccepted` 统计/日志/录音诊断抛异常时，异常被误当拒收并导致队首重发的问题。`OrderedUplinkBuffer.flush` 末尾新增默认 `afterAccept`：`sender=true` 后立即出队并统计，再逐帧隔离执行诊断；`VoiceSession` 仅在 sender 内调用 `sendAudio`/处理拒收，将元数据与 `onUplinkAccepted` 移到 `afterAccept`。旧调用参数顺序不变，发送线程模型未改。
+- 新增低开销 flush 诊断：单次/最大耗时、单次接受帧数、单次恢复最大接受帧数/字节，以及恢复期间成功新入队/丢弃累计帧数，经 `voice uplink` JSON 输出。恢复口径为起始队列多于 1 帧或首帧 `wasBuffered`；耗时覆盖完整 `@Synchronized flush` 方法体，等价于本次锁持有时间且不含等锁，未伪称独立测得。正常路径仅增加内存计数与 `System.nanoTime`，无新增锁内文件 IO；构造器新增默认 `nanoTime` 仅供 JVM 确定性测试。
+- 修复前红测：`python tools/run_jvm_tests.py com.deskpet.eyes.voice.OrderedUplinkBufferTest` 编译成功，10 项中新增项 1 项失败，断言期望接受 `[1, 2, 3]`、实际 `[1, 1, 2, 3]`，确定性证实首帧重发。
+- 修复后绿测：同类 11/11 PASS；完整 `python tools/run_jvm_tests.py` 为 **56/56 PASS**（既有 54 + 新增 2，9 个测试类），新增计数测试使用确定时钟，不做耗时阈值断言，未修改 runner。
+- 本节为前序本地实现记录：当时仅本地编译/JVM 测试，指标曾 **NOT TESTED**；同一工作区后续 vivo 真机边界实测见上方“close_bi 物理声学定位与自身复述最小修复”节。真实云端未调用、Git 未提交。
+
+## 2026-12-31 Phase 10.8 独立云端预算账本
+
+- 新增 `tools/phase108/p1080_budget.py`：复用 Phase 9.4 资金流动/重放/汇总辅助逻辑，独立账本固定上限 20 元；按唯一预留 ID 执行 reserve/commit/abort，重复终态幂等或明确拒绝，线程与进程文件锁防止并发超预留。实际费用未知时按整笔预留保守结算，不当 0 元；会突破上限的实际费用拒绝入账并保留预留。
+- CLI 支持 `status/reserve/commit/abort`；首轮建议固定为 1 会话、2 轮、输入 8 秒、输出 16 秒、总音频 24 秒、墙钟 60 秒、首次预留 0.60 元，估算不扣免费额度。
+- 本地 `python -m unittest discover -s tools/phase108 -p "test_*.py" -v`：8/8 PASS，覆盖 20 元边界、超额原子拒绝、未知/零实际费用、重复结算/中止及 40 路并发预留；全部费用路径为临时目录。正式 `tools/output/p108/budget.json` 仅初始化为 spent=0、reserved=0、calls=0、moves=0。
+- 指定官方价格保存文本实际仅 324 行且截止于千问 Plus，四个目标 Realtime 模型价格/免费额度行均不存在，故与 `VoiceModels.kt` 是否匹配 **INCONCLUSIVE**，未改生产 App。真实云端 API、设备测试均按要求未执行，**NOT TESTED**；未改旧 `budget_94.json`，未提交 Git。
 
 ## 2026-12-30 Phase 10.7 音频采集、动态增益与上行可靠性
 

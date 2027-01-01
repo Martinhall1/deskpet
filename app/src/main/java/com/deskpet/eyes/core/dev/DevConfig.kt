@@ -53,6 +53,7 @@ object DevConfig {
         Spec("mock_ready_delay_ms", "float", 0.0, 10000.0, 0, Scope.AUDIO, "Mock 供应商建连延迟 ms（交接/补发自动化测试用）"),
         Spec("voice_wake_hint_enabled", "bool", 0.0, 1.0, 1, Scope.AUDIO, "叫名字简短回应提示词开关（9.5 敷衍回复对照实验，默认开=正式行为）"),
         Spec("voice_prompt_minimal", "bool", 0.0, 1.0, 0, Scope.AUDIO, "精简聊天系统提示词开关（9.5 提示词对照实验，默认关）"),
+        Spec("voice_prompt_fixed", "bool", 0.0, 1.0, 0, Scope.AUDIO, "audio_test固定精简系统提示词（禁动态后缀，默认关）"),
         // ---- 声纹 ----
         Spec("speaker_threshold", "float", 0.3, 0.95, 0.56, Scope.SPEAKER, "声纹相似度阈值（按现有15段实测分布校准：组内留一最低0.582/跨组最高0.536）"),
         Spec("speaker_margin", "float", 0.0, 0.3, 0.04, Scope.SPEAKER, "两个候选最小分差"),
@@ -130,6 +131,8 @@ object DevConfig {
                 ?: prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
             "input_soft_agc" -> if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
             "input_agc_mode" -> prefs(ctx).getString(spec.key, spec.default as String) ?: spec.default
+            "voice_wake_hint_enabled", "voice_prompt_minimal", "voice_prompt_fixed" ->
+                if (prefs(ctx).getBoolean(spec.key, (spec.default as Number).toDouble() > 0.5)) 1 else 0
             else -> prefs(ctx).getFloat(spec.key, (spec.default as Number).toFloat())
         }
     }
@@ -264,7 +267,7 @@ object DevConfig {
                     value == true || (value is Number && value.toDouble() > 0.5),
                 ).apply()
                 "input_agc_mode" -> prefs(ctx).edit().putString(spec.key, value.toString()).apply()
-                "voice_wake_hint_enabled", "voice_prompt_minimal" -> prefs(ctx).edit().putBoolean(
+                "voice_wake_hint_enabled", "voice_prompt_minimal", "voice_prompt_fixed" -> prefs(ctx).edit().putBoolean(
                     spec.key,
                     value == true || (value is Number && value.toDouble() > 0.5),
                 ).apply()

@@ -151,6 +151,12 @@ object VoiceModels {
 
     fun supportsSmartTurnV2(model: String): Boolean = find(model)?.supportsSmartTurnV2 ?: false
 
+    fun resolveTurnDetectionType(model: String, requested: String = "auto"): String {
+        if (familyOf(model) == RealtimeFamily.OMNI || requested == "server_vad") return "server_vad"
+        if (requested == "smart_turn_v2" && supportsSmartTurnV2(model)) return "smart_turn_v2"
+        return if (supportsSmartTurnV2(model)) "smart_turn_v2" else "server_vad"
+    }
+
     fun supportsLanguage31(model: String): Boolean = find(model)?.supportsLanguage31 ?: false
 
     /** 费用估算单价；未知模型回落到 Flash 档价格。 */

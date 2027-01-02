@@ -1,0 +1,106 @@
+{
+  "task_id": "R2-AUDIO-CORE",
+  "attempt": 1,
+  "user_problem": "当前四个已有纯 Kotlin 音频核心实现只能随 app 构建，无法独立编译和独立验收，阻碍 V2.0 模块化；用户要求在不改变既有音频行为的前提下完成首批真实拆分。",
+  "observable_goal": "SoftwareAgc、OrderedUplinkBuffer、WakeHandoffBuffer、AudioFrameMetadata 由独立 :modules:audio Kotlin JVM 模块提供，app 继续以原包名和同一实现运行；迁移前后既有 JVM、AGC CLI 和 vivo Mock 行为一致。",
+  "non_goals": [
+    "不修改四个生产实现及五个测试/CLI 文件的内容、包名和算法",
+    "不拆分 VoiceSession，不修改 AudioEngine、AudioTiming、ResponseLifecycle 或 Realtime 行为",
+    "不调整 AGC、VAD、KWS、记忆、人格、提示词、数据库、assets 或 JNI",
+    "不创建除 :modules:audio 外的业务 Gradle 模块",
+    "不处理 WF-1～WF-6，不调用真实云端，不清写真实记忆、声纹或家庭数据"
+  ],
+  "current_evidence": "R0/R1 文档基于 0e40955 源码盘点：四个文件 JVM-only 且位于 app，现有测试位于 app；AgcReplayCli 依赖 SoftwareAgc internal 入口。当前模块所有权缺失是静态事实，迁移前行为基线和有效红测尚待本 attempt 执行。",
+  "hypothesis": "只改变四个实现及其测试/CLI 的物理所有权，并同步最小构建和工具路径，即可形成独立可编译模块而不改变运行行为；若任何受保护文件内容哈希变化、原行为测试失败、AGC CLI 输出失败或 vivo Mock 回归失败，则该假设不成立。",
+  "allowed_changes": [
+    "settings.gradle",
+    "build.gradle",
+    "app/build.gradle",
+    "app/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/SoftwareAgcTest.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/OrderedUplinkBufferTest.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/WakeHandoffBufferTest.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/AgcReplayCli.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/AgcReplayCliTest.kt",
+    "modules/audio",
+    "tools/run_jvm_tests.py",
+    "tools/dev.py",
+    "tools/p107_agc_replay.py",
+    "tools/p107_review_package.py",
+    "tools/build.py"
+  ],
+  "fixed_config": {
+    "abi": "arm64-v8a",
+    "java_target": "17",
+    "kotlin_version": "1.9.22",
+    "cloud_calls": false,
+    "device_target": "vivo",
+    "provider": "Mock",
+    "applicationId": "com.deskpet.eyes",
+    "algorithm_content_sha256_frozen_by_acceptance": true
+  },
+  "fixed_config_paths": [
+    "gradle.properties",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioEngine.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/VoiceSession.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioTiming.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/ResponseLifecycle.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/RealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/QwenOmniProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/MockRealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/core/data/DeskPetDb.kt",
+    "tools/p107_device_regression.py",
+    "tools/p106_audio_regression.py",
+    "tools/phase5_tests.py",
+    "tools/test_task_gate.py"
+  ],
+  "acceptance": {
+    "command": [
+      "{python}",
+      "tools/test_r2_audio_core.py"
+    ],
+    "red_pattern": "R2_AUDIO_CORE_OWNERSHIP_MISSING",
+    "test_paths": [
+      "tools/test_r2_audio_core.py"
+    ],
+    "regression_commands": [
+      [
+        "{python}",
+        "tools/test_r2_audio_core.py",
+        "--replay-smoke"
+      ],
+      [
+        "{python}",
+        "tools/test_task_gate.py"
+      ],
+      [
+        "{python}",
+        "tools/dev.py",
+        "--task",
+        "R2-AUDIO-CORE",
+        "--attempt",
+        "1",
+        "--target",
+        "vivo",
+        "build",
+        "--force"
+      ]
+    ],
+    "physical_command": [
+      "{python}",
+      "tools/p107_device_regression.py"
+    ],
+    "timeout_seconds": 1800
+  },
+  "requires": {},
+  "evidence_root": "tools/output/task_gate/R2-AUDIO-CORE/attempt-1",
+  "restore": "本地只写构建产物和本任务新证据目录；AGC 回放只写本任务证据目录，不覆盖 Phase 10.7 历史结果。物理测试前使用本任务构建的 arm64-v8a APK 覆盖安装 vivo；p107_device_regression 固定 finally 恢复 quiet/privacy/inject/capture/interrupt/profile/followup/wake。失败也保留设备原始结果，不删除真实数据，不切换 WSA。",
+  "budget": {
+    "cloud_calls": false,
+    "cap_cny": 0
+  }
+}

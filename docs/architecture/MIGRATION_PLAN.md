@@ -1,14 +1,14 @@
 # DeskPet V2.0 模块化迁移计划
 
-更新时间：2027-01-01
-当前阶段：R1 已完成模块规范，R2 待执行
+更新时间：2027-01-02
+当前阶段：R2 已完成（PHYSICAL_PASS），R3 待建立独立契约
 
 ## 1. 基线冻结
 
 - 源码基线：`0e409557c7d9f1be3e69055e57de6fd2b3e57bb7`。
 - 保留当前 `applicationId`、包名/FQCN（首批）、Manifest 协议、数据库名/schema、模型资产、音频算法和开发证据。
 - 本轮不拆 `VoiceSession`，不修改记忆识别策略、Realtime/VAD/KWS/AGC 算法，不修复 WF-1～WF-6，不调用真实付费云端。
-- R0 基线构建和测试尚未运行，状态 **NOT_TESTED**；R2 契约启动后先取得迁移前构建与行为基线，再允许迁移。
+- R0 当时仅静态盘点、构建测试为 NOT_TESTED；R2 已按门禁取得迁移前行为基线并完成迁移后独立、全量、AGC 与 vivo Mock 验证，未覆盖场景仍为 NOT_TESTED。
 - 未找到用户提到的 `deskpet-audio-core.patch`，因此没有可参考或可应用的补丁，也不会从其他位置盲目恢复。
 
 ## 2. 阶段路线与准入/退出
@@ -16,8 +16,8 @@
 | 阶段 | 目标 | 主要退出条件 | 当前状态 |
 |---|---|---|---|
 | R0 | 全量盘点、功能地图、依赖与基线冻结 | 五份架构文档反映真实源码；保护项、路径和未测项明确；独立提交 | 完成，提交 `8759746` |
-| R1 | 模块职责、目录、接口与依赖规范 | 每项能力唯一所有者；目标依赖无环；R2～R8 清单、验收和回退可执行；独立提交 | 规范完成，待提交 |
-| R2 | 首批低耦合纯 Kotlin 拆分 | 独立模块编译与单测、app 全量 JVM、AGC 回放、构建及必要 vivo Mock 回归通过；gate verdict 有证据；独立提交 | pending |
+| R1 | 模块职责、目录、接口与依赖规范 | 每项能力唯一所有者；目标依赖无环；R2～R8 清单、验收和回退可执行；独立提交 | 完成，提交 `d17119d` |
+| R2 | 首批低耦合纯 Kotlin 拆分 | 独立模块编译与单测、app 全量 JVM、AGC 回放、构建及必要 vivo Mock 回归通过；gate verdict 有证据；独立提交 | **完成，attempt 4 PHYSICAL_PASS；回滚点 `d17119d`** |
 | R3 | 记忆系统独立化 | 正式记忆逻辑可通过纯文字在隔离数据库上独立测试；支持提取、整理、检索、纠正、遗忘；不动语音/UI；真实数据只读保护 | pending |
 | R4 | 对话系统独立化 | 文字与 Realtime 音频共用明确会话端口；模型可适配；现有端到端语音不回退 | pending |
 | R5 | 音频、唤醒、声纹和语音链路独立化 | Android 设备边界与纯算法分离；KWS/声纹/统一时间轴/AGC/FIFO 真机回归 | pending |
@@ -27,14 +27,14 @@
 
 每个阶段必须单独记录：状态、模块职责、允许修改范围、迁移文件、实际依赖、验收命令、原始证据、Git 提交和回退方式。任何 FAIL/BLOCKED/NOT_TESTED 均保留，不能通过重跑或文档改写消除。
 
-## 3. R2 首批候选与范围约束
+## 3. R2 首批实际迁移与范围约束（已完成）
 
 ### 生产文件（内容保持不变，只改变物理所有权）
 
-1. `app/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt`（225 行）
-2. `app/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt`（269 行）
-3. `app/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt`（76 行）
-4. `app/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt`（23 行）
+1. `modules/audio/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt`（225 行）
+2. `modules/audio/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt`（269 行）
+3. `modules/audio/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt`（76 行）
+4. `modules/audio/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt`（23 行）
 
 ### 必须同步的测试与 CLI
 
@@ -43,7 +43,7 @@
 - `AgcReplayCli` 调用 `SoftwareAgc.readSample` 的 internal 可见性，因此必须与生产实现放入同一 Kotlin 模块，不能只做文件复制或改成另一套算法。
 - `AudioTiming`、`ResponseLifecycle` 有 app 内 internal 使用，首批排除，避免把会话并发问题混入低耦合迁移。
 
-### 初步构建方案（R1 决策后生效）
+### 实际构建方案（已落地）
 
 只新增 `modules/audio` 一个 Kotlin JVM 模块，保持原包名 `com.deskpet.eyes.voice` 与 public API；`:app` 依赖该模块。Android `AudioEngine` 暂留 app，R5 再决定 Android 音频库边界。不新增另外 15 个 Gradle 模块。
 
@@ -68,6 +68,8 @@
 5. 迁移后 `gate local`：同一验收转绿，并运行独立模块测试、app 全量 JVM、AGC 回放、Python/门禁相关回归及差异检查。
 6. 构建、部署、设备测试统一通过 `dev.py --task ... --attempt ...` 或 gate 注入上下文。真机优先 vivo + Mock，云端预算 0。
 7. `gate physical` 仅执行契约固定的零云端真机命令；随后 `gate verdict`。任何源码、配置或验收指纹变化都需重新评估失效状态。
+
+**R2 实际结果**：attempt 1 因构建/worker 环境问题 BLOCKED，attempt 2 因把 process_ns 纳入 CSV 哈希比较而 FAIL；attempt 3 的模块与 AGC 验收通过后发现门禁自测环境污染。attempt 4 仅修复该测试隔离，最终 local 16/16 门禁自测、独立 23/23、app 构建通过，AGC 8 个 WAV 逐字节一致及 2,112 行帧字段一致（仅排除 process_ns），vivo Mock 8/8 场景 PASS，verdict=PHYSICAL_PASS/PASS。全套 68 项 JVM 仍只有迁移前已存在的 AudioTimingTest `total=480 remaining=300` 失败，未计入 R2 通过项。物理门两次环境/前提失败亦保留：沙箱写权限与 reconnect_max=0；临时设为 3 后回归通过并恢复原值 0。详见 `REFACTOR_PROGRESS.md` 和各 attempt 原始输出。
 
 ## 6. 回退策略
 

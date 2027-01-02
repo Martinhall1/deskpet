@@ -79,10 +79,15 @@ def main():
             )
         except Exception:
             pass
+        cache_roots = [
+            root / "app" / "build" / "kotlin",
+            root / "modules" / "audio" / "build" / "kotlin",
+            root / ".gradle" / "kotlin",
+        ]
         for _ in range(5):
-            shutil.rmtree(root / "app" / "build" / "kotlin", ignore_errors=True)
-            shutil.rmtree(root / ".gradle" / "kotlin", ignore_errors=True)
-            if not (root / "app" / "build" / "kotlin").exists() and not (root / ".gradle" / "kotlin").exists():
+            for cache_root in cache_roots:
+                shutil.rmtree(cache_root, ignore_errors=True)
+            if not any(cache_root.exists() for cache_root in cache_roots):
                 break
             time.sleep(1.0)
         # 自愈重试强制关闭 Kotlin 增量编译，避免残留缓存再次触发路径编码问题

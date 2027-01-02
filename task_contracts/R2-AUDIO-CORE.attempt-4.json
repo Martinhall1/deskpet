@@ -1,0 +1,110 @@
+{
+  "task_id": "R2-AUDIO-CORE",
+  "attempt": 4,
+  "user_problem": "attempt 3 的模块独立编译、23 项独立测试、app 复用和 AGC 行为比较均已通过，但 gate 注入的 DESKPET_GATE_* 环境变量泄漏到 test_task_gate.py，使其“无任务构建必须拒绝”测试错误进入编译路径。需要只修复该测试的环境隔离，并用全部 R2 验收重新取得有效门禁结论。",
+  "observable_goal": "test_task_gate.py 在 gate local 注入环境下仍隔离验证无任务构建拒绝，16 项门禁测试通过；attempt 3 的模块与 AGC 验收原样通过，arm64-v8a app 构建和 vivo Mock 物理回归通过，迁移生产文件内容不发生变化。",
+  "non_goals": [
+    "不修改任何 app 或 modules/audio 生产/业务测试源码及 Gradle 配置",
+    "不修改 attempt 3 验收脚本及其比较口径",
+    "不放宽 dev.py、task_gate.py 的授权或拒绝逻辑",
+    "不处理 AudioTiming 既有失败和 WF-1～WF-6",
+    "不调用真实云端，不清写真实记忆、声纹或家庭数据",
+    "不修改或删除此前 attempt 的契约、门禁状态和原始证据"
+  ],
+  "current_evidence": "attempt 3 local 事件：默认验收 exit 0，独立 module-only 直接 JDK 23/23，全套 68 项仅既有 AudioTimingTest total=480 remaining=300；--replay-smoke exit 0，8 个 WAV 与基线逐字节一致，8 组 frames 仅排除 process_ns 后一致。随后 test_task_gate.py 仅 test_dev_build_without_task_is_blocked_before_compilation 失败，AssertionError=compilation path reached；require_task 从父 gate 环境取得任务导致该测试失去原有无上下文前提。",
+  "hypothesis": "只在该门禁自测内清除外部 DESKPET_GATE_* 及全部环境上下文，即可恢复其原定无任务拒绝前提，不需要也不允许改变生产授权逻辑；若其他门禁测试、模块验收、AGC 比较、构建或物理回归出现失败，则假设不成立。",
+  "allowed_changes": [
+    "tools/test_task_gate.py"
+  ],
+  "fixed_config": {
+    "abi": "arm64-v8a",
+    "java_target": "17",
+    "kotlin_version": "1.9.22",
+    "cloud_calls": false,
+    "device_target": "vivo",
+    "provider": "Mock",
+    "applicationId": "com.deskpet.eyes",
+    "production_changes": false,
+    "test_environment_isolation": true
+  },
+  "fixed_config_paths": [
+    "settings.gradle",
+    "build.gradle",
+    "app/build.gradle",
+    "modules/audio/build.gradle",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/SoftwareAgcTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/OrderedUplinkBufferTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/WakeHandoffBufferTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/AgcReplayCli.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/AgcReplayCliTest.kt",
+    "tools/run_jvm_tests.py",
+    "tools/dev.py",
+    "tools/p107_agc_replay.py",
+    "tools/p107_review_package.py",
+    "tools/build.py",
+    "tools/task_gate.py",
+    "tools/test_r2_audio_core.py",
+    "tools/test_r2_audio_core_attempt2.py",
+    "tools/test_r2_audio_core_attempt3.py",
+    "tools/p107_device_regression.py",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioEngine.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/VoiceSession.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioTiming.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/ResponseLifecycle.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/RealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/QwenOmniProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/MockRealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/core/data/DeskPetDb.kt",
+    "tools/output/task_gate/R2-AUDIO-CORE/attempt-1/agc_replay_smoke/app_baseline"
+  ],
+  "acceptance": {
+    "command": [
+      "{python}",
+      "tools/test_r2_gate_environment_attempt4.py"
+    ],
+    "red_pattern": "test_dev_build_without_task_is_blocked_before_compilation",
+    "test_paths": [
+      "tools/test_r2_gate_environment_attempt4.py"
+    ],
+    "regression_commands": [
+      [
+        "{python}",
+        "tools/test_r2_audio_core_attempt3.py"
+      ],
+      [
+        "{python}",
+        "tools/test_r2_audio_core_attempt3.py",
+        "--replay-smoke"
+      ],
+      [
+        "{python}",
+        "tools/dev.py",
+        "--task",
+        "R2-AUDIO-CORE",
+        "--attempt",
+        "4",
+        "--target",
+        "vivo",
+        "build",
+        "--force"
+      ]
+    ],
+    "physical_command": [
+      "{python}",
+      "tools/p107_device_regression.py"
+    ],
+    "timeout_seconds": 1800
+  },
+  "requires": {},
+  "evidence_root": "tools/output/task_gate/R2-AUDIO-CORE/attempt-4",
+  "restore": "只修改门禁自测的环境隔离；保留此前全部证据，不回退或改写已迁移源码。AGC 继续与 attempt 1 app_baseline 比较，不覆盖历史结果。物理测试前用 attempt 4 构建的 arm64-v8a APK 覆盖安装 vivo；p107_device_regression 固定 finally 恢复 quiet/privacy/inject/capture/interrupt/profile/followup/wake。失败保留原始结果，不删除真实数据，不切换 WSA。",
+  "budget": {
+    "cloud_calls": false,
+    "cap_cny": 0
+  }
+}

@@ -216,9 +216,10 @@ class TaskGateEntryTest(unittest.TestCase):
 
     def test_dev_build_without_task_is_blocked_before_compilation(self):
         output = io.StringIO()
-        with patch("dev.source_digest", side_effect=AssertionError("compilation path reached")):
-            with patch.object(sys, "argv", ["dev.py", "build"]), redirect_stdout(output):
-                rc = dev.main()
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("dev.source_digest", side_effect=AssertionError("compilation path reached")):
+                with patch.object(sys, "argv", ["dev.py", "build"]), redirect_stdout(output):
+                    rc = dev.main()
         self.assertEqual(rc, 3)
         self.assertIn("gate_context_required", output.getvalue())
 

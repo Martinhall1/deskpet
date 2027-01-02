@@ -68,6 +68,7 @@ android {
 }
 
 dependencies {
+    implementation project(':modules:audio')
     testImplementation 'junit:junit:4.13.2'
 
     // WebSocket 客户端：实时语音需要双向长连接。4.12.0 已在本地 Gradle 缓存中，可离线构建。

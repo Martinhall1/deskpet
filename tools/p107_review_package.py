@@ -15,10 +15,10 @@ DATA = ROOT.parent / "22-手机宠物-data" / "voice-analysis" / "run" / "phase1
 ZIP = DATA.parent / "Duoduo_Phase10.7_Review.zip"
 BASELINE = "f9810b906ad4c741f769f37c977ab98ec1c7f42f"
 SOURCES = [
-    "app/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
-    "app/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt",
-    "app/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt",
-    "app/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt",
+    "modules/audio/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt",
     "app/src/main/java/com/deskpet/eyes/voice/AudioEngine.kt",
     "app/src/main/java/com/deskpet/eyes/voice/VoiceSession.kt",
     "app/src/main/java/com/deskpet/eyes/voice/MockRealtimeProvider.kt",
@@ -28,11 +28,11 @@ SOURCES = [
     "app/src/debug/java/com/deskpet/eyes/debug/DebugReceiver.kt",
 ]
 TESTS = [
-    "app/src/test/java/com/deskpet/eyes/voice/SoftwareAgcTest.kt",
-    "app/src/test/java/com/deskpet/eyes/voice/OrderedUplinkBufferTest.kt",
-    "app/src/test/java/com/deskpet/eyes/voice/WakeHandoffBufferTest.kt",
-    "app/src/test/java/com/deskpet/eyes/voice/AgcReplayCli.kt",
-    "app/src/test/java/com/deskpet/eyes/voice/AgcReplayCliTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/SoftwareAgcTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/OrderedUplinkBufferTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/WakeHandoffBufferTest.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/AgcReplayCli.kt",
+    "modules/audio/src/test/java/com/deskpet/eyes/voice/AgcReplayCliTest.kt",
     "tools/run_jvm_tests.py", "tools/p107_agc_replay.py", "tools/p107_device_regression.py",
     "tools/p107_timeline_audit.py", "tools/p107_review_package.py", "tools/p106_audio_regression.py",
     "tools/phase7/capture_tool.py", "tools/phase96/p963_alarm.py",

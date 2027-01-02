@@ -1,8 +1,19 @@
 # 项目进度
 
-更新时间：2026-12-31（项目开发文档体系）
+更新时间：2027-01-02（V2.0 R2）
 
 > 项目总纲见 `docs/PROJECT_CONTEXT.md`；统一开发流程见 `docs/DEVELOPMENT_WORKFLOW.md`；本文件只记录动态任务、执行状态与实际证据。
+
+## 2027-01-02 DeskPet V2.0 R0～R2 模块化首轮落地
+
+- **R0/R1/R2 均已完成，R2 最终 `PHYSICAL_PASS / PASS`；下一阶段为 R3 记忆独立化。** R0 提交 `8759746`、R1 提交 `d17119d`；R2 代码回滚点为 `d17119d`，阶段提交以本次 Git log 为准。原始源码基线 `0e409557c7d9f1be3e69055e57de6fd2b3e57bb7`，未推翻工程或拆分 VoiceSession。
+- 根工程由单一 app 变为 **app + modules/audio 两个 Gradle 模块**，四个卫星工程保持独立。迁移后 app main=117 文件/48,989 行、debug=3/4,143、test=8/720；audio main=4/593、test=5/636。迁移前后总代码量不变，VoiceSession 仍为 5,293 行。
+- 实际原样迁移 4 个生产实现 `SoftwareAgc`、`OrderedUplinkBuffer`、`WakeHandoffBuffer`、`AudioFrameMetadata` 和 5 个测试/CLI 文件；包名/FQCN、内容哈希及算法不变。同步维护根/settings/app Gradle、run_jvm_tests、dev 源码摘要、AGC runtime、审查白名单和构建缓存自愈，无重复实现、无新 DI 框架、无 audio→app/Android 依赖。
+- **R2 attempt 1=BLOCKED(3)，attempt 2=FAIL(2)，attempt 3=FAIL(1)，全部证据保留。** 分别为离线 plugin/中文缓存/Gradle worker，原始 CSV 将非确定性 process_ns 纳入比较，以及嵌套 gate 环境污染门禁自测。attempt 4 只修复该测试隔离，不改生产授权逻辑；最终 `python tools/dev.py gate verdict R2-AUDIO-CORE --attempt 4` 返回 PHYSICAL_PASS/PASS。
+- 本地证据：门禁自测 **16/16**，module-only 直接 JDK **23/23**，app arm64-v8a assembleDebug 与部署 PASS。两模块测试发现共 12 类、68 项，仍有且仅有迁移前相同的 AudioTimingTest `total=480 remaining=300` 失败，**67 项通过、1 项既有失败不计为 R2 PASS**；WF-1～WF-6 不改判。
+- AGC 同一输入 8 变体：**8/8 WAV 逐字节一致**，8 组 frames CSV 仅排除 process_ns 后所有其他字段一致，共 **2,112 行**；ASR=NOT_TESTED。vivo Mock 最终 **8/8 场景 PASS**，覆盖正常 FIFO、拒收重连、ready 延迟、容量/超时、安静、隐私/跨会话、旧注入隔离与 natural 时间轴；legacy_safe、clip=0 和帧关联保持。
+- 物理门两次失败不隐藏：历史数据目录沙箱写权限不足、设备 reconnect_max=0 与重连场景前提冲突。基于状态证据临时设 reconnect=3 后通过，**已恢复原 reconnect_max=0**；其余 quiet/privacy/inject/capture/interrupt/profile/followup/wake 由脚本 finally 恢复。未调用真实付费云端，费用 0，未清写真实记忆、声纹或家庭数据。
+- 真实云端对话、记忆/人格策略与 DB 升级、声纹、BoopFace 全视觉、功耗、WSA 和完整 ASR 仍 **NOT_TESTED**。未找到 deskpet-audio-core.patch，未应用补丁。五份 `docs/architecture/` 文档已更新为当前事实与 R3 七步执行计划，后续窗口从 `REFACTOR_PROGRESS.md` 续接。
 
 ## 2026-12-31 AI 开发强制门禁最小落地
 

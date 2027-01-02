@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
+AUDIO = ROOT / "modules" / "audio"
 
 
 def jar(gradle: Path, group: str, name: str, version: str) -> Path:
@@ -32,15 +33,21 @@ def main() -> int:
     if not java.exists():
         raise RuntimeError("未找到 JDK17；先运行 python tools/check_environment.py")
     if not args.no_build:
-        command = [str(ROOT / "gradlew.bat"), "compileDebugUnitTestKotlin", "-Pabi=arm64-v8a", "--offline", "--console=plain"]
+        command = [
+            str(ROOT / "gradlew.bat"), "compileDebugUnitTestKotlin", ":modules:audio:compileTestKotlin",
+            "-Pabi=arm64-v8a", "-Pkotlin.incremental=false", "-Pkotlin.compiler.execution.strategy=in-process",
+            "--offline", "--console=plain",
+        ]
         built = subprocess.run(command, cwd=ROOT)
         if built.returncode:
             return built.returncode
     test_root = APP / "build" / "tmp" / "kotlin-classes" / "debugUnitTest"
-    classes = args.classes or sorted(
+    audio_test_root = AUDIO / "build" / "classes" / "kotlin" / "test"
+    classes = args.classes or sorted({
         str(path.relative_to(test_root)).replace(os.sep, ".")[:-6]
+        for test_root in (test_root, audio_test_root)
         for path in test_root.glob("**/*Test.class") if "$" not in path.name
-    )
+    })
     if not classes:
         raise RuntimeError("没有可运行的 JVM 测试类")
     sdk = Path(os.environ.get("ANDROID_HOME", str(Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk")))
@@ -48,6 +55,8 @@ def main() -> int:
         APP / "build" / "tmp" / "kotlin-classes" / "debug",
         APP / "build" / "intermediates" / "javac" / "debug" / "classes",
         test_root,
+        AUDIO / "build" / "classes" / "kotlin" / "main",
+        audio_test_root,
         sdk / "platforms" / "android-34" / "android.jar",
         jar(gradle_home, "junit", "junit", "4.13.2"),
         jar(gradle_home, "org.hamcrest", "hamcrest-core", "1.3"),

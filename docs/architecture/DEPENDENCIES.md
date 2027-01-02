@@ -1,26 +1,30 @@
 # DeskPet 依赖现状与约束
 
-更新时间：2027-01-01
-当前阶段：R1（实际依赖与目标规范）
+更新时间：2027-01-02
+当前阶段：R2 已完成（实际双模块依赖已验证），R3 待开工
 
 ## 1. 当前构建依赖图
 
 ```text
 DeskPet 根 Gradle 工程
-└── :app（唯一模块）
-    ├── Kotlin/Android 标准运行库
-    ├── OkHttp 4.12.0
-    ├── CameraX 1.3.4 + ML Kit Face Detection 16.1.7
-    ├── sherpa-onnx-classes.jar
-    ├── jniLibs: sherpa-onnx + ONNX Runtime（arm64-v8a/x86_64）
-    ├── jniLibs: llama_jni（仅 arm64-v8a）
-    └── JUnit 4.13.2（test）
+├── :app
+│   ├── implementation → :modules:audio
+│   ├── Kotlin/Android 标准运行库
+│   ├── OkHttp 4.12.0
+│   ├── CameraX 1.3.4 + ML Kit Face Detection 16.1.7
+│   ├── sherpa-onnx-classes.jar
+│   ├── jniLibs: sherpa-onnx + ONNX Runtime（arm64-v8a/x86_64）
+│   ├── jniLibs: llama_jni（仅 arm64-v8a）
+│   └── JUnit 4.13.2（test）
+└── :modules:audio（Kotlin JVM 1.9.22 / Java 17）
+    ├── Kotlin/Java 标准库
+    └── JUnit 4.13.2（test）；无 app/Android 依赖
 
 独立工程：android-smoke、bench、xiaoqi-core、voice-analysis
 开发/验收工具：tools/（通过文件路径、ADB、广播和构建产物与 app 协作）
 ```
 
-当前单一 Gradle 模块无法由构建器阻止包间循环或 app 反向依赖。下述逻辑依赖是源码关系，不是已经完成的 Gradle 边界。
+`:app → :modules:audio` 已由独立编译和 app 构建验证，构建器可以阻止 audio 反向依赖 app。app 内其余包间循环仍不能靠单一模块自动阻止；下述逻辑依赖是源码关系，不表示对应能力已经完成 Gradle 独立化。
 
 ## 2. 端侧主要运行依赖
 
@@ -62,9 +66,9 @@ ToolExecutor
 1. **会话上帝类**：`VoiceSession.kt` 5,293 行，直接创建并协调多种业务组件，无法只加载记忆或模型适配层进行纯文字独立验收。
 2. **单例反向依赖**：`EngineHolder.voice` 让视觉及其他组件可反向访问会话；R2 不修改，但后续必须改为明确事件/状态接口，禁止业务模块依赖 app 实现。
 3. **全局可变状态**：`CaptureStore`、`AsyncTaskCenter`、家庭与 Speaker 回调由会话初始化接线；模块独立测试必须能隔离这些副作用。
-4. **Android 与纯逻辑混合**：纯 Kotlin PCM 算法与 Android `AudioRecord/AudioTrack` 同在 `voice` 包；首批只抽离无 Android 依赖的算法，不迁移设备音频引擎。
+4. **Android 与纯逻辑已完成首轮分离**：4 个无 Android 依赖的 PCM 实现已迁至 modules/audio；`AudioEngine` 与 `AudioRecord/AudioTrack` 仍留 app，R5 再界定设备音频模块。
 5. **数据与资源隐式依赖**：记忆逻辑不仅是 `core/memory` 文件，还依赖主数据库、Context、SharedPreferences、模型服务和 assets；不能只移动目录宣称独立。
-6. **测试与运行时不是同一边界**：当前 JVM 测试位于 app，无设备集成测试源集；JVM 全绿不能证明真实声学或云端行为。
+6. **测试与运行时不是同一边界**：JVM 测试现分布于 app 与 modules/audio，仍无 androidTest 源集；独立 JVM 或本地全绿不能证明真实声学或云端行为。
 
 ## 4. 原生、ABI 与资源约束
 
@@ -91,7 +95,8 @@ ToolExecutor
 
 - WF-1 attempt 1 固定了 app Gradle、`VoiceSession`、`AudioTiming` 等文件，当前为 `DEFINED / NOT_TESTED`，红测尚未记录。
 - R2 修改根/app Gradle 后，旧 WF-1 attempt 的固定配置指纹可能失效。这是预期的任务边界变化，不能改写旧契约或宣称 WF 新结果；后续 WF 修复必须建立新 attempt。
-- 既有起音、cancelled、播放/追问故障不能因模块迁移自动改判。R2 只证明同一代码的新所有权及既有行为不变。
+- 既有起音、cancelled、播放/追问故障不能因模块迁移自动改判。R2 attempt 4 已取得 PHYSICAL_PASS，但全套 JVM 仍有同一既有 AudioTimingTest 失败；WF-1～WF-6 不改判。
+- R2 实测依赖：app 复用 modules/audio，模块独立 classpath 不含 app/Android；4 个生产文件无 Android import，9 个迁移文件内容哈希不变。工具编译、AGC 回放与 vivo 8 场景证据见 `REFACTOR_PROGRESS.md`。
 
 ## 7. R1 目标依赖规范（已冻结）
 

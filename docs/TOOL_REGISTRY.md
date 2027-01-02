@@ -219,3 +219,8 @@
 | `python tools/p107_review_package.py --commit <hash>` | 白名单生成仓库外Duoduo_Phase10.7_Review.zip，路径/禁带类型/断链/CRC/SHA256校验 | PASS；89文件，断链0，CRC正常，仅本地保存 |
 
 `proc.wav`为实时处理帧（数字注入隔离时仅注入源）；`uplink.wav`仅记录WebSocket本地接受PCM；完整Debug诊断新增`*_frames.jsonl`。pre/handoff不再混入实时proc，历史长度差和互相关偏移不得解释为网络RTT或真实丢帧。
+
+### V2.0 R2 路径与验证更新（2027-01-02）
+
+- `run_jvm_tests.py` 现同时编译、发现并运行 app 与 modules/audio 测试；独立模块验收使用无 app/Android 的直接 JDK classpath，23/23 PASS。两模块合计 68 项仍只有既有 AudioTimingTest `total=480 remaining=300` 失败，不计为全量 PASS。
+- 4 个生产实现和 5 个测试/CLI 已原样迁至 `modules/audio`；`p107_agc_replay.py` 与 `p107_review_package.py` 使用新路径。R2 AGC 8 个 WAV 逐字节一致、帧数据仅排除 process_ns 后一致；R2 attempt 4 vivo Mock 8/8 PASS，详见 `docs/architecture/REFACTOR_PROGRESS.md`。

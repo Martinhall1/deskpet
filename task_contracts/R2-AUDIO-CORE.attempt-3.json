@@ -1,0 +1,115 @@
+{
+  "task_id": "R2-AUDIO-CORE",
+  "attempt": 3,
+  "user_problem": "四个既有纯 Kotlin 音频核心仍归 app 所有；attempt 2 已证明独立模块可用直接 JDK JUnit 运行 23/23，但验收错误地把帧处理耗时 process_ns 纳入迁移前后逐字节比较，导致真实 PCM 完全一致仍判 FAIL。本轮保持同一迁移目标，修正计时字段的比较口径并复验全链路。",
+  "observable_goal": "SoftwareAgc、OrderedUplinkBuffer、WakeHandoffBuffer、AudioFrameMetadata 由独立 :modules:audio Kotlin JVM 模块提供；模块在无 app/Android classpath 下独立编译并由直接 JDK JUnit 运行 23 项测试，app 继续复用同一实现；8 个 AGC 回放 WAV 与 app 基线逐字节一致，8 组 frames CSV 在且仅在排除 process_ns 后逐字段一致。",
+  "non_goals": [
+    "不修改四个生产实现及五个测试/CLI 文件的内容、包名和算法",
+    "不拆分 VoiceSession，不修改 AudioEngine、AudioTiming、ResponseLifecycle 或 Realtime 行为",
+    "不调整 AGC、VAD、KWS、记忆、人格、提示词、数据库、assets 或 JNI",
+    "不创建除 :modules:audio 外的业务 Gradle 模块",
+    "不处理 WF-1～WF-6，不调用真实云端，不清写真实记忆、声纹或家庭数据",
+    "不修改或删除 attempt 1/2 契约、验收脚本、门禁状态和原始证据",
+    "不把非确定性的 process_ns 耗时相等作为行为一致条件，也不忽略其他帧字段"
+  ],
+  "current_evidence": "attempt 1 三次 local 失败后 BLOCKED；attempt 2 第二次 local 中独立模块直接 JDK JUnit 23/23、app 编译通过，全套 68 项仅既有 AudioTimingTest total=480 remaining=300 失败。AGC 复验证明 8/8 WAV 逐字节一致，8 组 264 行 frames CSV 唯一差异均为 process_ns，其余字段一致；attempt 2 因原始 CSV 直接哈希比较而 FAIL。tracked 源码已恢复到 R1，旧证据完整保留。",
+  "hypothesis": "沿用已验证的最小文件迁移与离线构建，在模块编译时关闭增量缓存并采用 in-process 编译器，再以 module-only 直接 JDK JUnit 验证，可稳定独立通过 23 项测试；行为一致性应由 WAV 字节和除 process_ns 外全部帧字段共同证明。若出现新增 JVM 失败、PCM 差异、其他帧字段差异、受保护文件变化或设备回归失败，则假设不成立。",
+  "allowed_changes": [
+    "settings.gradle",
+    "build.gradle",
+    "app/build.gradle",
+    "app/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/OrderedUplinkBuffer.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/WakeHandoffBuffer.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioFrameMetadata.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/SoftwareAgcTest.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/OrderedUplinkBufferTest.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/WakeHandoffBufferTest.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/AgcReplayCli.kt",
+    "app/src/test/java/com/deskpet/eyes/voice/AgcReplayCliTest.kt",
+    "modules/audio",
+    "tools/run_jvm_tests.py",
+    "tools/dev.py",
+    "tools/p107_agc_replay.py",
+    "tools/p107_review_package.py",
+    "tools/build.py"
+  ],
+  "fixed_config": {
+    "abi": "arm64-v8a",
+    "java_target": "17",
+    "kotlin_version": "1.9.22",
+    "cloud_calls": false,
+    "device_target": "vivo",
+    "provider": "Mock",
+    "applicationId": "com.deskpet.eyes",
+    "algorithm_content_sha256_frozen_by_acceptance": true,
+    "independent_test_runner": "direct_jdk_junit_without_app_or_android",
+    "module_test_kotlin_incremental": false,
+    "module_kotlin_compiler_execution_strategy": "in-process",
+    "agc_timing_field_excluded": "process_ns"
+  },
+  "fixed_config_paths": [
+    "gradle.properties",
+    "app/src/main/AndroidManifest.xml",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioEngine.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/VoiceSession.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/AudioTiming.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/ResponseLifecycle.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/RealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/QwenOmniProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/voice/MockRealtimeProvider.kt",
+    "app/src/main/java/com/deskpet/eyes/core/data/DeskPetDb.kt",
+    "tools/p107_device_regression.py",
+    "tools/p106_audio_regression.py",
+    "tools/phase5_tests.py",
+    "tools/test_task_gate.py",
+    "tools/test_r2_audio_core.py",
+    "tools/test_r2_audio_core_attempt2.py",
+    "tools/output/task_gate/R2-AUDIO-CORE/attempt-1/agc_replay_smoke/app_baseline"
+  ],
+  "acceptance": {
+    "command": [
+      "{python}",
+      "tools/test_r2_audio_core_attempt3.py"
+    ],
+    "red_pattern": "R2_AUDIO_CORE_OWNERSHIP_MISSING",
+    "test_paths": [
+      "tools/test_r2_audio_core_attempt3.py"
+    ],
+    "regression_commands": [
+      [
+        "{python}",
+        "tools/test_r2_audio_core_attempt3.py",
+        "--replay-smoke"
+      ],
+      [
+        "{python}",
+        "tools/test_task_gate.py"
+      ],
+      [
+        "{python}",
+        "tools/dev.py",
+        "--task",
+        "R2-AUDIO-CORE",
+        "--attempt",
+        "3",
+        "--target",
+        "vivo",
+        "build",
+        "--force"
+      ]
+    ],
+    "physical_command": [
+      "{python}",
+      "tools/p107_device_regression.py"
+    ],
+    "timeout_seconds": 1800
+  },
+  "requires": {},
+  "evidence_root": "tools/output/task_gate/R2-AUDIO-CORE/attempt-3",
+  "restore": "保留 attempt 1/2 全部契约、脚本、状态和证据；本地只写构建产物及 attempt 3 新证据。AGC 与 attempt 1 app_baseline 比较：WAV 必须逐字节一致，frames CSV 只排除 process_ns 后逐字段一致，不覆盖历史结果。物理测试前用本任务 arm64-v8a APK 覆盖安装 vivo；p107_device_regression 固定 finally 恢复 quiet/privacy/inject/capture/interrupt/profile/followup/wake。失败保留原始结果，不删除真实数据，不切换 WSA。",
+  "budget": {
+    "cloud_calls": false,
+    "cap_cny": 0
+  }
+}

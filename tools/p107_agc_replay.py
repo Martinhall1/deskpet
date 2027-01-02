@@ -55,11 +55,18 @@ def runtime() -> tuple[str, str]:
     if not java.exists():
         java = Path(os.environ.get("LOCALAPPDATA", "")) / "Temp" / "android-build" / "jdk" / "jdk-17.0.21.1+2" / "bin" / "java.exe"
     app = ROOT / "app"
-    entries = [
-        app / "build" / "tmp" / "kotlin-classes" / "debug",
-        app / "build" / "tmp" / "kotlin-classes" / "debugUnitTest",
-        jar(gradle, "org.jetbrains.kotlin", "kotlin-stdlib", "1.9.22"),
-    ]
+    audio = ROOT / "modules" / "audio"
+    if (audio / "build.gradle").is_file():
+        entries = [
+            audio / "build" / "classes" / "kotlin" / "main",
+            audio / "build" / "classes" / "kotlin" / "test",
+        ]
+    else:
+        entries = [
+            app / "build" / "tmp" / "kotlin-classes" / "debug",
+            app / "build" / "tmp" / "kotlin-classes" / "debugUnitTest",
+        ]
+    entries.append(jar(gradle, "org.jetbrains.kotlin", "kotlin-stdlib", "1.9.22"))
     return str(java), os.pathsep.join(map(str, entries))
 
 
@@ -389,7 +396,7 @@ def main() -> int:
     write_csv(OUTPUT / "aggregate.csv", aggregate)
     write_json(OUTPUT / "experiment_summary.json", {
         "schema": "phase107_agc_v1", "cases": len(selected), "variants": VARIANTS,
-        "production_algorithm": "app/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
+        "production_algorithm": "modules/audio/src/main/java/com/deskpet/eyes/voice/SoftwareAgc.kt",
         "focus_cases": sorted(FOCUS), "alignment": "exact_same_input_sample_coordinates",
         "human_listening": "NOT_TESTED", "aggregate": aggregate,
     })

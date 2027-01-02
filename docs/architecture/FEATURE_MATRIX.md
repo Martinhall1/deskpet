@@ -1,9 +1,9 @@
 # DeskPet 功能归属矩阵
 
-更新时间：2027-01-01
-当前阶段：R1（现有功能与目标归属）
+更新时间：2027-01-02
+当前阶段：R2 已完成（PHYSICAL_PASS），R3 待开工
 
-> “保护”表示迁移不得回退，不表示本轮已重新验收。除特别注明外，本轮设备与云端状态均为 **NOT_TESTED**；WF-1～WF-6 原故障仍由原任务线管理。
+> “保护”表示迁移不得回退，不表示所有能力均已重新验收。R2 已覆盖表中特别注明的音频核心、AGC 回放与 vivo Mock；真实云端、记忆、声纹、人格、视觉、功耗等未覆盖项仍为 **NOT_TESTED**。WF-1～WF-6 原故障仍由原任务线管理。
 
 ## 1. 端侧功能与真实源码归属
 
@@ -12,10 +12,10 @@
 | 应用入口与生命周期 | `MainActivity.kt`、`SettingsActivity.kt`、Manifest | 直接组装会话、视觉、闹钟、服务器 | applicationId、组件名、权限、生命周期兼容 |
 | 语音总协调 | `voice/VoiceSession.kt` | 直接持有音频、记忆、家庭、工具、数据库等 | R2 不拆；后续按阶段抽离，不改变状态语义 |
 | 音频采集与播放 | `voice/AudioEngine.kt` | Android 音频 API、会话回调、采集证据 | 保留 raw/proc/uplink 时间轴、起音/尾窗及 Phase 10.7 行为 |
-| legacy_safe AGC | `voice/SoftwareAgc.kt` | 被 `AudioEngine` 与 AGC 回放 CLI 共用 | 原算法、原地 PCM、峰值保护和 `legacy_safe` 默认值不变 |
-| 有序上行与隔离 | `voice/OrderedUplinkBuffer.kt` | 音频线程与会话代次/取消语义 | FIFO、跨会话隔离、有界队列、锁与取消行为不变 |
-| 唤醒交接 | `voice/WakeHandoffBuffer.kt` | KWS 与上行之间的帧交接 | 保留帧边界、容量和顺序 |
-| 音频帧元数据 | `voice/AudioFrameMetadata.kt` | raw/proc/uplink 坐标和复用 | 保留时间戳/坐标及对象复用语义，不增加实时线程分配 |
+| legacy_safe AGC | `modules/audio/.../SoftwareAgc.kt` | 被 app `AudioEngine` 与同模块 AGC 回放 CLI 共用 | 原算法、原地 PCM、峰值保护和 `legacy_safe` 默认值不变；R2 已回归 |
+| 有序上行与隔离 | `modules/audio/.../OrderedUplinkBuffer.kt` | app 音频线程与会话代次/取消语义 | FIFO、跨会话隔离、有界队列、锁与取消行为不变；R2 已回归 |
+| 唤醒交接 | `modules/audio/.../WakeHandoffBuffer.kt` | KWS 与上行之间的帧交接 | 保留帧边界、容量和顺序；R2 独立测试通过 |
+| 音频帧元数据 | `modules/audio/.../AudioFrameMetadata.kt` | app raw/proc/uplink 坐标和复用 | 保留时间戳/坐标及对象复用语义，不增加实时线程分配 |
 | 音频计时与响应生命周期 | `voice/AudioTiming.kt`、`ResponseLifecycle.kt` | app 内其他类使用 internal 成员 | 首批不迁移；WF-1～3 修复线独立管理 |
 | Realtime 云端 | `RealtimeProvider.kt`、`QwenOmniProvider.kt`、`VoiceModels.kt`、`VoiceSettings.kt`、`ModelRouter.kt` | OkHttp WebSocket、工具、会话状态 | 保留手机直连和现有模型配置；未经预算授权不调用 |
 | Mock 会话 | `MockRealtimeProvider.kt` | 固定事件序列，调试与设备回归使用 | 保留零云端回归入口，不冒充真实云端验收 |
@@ -44,8 +44,8 @@
 
 | 能力 | 当前位置 | R0 事实 |
 |---|---|---|
-| JVM 单元测试 | `app/src/test` | 13 个 Kotlin 文件：12 个测试类 + `AgcReplayCli`；无 androidTest |
-| AGC 生产算法回放 | `AgcReplayCli.kt`、`tools/p107_agc_replay.py` | CLI 调用 `SoftwareAgc` internal 入口，迁移时必须与生产实现处于同一 Kotlin 模块 |
+| JVM 单元测试 | `app/src/test` + `modules/audio/src/test` | 合计 13 个 Kotlin 文件：12 个测试类 + `AgcReplayCli`；无 androidTest；独立模块 23/23，全套 68 项中同一既有 AudioTiming 失败保留 |
+| AGC 生产算法回放 | `modules/audio/.../AgcReplayCli.kt`、`tools/p107_agc_replay.py` | CLI 与 `SoftwareAgc` 同模块以复用 internal 入口；8 个 WAV 逐字节一致，帧数据仅排除 process_ns 后一致 |
 | Phase 10.7 审查包 | `tools/p107_review_package.py` | 包含首批候选文件固定路径，迁移时同步新路径 |
 | 统一开发入口 | `tools/dev.py` | build/deploy/test/smoke/regression/config/gate；真机优先、显式 target |
 | 任务契约与 verdict | `task_contracts/`、`tools/task_gate.py` | 生产/测试/构建修改前必须 start；红测、local、physical、verdict 分级 |
@@ -56,12 +56,12 @@
 
 - Phase 10.7 legacy_safe AGC、FIFO/跨会话、统一时间轴等是 **必须保护的历史成果**，不是 R0 新 PASS。
 - 当前最新 Phase 10.8 真实 B/C 为 FAIL；WF-1 为 DEFINED / NOT_TESTED，WF-2～WF-6 未完成。重构不得将这些状态写成 PASS。
-- R2 的预期结论仅限：四个纯 Kotlin 实现可独立编译/测试，app 复用同一实现，相关 JVM/回放和必要 vivo Mock 回归无新增差异。
+- R2 的实际结论仅限：四个纯 Kotlin 实现可独立编译/测试，app 复用同一实现，相关 JVM/回放和必要 vivo Mock 回归无新增差异；attempt 4=PHYSICAL_PASS/PASS。
 - 真实记忆、声纹、人格、数据库升级、BoopFace 全视觉、功耗、真实云端和 WF 语音故障不在 R2 验收覆盖内，未测项必须保留。
 
 ## 4. R1 目标归属表（已冻结）
 
-下表是迁移目的地，不表示文件已移动。每阶段开工前仍需按真实 import/构造调用复核，并在契约中列出精确 diff。
+下表是目标归属；仅 modules/audio 的 R2 部分已移动，其余均表示后续目的地。每阶段开工前仍需按真实 import/构造调用复核，并在契约中列出精确 diff。
 
 | 目标 | 当前来源（主要项） | 计划阶段 |
 |---|---|---|

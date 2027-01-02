@@ -4,6 +4,13 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == 'org.jetbrains.kotlin.jvm') {
+                useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+            }
+        }
+    }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
@@ -14,4 +21,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'DeskPet'
 include ':app'
+include ':modules:audio'
 // android-smoke 是独立工程（自带 settings.gradle），不参与本工程构建

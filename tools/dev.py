@@ -47,7 +47,7 @@ APK_DIRS = [
 ]
 SOURCE_ROOTS = [
     "app/src", "app/libs", "app/build.gradle", "build.gradle",
-    "settings.gradle", "gradle.properties",
+    "settings.gradle", "gradle.properties", "modules",
 ]
 
 
@@ -75,7 +75,7 @@ def source_digest():
             h.update(f"{rel}|{st.st_size}|{st.st_mtime_ns}\n".encode())
         elif p.is_dir():
             for f in sorted(p.rglob("*")):
-                if f.is_file():
+                if f.is_file() and not (rel == "modules" and "build" in f.relative_to(p).parts):
                     st = f.stat()
                     h.update(f"{f.relative_to(ROOT).as_posix()}|{st.st_size}|{st.st_mtime_ns}\n".encode())
     return h.hexdigest()
